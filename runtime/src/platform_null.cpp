@@ -46,6 +46,60 @@ struct NullPlatform : Platform {
         }
         std::fclose(f);
     }
+    // TDORT_RECORD=dir: for tools/reference/compare.py, the same files the
+    // emulator runner writes: frames.tsv (frame, picture hash, size), thumbs.bin
+    // (40x30 RGB of every frame), sound.wav, and the TDORT_SNAP pictures.
+    std::string rec_dir = std::getenv("TDORT_RECORD") ? std::getenv("TDORT_RECORD") : "";
+    FILE* rec_frames = nullptr;
+    FILE* rec_thumbs = nullptr;
+    std::string snap_path(int n) const {
+        std::string name = "snap_" + std::to_string(n) + ".bmp";
+        return rec_dir.empty() ? name : rec_dir + "/" + name;
+    }
+    // TDORT_RECORD_VIDEO=file: every frame as raw RGB (24-bit) for a video
+    // encoder (a named pipe into ffmpeg works).
+    FILE* rec_video = nullptr;
+    bool rec_video_tried = false;
+    void record_video(const uint32_t* px, int w, int h) {
+        if (!rec_video_tried) {
+            rec_video_tried = true;
+            if (const char* v = std::getenv("TDORT_RECORD_VIDEO")) rec_video = std::fopen(v, "wb");
+        }
+        if (!rec_video) return;
+        std::vector<uint8_t> row(size_t(w) * 3);
+        for (int y = 0; y < h; ++y) {
+            for (int x = 0; x < w; ++x) {
+                const uint32_t p = px[size_t(y) * w + x];
+                row[x * 3] = uint8_t(p >> 16); row[x * 3 + 1] = uint8_t(p >> 8); row[x * 3 + 2] = uint8_t(p);
+            }
+            std::fwrite(row.data(), 1, row.size(), rec_video);
+        }
+    }
+    void record(const uint32_t* px, int w, int h) {
+        record_video(px, w, h);
+        if (rec_dir.empty()) return;
+        if (!rec_frames) {
+            rec_frames = std::fopen((rec_dir + "/frames.tsv").c_str(), "w");
+            rec_thumbs = std::fopen((rec_dir + "/thumbs.bin").c_str(), "wb");
+            if (!rec_frames || !rec_thumbs) { rec_dir.clear(); return; }
+        }
+        constexpr int TW = 40, TH = 30;
+        uint64_t hash = 1469598103934665603ull;
+        std::vector<uint32_t> acc(TW * TH * 3, 0), cnt(TW * TH, 0);
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                const uint32_t p = px[size_t(y) * w + x];
+                const uint8_t c[3] = {uint8_t(p >> 16), uint8_t(p >> 8), uint8_t(p)};
+                for (uint8_t v : c) { hash ^= v; hash *= 1099511628211ull; }
+                const int t = (y * TH / h) * TW + x * TW / w;
+                acc[t * 3] += c[0]; acc[t * 3 + 1] += c[1]; acc[t * 3 + 2] += c[2]; ++cnt[t];
+            }
+        uint8_t thumb[TW * TH * 3];
+        for (int t = 0; t < TW * TH; ++t)
+            for (int k = 0; k < 3; ++k) thumb[t * 3 + k] = uint8_t(cnt[t] ? acc[t * 3 + k] / cnt[t] : 0);
+        std::fprintf(rec_frames, "%d\t%016llx\t%dx%d\n", frame - 1, (unsigned long long)hash, w, h);
+        std::fwrite(thumb, 1, sizeof thumb, rec_thumbs);
+    }
     bool open(const char*, int, int) override { return true; }
     bool pump() override { ++frame; return frames_left-- > 0; }
     // TDORT_PRESS="1900-1910:P,2000-2005:A": hold buttons on frame ranges
@@ -91,16 +145,18 @@ struct NullPlatform : Platform {
         // does, so a bad picture pointer fails headless tests too.
         static volatile uint32_t sink;
         sink = px[0] ^ px[size_t(w) * h - 1];
-        if (snaps.count(frame)) { std::string n = "snap_" + std::to_string(frame) + ".bmp"; write_bmp(n.c_str(), px, w, h); }
+        if (snaps.count(frame)) write_bmp(snap_path(frame).c_str(), px, w, h);
+        record(px, w, h);
     }
     // TDORT_WAV=file.wav records the game's sound (for checking audio headless).
     FILE* wav = nullptr;
     uint32_t wav_bytes = 0;
     void queue_audio(const int16_t* stereo, int frames) override {
-        const char* path = std::getenv("TDORT_WAV");
-        if (!path) return;
+        std::string path = std::getenv("TDORT_WAV") ? std::getenv("TDORT_WAV")
+                         : rec_dir.empty() ? "" : rec_dir + "/sound.wav";
+        if (path.empty()) return;
         if (!wav) {
-            if (!(wav = std::fopen(path, "wb"))) return;
+            if (!(wav = std::fopen(path.c_str(), "wb"))) return;
             uint8_t hdr[44] = {};
             std::fwrite(hdr, 1, 44, wav);
         }
@@ -111,6 +167,15 @@ struct NullPlatform : Platform {
         wav_bytes += uint32_t(frames) * 4;
     }
     ~NullPlatform() override {
+        if (rec_video) std::fclose(rec_video);
+        if (rec_frames) std::fclose(rec_frames);
+        if (rec_thumbs) std::fclose(rec_thumbs);
+        if (!rec_dir.empty()) {
+            if (FILE* f = std::fopen((rec_dir + "/info.txt").c_str(), "w")) {
+                std::fprintf(f, "source\tconverted\nfps\t60\nframes\t%d\nsamples\t%u\noffset\t0\n", frame, wav_bytes / 4);
+                std::fclose(f);
+            }
+        }
         if (!wav) return;
         auto le32 = [](uint8_t* p, uint32_t v) { for (int i = 0; i < 4; ++i) p[i] = uint8_t(v >> (8 * i)); };
         uint8_t h[44] = {'R','I','F','F',0,0,0,0,'W','A','V','E','f','m','t',' ',16,0,0,0,1,0,2,0,

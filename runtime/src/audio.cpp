@@ -607,10 +607,30 @@ void Audio::eval(int32_t id, Instrument& in) {
     switch (in.kind) {
     case Kind::Sampler:
         if (running) {
-            for (int32_t aid : in.atts) {
+            // A buffer that ends hands over to the one linked after it within
+            // the same output frame, as the DSP does. Leaving that frame empty
+            // put one silent sample at every buffer change of a stream (a
+            // click: Killing Time's and Pebble Beach's music). Playing the
+            // linked attachment right away; TDORT_OLD_LINK_GAP=1: the gap.
+            static const bool old_gap = std::getenv("TDORT_OLD_LINK_GAP") != nullptr;
+            int32_t handed = 0;
+            for (size_t k = 0; k < in.atts.size(); ++k) {
+                const int32_t aid = in.atts[k];
+                if (aid == handed) continue;            // already played this frame
                 Attachment& a = atts_[aid];
                 if (!a.active || a.envelope) continue;
-                if (!sampler_frame(in, a, l, r) && a.ended_flag) { a.ended_flag = false; attachment_ended(aid, a, in); }
+                if (!sampler_frame(in, a, l, r) && a.ended_flag) {
+                    a.ended_flag = false;
+                    const int32_t next = a.next;
+                    attachment_ended(aid, a, in);
+                    if (!old_gap && next && next != aid) {
+                        Attachment* n = attachment(next);
+                        if (n && n->active && !n->envelope && n->ins == a.ins) {
+                            sampler_frame(in, *n, l, r);
+                            handed = next;
+                        }
+                    }
+                }
             }
             if (in.c_amp_ver != in.kver) { in.c_amp = knob(in, "Amplitude", 0x7FFF); in.c_amp_ver = in.kver; }
             const float amp = in.silent ? 0.0f : std::clamp(in.c_amp, 0, 0x7FFF) / 32767.0f * envelope_gain(in);
