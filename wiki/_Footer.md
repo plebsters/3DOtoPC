@@ -1,0 +1,1 @@
+3DO to PC converts discs you own. It includes no games, BIOS or copyrighted 3DO code. · [Issues](https://github.com/plebsters/3DOtoPC/issues) · [Releases](https://github.com/plebsters/3DOtoPC/releases)

@@ -4,6 +4,9 @@ Turns a 3DO disc image you own into a native Windows `.exe`. Everything runs
 on the local PC: disc reading, analysis, code generation and compilation.
 There is no network code anywhere in the tool or in the games it produces.
 
+**[Download](https://github.com/plebsters/3DOtoPC/releases/latest)** · **[Wiki](https://github.com/plebsters/3DOtoPC/wiki)** (install, converting, playing,
+game compatibility, troubleshooting) · **[Issues](https://github.com/plebsters/3DOtoPC/issues)**
+
 > **No Visual Studio needed.** The installer includes everything: its own compiler
 > (zig/clang with the MinGW-w64 headers and libraries, plus CMake and Ninja) and the .NET
 > runtime for its windows. Install it, then convert games. Nothing else to download, no
