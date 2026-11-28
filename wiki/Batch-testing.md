@@ -1,0 +1,59 @@
+# Batch testing your library
+
+**Drag the folder that holds your disc images onto `Batch-Test.bat` and leave it running.**
+Overnight works well. It converts every game, runs each one for about 90 seconds without a
+window, and writes a report with screenshots.
+
+This is different from [Batch convert](Converting-games#batch-convert) in the window: batch
+convert only converts, while the batch tester also runs each game and records how far it got.
+
+## What it does for each game
+
+1. Converts it into `games\<Name>\`, so the launcher shows it afterwards.
+2. Runs it without a window for about 90 seconds of game time: 30 seconds untouched for logos
+   and intros, then pressing Start, A, C and directions every 2.5 seconds to get through menus.
+3. Saves its log, its diagnosis and five screenshots to `batch-results\<Name>\`.
+
+## What you get at the end
+
+| File | What it holds |
+|---|---|
+| `batch-results\report.html` | Every game with its result, diagnosis and screenshots |
+| `summary.csv` | One row per game, with a **Diagnosis** column |
+| `problems.txt` | Missing OS features, most common first, then the diagnosis of every game that crashed, stalled or stopped |
+| `batch-results-<date>.zip` | All of the above, ready to send. No game data goes into it. |
+
+## Results
+
+| Result | Meaning |
+|---|---|
+| **Running** | Still going and drawing at the end |
+| **Screen stuck** | The last two screenshots are identical |
+| **Exited** | The game ended itself |
+| **Crashed** | See its `tdort_report.txt` |
+| **Timed out** | Ran past the time limit |
+| **Conversion failed** | The converter or the compiler stopped with an error |
+| **Conversion timed out** | Still converting after 60 minutes |
+
+"Screen stuck" often just means a menu that needs a particular button. Check the screenshots
+before treating it as a bug.
+
+## Duplicates and multi-disc games
+
+Copies of the same disc (an `.iso` and a `.cue` of one game, or a folder from an earlier
+extract) count as one. The tester keeps the best copy (`.cue`, then `.iso`, then a folder,
+then `.bin`) and lists the skipped ones. Discs of one game (`(Disc 1 of 2)`, `(Disc 2 of 2)`)
+are converted together.
+
+## Options
+
+Games already tested are skipped, so you can close the window and start again later. From a
+PowerShell prompt:
+
+| Option | Does |
+|---|---|
+| `tools\batch-test.ps1 <folder> -Rerun` | Tests everything again |
+| `-Only "Gex*"` | Picks games by name |
+| `-Frames 9000` | Runs each game longer (60 frames = 1 second) |
+| `-TimeoutMinutes 20` | Time limit per game |
+| `-ConvertTimeoutMinutes 90` | Time limit per conversion |
