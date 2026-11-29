@@ -187,6 +187,14 @@ Games already tested are skipped, so you can close the window and start again la
 Options (from a PowerShell prompt): `tools\batch-test.ps1 <folder> -Rerun` tests everything
 again, `-Only "Gex*"` picks games by name, `-Frames 9000` runs longer, `-TimeoutMinutes 20`.
 
+## Comparing with the console
+
+`tools/reference/compare.py` runs a converted game and the same disc in the Opera emulator
+(with your console's BIOS), both without a window and with the same button presses, and
+writes a report: frame rate over time, speed, picture differences with the most different
+moments side by side, and the sound (loudness, balance, frequencies, clicks, missing
+sounds). Setup and use: [tools/reference/README.md](tools/reference/README.md).
+
 ## OS coverage report
 
 `tools/api_coverage.py` lists, folio by folio, which 3DO OS calls the runtime
@@ -480,6 +488,8 @@ Environment variables:
 | `TDORT_SNAP=300,600` | headless: save `snap_<frame>.bmp` of the screen at those frames |
 | `TDORT_PRESS=1900-1906:P,2100:A` | headless: hold buttons on frame ranges (U D L R A B C P=Play X=Stop l r) |
 | `TDORT_WAV=file.wav` | headless: record the sound |
+| `TDORT_RECORD=dir` | headless: record a hash and thumbnail of every frame, the sound and the `TDORT_SNAP` pictures into that folder, for `tools/reference/compare.py` |
+| `TDORT_RECORD_VIDEO=file` | headless: write every frame as raw 24-bit RGB (a named pipe into ffmpeg makes a video) |
 | `TDORT_TRACE_ALL=1` | with `--trace`: also log repeated identical calls |
 | `TDORT_TRACE_READS=1` | log every file read |
 | `TDORT_MEM_TRACE=1` | log allocations and frees of 1 KB and more (`=all`: every size) |
@@ -516,6 +526,7 @@ Environment variables:
 | `TDORT_OLD_NVRAM_ROOT=1` | "/NVRAM" (without a file name) is the disc's root, as before |
 | `TDORT_OLD_CARET=1` | "^" in a path goes one folder up instead of to the disc's root |
 | `TDORT_OLD_SETVDL=1` | `SetVDL` returns 0 for a screen that has no custom VDL yet (instead of the item for its own VDL) |
+| `TDORT_OLD_LINK_GAP=1` | a sound buffer that ends leaves one silent sample before the buffer linked after it starts |
 | `TDORT_OLD_DETACH_LINK=1` | deleting an attachment that has played to its end does not start the attachment linked after it |
 | `TDORT_LOG_CHAIN=1` | logs sample attachments that end with nothing linked, or are deleted while playing (debugging) |
 | `TDORT_OLD_CEL_SRC_ALIGN=1` | cels read their source data from the exact address, even when it isn't word-aligned |
@@ -799,6 +810,12 @@ Fixes found by running games (each a difference from the real OS):
   is included) and tdocore.dll and the CLI carry their C++ runtime, so a PC needs nothing but
   the installer. The GitHub build converts a test disc with the bundled compiler alone and
   runs the result. `xinput1_4` is linked by name with MinGW (MSVC's xinput.lib is the same DLL).
+* Streamed sound clicked: when one buffer of a stream ended, the next one linked after it
+  started on the following sample, leaving one silent sample at every buffer change (a
+  tiny click, dozens a minute in music and movie sound). Found by comparing with the
+  console (`tools/reference/compare.py`): Killing Time had 92 such samples in 90 seconds and
+  Pebble Beach 40 in a minute; both now have none. The linked buffer now starts in the same
+  sample, as on the DSP (`TDORT_OLD_LINK_GAP=1`: the gap).
 * Cover art: a converted game gets a cover (a picture you choose or put next to the disc, else
   the title screen on the disc) as `cover.png`, its exe's icon and its window's icon. See
   *Cover art*.
