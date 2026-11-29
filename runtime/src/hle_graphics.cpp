@@ -513,7 +513,37 @@ void Portfolio::install_graphics() {
         const uint32_t i = arg(0) & 31, val = (i << 3) | (i >> 2);
         c.r[0] = (val << 16) | (val << 8) | val;
     };
-    v[gvGetFirstDisplayInfo] = [this](Cpu*) { c.r[0] = 0; };                                   // no extra display types
+    // GetFirstDisplayInfo(): the first DisplayInfo (a Node, then a tag list) of
+    // the OS's list of display types, as a console builds it at start-up: NTSC
+    // alone on an NTSC machine, PAL narrow and PAL wide on a PAL one. The SDK's
+    // CreateBasicDisplay takes the screen height from it and keeps 200 lines
+    // when it finds nothing; with no list it read whatever lay at address 0.
+    // Blackthorne's 3DO port got 200-line screens, rejected its 320x240 menu
+    // pictures and stopped on "MENU LOAD FAILED". Heights follow QueryGraphics'
+    // DEFAULTHEIGHT (320x240 is the picture the window shows), so a PAL disc
+    // is told 240 too. TDORT_OLD_DISPLAYINFO=1: return 0 as before.
+    {
+        const bool pal = rt.cfg.refresh_hz == 50;
+        const uint32_t di_list = rt.hle_alloc(list::Size);
+        list_init(di_list, guest_string("DisplayInfo list"));
+        struct Di { uint32_t type, width, fieldtime, freq; const char* name; };
+        const Di ntsc[] = {{1, 320, 16684, 60, "NTSC"}};
+        const Di pals[] = {{2, 320, 20000, 50, "PAL (Narrow)"}, {3, 384, 20000, 50, "PAL"}};
+        auto add = [&](const Di& d) {
+            const uint32_t tags[][2] = {{1, d.type}, {2, d.width}, {3, 240}, {4, d.fieldtime}, {5, d.freq},
+                                        {6, 0x10000}, {7, 1}, {8, 1}, {11, guest_string(d.name)}, {0, 0}};
+            const uint32_t n = rt.hle_alloc(20 + sizeof tags);
+            w8(n + node::SubsysType, kSubsysGraphics);
+            w32(n + node::Size, 20 + sizeof tags);
+            w32(n + node::Name, guest_string(d.name));
+            for (size_t i = 0; i < std::size(tags); ++i) { w32(n + 20 + 8 * i, tags[i][0]); w32(n + 24 + 8 * i, tags[i][1]); }
+            list_add_tail(di_list, n);
+        };
+        if (pal) for (const Di& d : pals) add(d); else for (const Di& d : ntsc) add(d);
+        static const bool old_di = std::getenv("TDORT_OLD_DISPLAYINFO") != nullptr;
+        const uint32_t first = old_di ? 0 : r32(di_list + list::Head);
+        v[gvGetFirstDisplayInfo] = [this, first](Cpu*) { c.r[0] = first; };
+    }
     v[gvDisplayOverlay] = [this](Cpu*) { c.r[0] = uint32_t(kErrNotSupported); };                // overlays: not available
     graphics_base_ = make_folio("Graphics", kSubsysGraphics, 128, v);
     // Most graphics calls also exist as SWIs; programs built with SDKs that call

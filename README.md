@@ -529,6 +529,7 @@ Environment variables:
 | `TDORT_OLD_NVRAM_ROOT=1` | "/NVRAM" (without a file name) is the disc's root, as before |
 | `TDORT_OLD_CARET=1` | "^" in a path goes one folder up instead of to the disc's root |
 | `TDORT_OLD_SETVDL=1` | `SetVDL` returns 0 for a screen that has no custom VDL yet (instead of the item for its own VDL) |
+| `TDORT_OLD_DISPLAYINFO=1` | GetFirstDisplayInfo returns no list of display types (games built with the SDK's CreateBasicDisplay then make 200-line screens) |
 | `TDORT_OLD_LINK_GAP=1` | a sound buffer that ends leaves one silent sample before the buffer linked after it starts |
 | `TDORT_OLD_DETACH_LINK=1` | deleting an attachment that has played to its end does not start the attachment linked after it |
 | `TDORT_LOG_CHAIN=1` | logs sample attachments that end with nothing linked, or are deleted while playing (debugging) |
@@ -819,6 +820,11 @@ Fixes found by running games (each a difference from the real OS):
   console (`tools/reference/compare.py`): Killing Time had 92 such samples in 90 seconds and
   Pebble Beach 40 in a minute; both now have none. The linked buffer now starts in the same
   sample, as on the DSP (`TDORT_OLD_LINK_GAP=1`: the gap).
+* The Dark Eye stopped on "MENU LOAD FAILED - PLEASE REPORT": the OS returned no list of
+  display types (GetFirstDisplayInfo), so the SDK's CreateBasicDisplay kept its fallback of
+  200-line screens and the game rejected its 320x240 menu pictures. Games now get the list a
+  console builds (NTSC 320x240; on a PAL disc, PAL narrow and wide), with the same 240-line
+  height QueryGraphics reports. `TDORT_OLD_DISPLAYINFO=1` brings back the old answer.
 * Rise of the Robots quit after 2 seconds: its US disc was converted as a PAL game, because
   its program has the same "unknown screen refresh rate" message as Powers Kingdom, and it
   showed its "NTSC only" screen and quit. The program's words now count only for a disc not
