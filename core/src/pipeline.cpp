@@ -22,6 +22,35 @@ namespace fs = std::filesystem;
 
 namespace {
 
+// The image a .cue sheet's FILE line names, next to the sheet. Forgiving: stray
+// quotes around the name (FILE ""name.iso" BINARY) are dropped, and when the
+// named file isn't there, an image with the sheet's own name is used (sheets
+// whose image was renamed). Empty when the sheet has no FILE line.
+fs::path cue_image(const fs::path& cue_path) {
+    std::ifstream cue(cue_path);
+    std::string line, name;
+    while (std::getline(cue, line)) {
+        auto f = line.find("FILE");
+        if (f == std::string::npos) continue;
+        auto q1 = line.find('"', f), q2 = line.rfind('"');
+        if (q1 == std::string::npos || q2 <= q1) continue;
+        name = line.substr(q1 + 1, q2 - q1 - 1);
+        while (!name.empty() && (name.front() == '"' || name.front() == ' ')) name.erase(0, 1);
+        while (!name.empty() && (name.back() == '"' || name.back() == ' ')) name.pop_back();
+        if (!name.empty()) break;
+    }
+    if (name.empty()) return {};
+    fs::path img = cue_path.parent_path() / fs::u8path(name);
+    std::error_code ec;
+    if (!fs::exists(img, ec)) {
+        for (const char* ext : {".iso", ".bin", ".img"}) {
+            fs::path alt = cue_path; alt.replace_extension(ext);
+            if (fs::exists(alt, ec)) return alt;
+        }
+    }
+    return img;
+}
+
 struct Ctx {
     tdo_log_cb log; tdo_progress_cb prog; void* user;
     void info(const std::string& s)  const { if (log) log(TDO_LOG_INFO, s.c_str(), user); }
@@ -215,16 +244,9 @@ int convert(const tdo_convert_options& opt, const Ctx& cx) {
     } else {
         // .cue sheets point at the real image
         if (lower(input.extension().u8string()) == ".cue") {
-            std::ifstream cue(input);
-            std::string line, bin;
-            while (std::getline(cue, line)) {
-                auto q1 = line.find('"'), q2 = line.rfind('"');
-                if (line.find("FILE") != std::string::npos && q1 != std::string::npos && q2 > q1) {
-                    bin = line.substr(q1 + 1, q2 - q1 - 1); break;
-                }
-            }
-            if (bin.empty()) { cx.error("no FILE entry in cue sheet " + input.u8string()); return 2; }
-            input = input.parent_path() / fs::u8path(bin);
+            fs::path img = cue_image(input);
+            if (img.empty()) { cx.error("no FILE entry in cue sheet " + input.u8string()); return 2; }
+            input = img;
             cx.info("Cue sheet -> " + input.u8string());
         }
         tdo::OperaDisc disc;
@@ -321,8 +343,29 @@ int convert(const tdo_convert_options& opt, const Ctx& cx) {
             }
             return false;
         };
-        const bool pal = stem.find("(PAL)") != std::string::npos || says("unknown screen refresh rate") ||
-                         says("european pal machine");
+        // The program's own words only count for a disc not tagged as a US or
+        // Japanese release, and not for a program that has an "NTSC only"
+        // screen: Rise of the Robots' US disc has the same refresh-rate message
+        // as Powers Kingdom but refuses a PAL console (game.cfg: display=ntsc).
+        auto tagged = [&](const char* tag) {
+            for (size_t i = stem.find('('); i != std::string::npos; i = stem.find('(', i + 1)) {
+                const size_t e = stem.find(')', i);
+                if (e == std::string::npos) break;
+                const std::string t = stem.substr(i + 1, e - i - 1);
+                for (size_t k = 0; k < t.size();) {
+                    size_t d = t.find('-', k);
+                    if (t.substr(k, d == std::string::npos ? std::string::npos : d - k) == tag) return true;
+                    if (d == std::string::npos) break;
+                    k = d + 1;
+                }
+            }
+            return false;
+        };
+        const bool ntsc_release = (tagged("US") || tagged("JP") || tagged("USA") || tagged("JAPAN")) &&
+                                  !tagged("EU") && !tagged("PAL");
+        const bool pal = stem.find("(PAL)") != std::string::npos ||
+                         (!ntsc_release && !says("ntsc_only") && !says("ntsc only") &&
+                          (says("unknown screen refresh rate") || says("european pal machine")));
         std::ofstream gc(out / "game.cfg", std::ios::trunc);
         gc << "# 3DO to PC game settings, read when the game starts.\n";
         gc << "# display=pal: a PAL disc (50 Hz); display=ntsc: 60 Hz.\n";
@@ -525,14 +568,8 @@ TDO_API int32_t tdo_find_cover(const char* disc_path, const char* out_png, char*
                 banner.assign(std::istreambuf_iterator<char>(bf), std::istreambuf_iterator<char>());
             } else {
                 if (lower(input.extension().u8string()) == ".cue") {
-                    std::ifstream cue(input);
-                    std::string line;
-                    while (std::getline(cue, line)) {
-                        auto q1 = line.find('"'), q2 = line.rfind('"');
-                        if (line.find("FILE") != std::string::npos && q1 != std::string::npos && q2 > q1) {
-                            input = input.parent_path() / fs::u8path(line.substr(q1 + 1, q2 - q1 - 1)); break;
-                        }
-                    }
+                    fs::path img = cue_image(input);
+                    if (!img.empty()) input = img;
                 }
                 tdo::OperaDisc disc; std::string err;
                 if (disc.open(input.u8string(), err))
@@ -598,14 +635,9 @@ TDO_API int32_t tdo_extract_disc(const char* disc_path, const char* dest_dir, td
             return 0;
         }
         if (lower(input.extension().u8string()) == ".cue") {
-            std::ifstream cue(input);
-            std::string line, bin;
-            while (std::getline(cue, line)) {
-                auto q1 = line.find('"'), q2 = line.rfind('"');
-                if (line.find("FILE") != std::string::npos && q1 != std::string::npos && q2 > q1) { bin = line.substr(q1 + 1, q2 - q1 - 1); break; }
-            }
-            if (bin.empty()) { cx.error("no FILE entry in cue sheet " + input.u8string()); return 2; }
-            input = input.parent_path() / fs::u8path(bin);
+            fs::path img = cue_image(input);
+            if (img.empty()) { cx.error("no FILE entry in cue sheet " + input.u8string()); return 2; }
+            input = img;
         }
         tdo::OperaDisc disc; std::string err;
         if (!disc.open(input.u8string(), err)) { cx.error(err); return 2; }

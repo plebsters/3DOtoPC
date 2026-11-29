@@ -47,10 +47,41 @@ existing recordings. A converted game records with `TDORT_RECORD=<dir>` (headles
 - Opera is very close to the console but not perfect. Where the two disagree, the console
   itself (or a capture from one) decides.
 
-## A side-by-side video
+## Side-by-side videos on Windows
 
-Both recorders can also write every frame as raw RGB: `TDORT_RECORD_VIDEO=<file>` for the
-converted game, `--video <file>` for `ref_runner`. A named pipe into ffmpeg turns each into
-a video (`ffmpeg -f rawvideo -pix_fmt rgb24 -s 320x240 -r 60 -i <pipe> ...`, `-r 59.94` for the
-emulator); `hstack` then puts them side by side, each started at the same moment of the game
-(the report's lag).
+`Make-Comparison.bat` (in the 3DO to PC folder) makes a video like the ones on the
+3DO to PC YouTube channel: the console on the left, the converted game on the right, lined
+up on gameplay, with the converted game's sound on the first audio track and the console's
+on the second.
+
+**Once:** run `tools\reference\Setup-Reference.ps1` (Make-Comparison.bat runs it for you
+the first time). It installs Python 3 and ffmpeg with winget if you don't have them, adds
+numpy, scipy, matplotlib and Pillow, takes the Opera core from RetroArch (or downloads it
+from the libretro buildbot), and builds `ref_runner.exe` with the compiler 3DO to PC ships.
+Then put your console's FZ-1 BIOS in `tools\reference\bios\panafz1.bin`.
+
+**Each video:** double-click `Make-Comparison.bat` and choose:
+
+1. the converted game's .exe
+2. its disc image (.cue, .iso or .chd)
+3. a button script, or none (examples in `tools\reference\presses`)
+4. the layout: console | 1x, console | 4x, or console | 1x | 4x
+5. how many seconds to record
+
+The video lands in `comparisons\<game>\`. It takes a few minutes: both versions are played
+through, the console's buttons are moved screen by screen to match its loading times, and
+the clip with the most gameplay is picked (up to 45 seconds; `-Clip 30-75` picks your own).
+
+Without the questions:
+
+    tools\reference\Make-Comparison.ps1 -Game games\Gex\Gex.exe -Disc D:\3DO\Gex.cue `
+        -Press tools\reference\presses\gex.txt -Layout both -Seconds 80
+
+A button script is one press per line, `start-end:buttons` in the converted game's frames
+(60 a second), with `#` comments:
+
+    # skip the logos, then start
+    600-605:P      # Play
+    900-1500:A     # hold A
+
+On Linux the same thing is `compare.py video --game … --disc … --press @file --layout both --out dir`.

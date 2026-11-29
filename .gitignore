@@ -10,3 +10,5 @@ games/
 *.iso
 batch-results/
 batch-results-*.zip
+# installer output
+installer/Output/

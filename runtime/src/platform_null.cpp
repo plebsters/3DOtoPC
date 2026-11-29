@@ -1,8 +1,13 @@
 // platform_null.cpp - headless platform for tests and non-Windows builds.
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
 #include "tdort/platform.h"
 #include <chrono>
 #include <cstdlib>
 #include <cstdio>
+#include <cstring>
 #include <set>
 #include <string>
 #include <thread>
@@ -63,7 +68,16 @@ struct NullPlatform : Platform {
     void record_video(const uint32_t* px, int w, int h) {
         if (!rec_video_tried) {
             rec_video_tried = true;
-            if (const char* v = std::getenv("TDORT_RECORD_VIDEO")) rec_video = std::fopen(v, "wb");
+            if (const char* v = std::getenv("TDORT_RECORD_VIDEO")) {
+                if (std::strcmp(v, "-") == 0) {      // "-": stdout, for a pipe into ffmpeg (logs go to stderr)
+#ifdef _WIN32
+                    _setmode(_fileno(stdout), _O_BINARY);
+#endif
+                    rec_video = stdout;
+                } else {
+                    rec_video = std::fopen(v, "wb");
+                }
+            }
         }
         if (!rec_video) return;
         std::vector<uint8_t> row(size_t(w) * 3);
@@ -167,7 +181,8 @@ struct NullPlatform : Platform {
         wav_bytes += uint32_t(frames) * 4;
     }
     ~NullPlatform() override {
-        if (rec_video) std::fclose(rec_video);
+        if (rec_video && rec_video != stdout) std::fclose(rec_video);
+        else if (rec_video) std::fflush(rec_video);
         if (rec_frames) std::fclose(rec_frames);
         if (rec_thumbs) std::fclose(rec_thumbs);
         if (!rec_dir.empty()) {

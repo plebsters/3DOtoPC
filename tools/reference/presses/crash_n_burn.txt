@@ -1,0 +1,7 @@
+# Crash 'n Burn (US): through the menus to the first race, then hold the accelerator.
+600-605:P
+900-905:P
+1200-1205:A
+1500-1505:P
+1800-1805:A
+2400-5400:A
