@@ -529,6 +529,7 @@ Environment variables:
 | `TDORT_OLD_NVRAM_ROOT=1` | "/NVRAM" (without a file name) is the disc's root, as before |
 | `TDORT_OLD_CARET=1` | "^" in a path goes one folder up instead of to the disc's root |
 | `TDORT_OLD_SETVDL=1` | `SetVDL` returns 0 for a screen that has no custom VDL yet (instead of the item for its own VDL) |
+| `TDORT_OLD_EMPTY_WAIT=1` | WaitSignal(0) returns at once even when other tasks are waiting to run |
 | `TDORT_OLD_DISPLAYINFO=1` | GetFirstDisplayInfo returns no list of display types (games built with the SDK's CreateBasicDisplay then make 200-line screens) |
 | `TDORT_OLD_LINK_GAP=1` | a sound buffer that ends leaves one silent sample before the buffer linked after it starts |
 | `TDORT_OLD_DETACH_LINK=1` | deleting an attachment that has played to its end does not start the attachment linked after it |
@@ -820,6 +821,12 @@ Fixes found by running games (each a difference from the real OS):
   console (`tools/reference/compare.py`): Killing Time had 92 such samples in 90 seconds and
   Pebble Beach 40 in a minute; both now have none. The linked buffer now starts in the same
   sample, as on the DSP (`TDORT_OLD_LINK_GAP=1`: the gap).
+* The Dark Eye froze when you entered the game from the head map: its music thread
+  (priority 130) finishes with `for (;;) WaitSignal(0);`, which sleeps on the console, but
+  here it returned at once, so the thread ran nonstop and the main program (priority 100)
+  never ran again. With other tasks around, an empty WaitSignal now gives way until the next
+  frame and then returns 0 (Gex's movie player still polls that way).
+  `TDORT_OLD_EMPTY_WAIT=1` brings back the old behaviour.
 * The Dark Eye stopped on "MENU LOAD FAILED - PLEASE REPORT": the OS returned no list of
   display types (GetFirstDisplayInfo), so the SDK's CreateBasicDisplay kept its fallback of
   200-line screens and the game rejected its 320x240 menu pictures. Games now get the list a
