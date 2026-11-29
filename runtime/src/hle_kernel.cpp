@@ -1215,11 +1215,21 @@ void Portfolio::install_kernel_swis() {
             return;
         }
         uint32_t got = cur().pending & mask;
-        // An empty mask has nothing to wait for: return at once (Gex's player
-        // thread polls this way). Signals not in the mask stay pending.
+        // An empty mask has nothing to wait for: return 0 (Gex's player thread
+        // polls this way). Signals not in the mask stay pending. On the console
+        // the task sleeps instead (only an abort wakes it), so a thread that
+        // parks itself this way lets every other task run. The Dark Eye's
+        // music thread (priority 130) ends with "for (;;) WaitSignal(0);"
+        // after telling the main program (priority 100) it has finished;
+        // returning at once kept it running, the main program never ran again
+        // and the screen froze on entering the game. With other tasks around,
+        // the empty wait now gives way until the next frame, then returns 0.
+        // TDORT_OLD_EMPTY_WAIT=1: return at once, as before.
         if (!got && mask == 0) {
+            static const bool old_empty = std::getenv("TDORT_OLD_EMPTY_WAIT") != nullptr;
             wait_done();
             c.r[0] = 0;
+            if (!old_empty && multitasking()) sleep_until(frame_no_ + 1);
             return;
         }
         if (!got) {

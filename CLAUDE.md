@@ -86,7 +86,8 @@ changing behaviour. The wiki lives in `wiki/` and is published from main by
   Stadium demo (jump outside RAM in its timer task).
 - Conversion speed-ups: write generated files only when they change; consider -O1 for
   the generated code.
-- The Dark Eye: reaches its menu since the display-info fix (PR #6); untested past it.
+- The Dark Eye: menu (display-info fix) and entering the game (empty-wait fix) work in
+  headless tests; untested further in.
 - Possible later: an Xbox (UWP dev mode) build of converted games; a Direct3D 11 drawing
   path with filters.
 
