@@ -26,7 +26,7 @@ A converted game contains the original game's files and code, so it is as copyri
 disc. Keep it for yourself.
 
 **Which games work?**
-See [Game compatibility](Game-compatibility). 70 of 285 listed games are playable so far,
+See [Game compatibility](Game-compatibility). 119 of 343 listed games are playable so far,
 and most of the rest start and run.
 
 **Why does the first conversion take so long?**

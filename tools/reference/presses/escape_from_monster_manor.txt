@@ -1,0 +1,9 @@
+# Escape from Monster Manor (US): skip the logos, start, walk the first floor.
+# Frames are the converted game's (60 a second). U D L R A B C P=Play X=Stop l r.
+600-605:P
+900-905:P
+1173-2133:U
+2133-2211:L
+2211-2853:U
+2853-2931:R
+2931-3753:U

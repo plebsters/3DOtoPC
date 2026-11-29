@@ -15,6 +15,8 @@ their sound (or their picture when there's little sound), then reports:
   compare.py run --game <converted exe> --disc <image> [--frames 1800] [--press SPEC]
                  [--core opera_libretro.so] [--runner ref_runner] [--system <BIOS dir>]
                  [--bios panafz1.bin] --out <report dir>
+  compare.py video --game <converted exe> --disc <image> --press @presses.txt --frames 4800
+                   [--layout 1x|4x|both] [--clip 20-50] --out <dir>
   compare.py analyze <emulator dir> <converted dir> <report dir>
 """
 import argparse
@@ -585,31 +587,149 @@ def analyze(ref_dir, conv_dir, out, title="Comparison", snapper=None):
 
 # ---------------------------------------------------------------- running both
 
-def run_converted(exe, rec, frames, press=None, snaps=None):
-    os.makedirs(rec, exist_ok=True)
-    env = dict(os.environ, TDORT_FRAMES=str(frames), TDORT_RECORD=os.path.abspath(rec))
-    env.pop("TDORT_WAV", None)
+class SavesAside:
+    """The converted game's own saves (its nvram folder) are moved aside while the tool
+    runs it, so every run starts from the same state, and put back after."""
+    def __init__(self, exe):
+        self.dir = os.path.join(os.path.dirname(os.path.abspath(exe)), "nvram")
+        self.backup = self.dir + ".compare-backup"
+
+    def __enter__(self):
+        if os.path.isdir(self.dir) and not os.path.exists(self.backup):
+            os.rename(self.dir, self.backup)
+        return self
+
+    def reset(self):
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def __exit__(self, *exc):
+        self.reset()
+        if os.path.isdir(self.backup):
+            os.rename(self.backup, self.dir)
+
+
+def converted_env(rec, frames, press=None, snaps=None, scale=None, video=False):
+    env = dict(os.environ, TDORT_FRAMES=str(frames))
+    for k in ("TDORT_WAV", "TDORT_RECORD", "TDORT_RECORD_VIDEO", "TDORT_PRESS", "TDORT_SNAP", "TDORT_SCALE"):
+        env.pop(k, None)
+    if rec:
+        env["TDORT_RECORD"] = os.path.abspath(rec)
     if press:
         env["TDORT_PRESS"] = press
     if snaps:
         env["TDORT_SNAP"] = ",".join(str(s) for s in snaps)
+    if scale:
+        env["TDORT_SCALE"] = str(scale)
+    if video:
+        env["TDORT_RECORD_VIDEO"] = "-"
+    return env
+
+
+def run_converted(exe, rec, frames, press=None, snaps=None):
+    os.makedirs(rec, exist_ok=True)
+    shutil.rmtree(os.path.join(os.path.dirname(os.path.abspath(exe)), "nvram"), ignore_errors=True)
     with open(os.path.join(rec, "run.log"), "w") as log:
         subprocess.run([os.path.abspath(exe), "--headless"], cwd=os.path.dirname(os.path.abspath(exe)),
-                       env=env, stdout=log, stderr=subprocess.STDOUT, check=False)
+                       env=converted_env(rec, frames, press, snaps), stdout=log, stderr=subprocess.STDOUT, check=False)
+    check_recorded(exe, rec)
 
 
-def shift_press(press, local, lag, fps_ref=59.94):
-    """The same buttons on the console's timeline: each press moved by the lag
-    measured at that moment of the game (the console's boot and loading)."""
+def check_recorded(exe, rec):
+    """Stops with a plain explanation when the converted game recorded nothing."""
+    if os.path.exists(os.path.join(rec, "info.txt")):
+        return
+    try:
+        with open(os.path.join(rec, "run.log"), encoding="utf-8", errors="replace") as f:
+            tail = f.read().splitlines()[-15:]
+    except OSError:
+        tail = []
+    name = os.path.basename(exe)
+    if not os.path.exists(os.path.join(rec, "frames.tsv")):
+        why = (f"{name} didn't record anything. It was most likely converted with an older 3DO to PC, "
+               "before games could record themselves. Convert it again with this build, then run this again.")
+    else:
+        why = f"{name} stopped before the end of the recording (it may have crashed); see its messages below."
+    sys.exit("\n" + why + ("\n\nLast messages from the game:\n  " + "\n  ".join(tail) if tail else "") + "\n")
+
+
+def scene_cuts(rec):
+    """Frames where the picture changes completely (a new screen, the end of a
+    loading screen): big jumps in the thumbnail, or dark to lit."""
+    g = rec.gray
+    d = np.zeros(rec.n)
+    d[1:] = np.abs(g[1:] - g[:-1]).mean(axis=1)
+    lum = g.mean(axis=1)
+    lit = np.zeros(rec.n, bool)
+    lit[1:] = (lum[:-1] < 8) & (lum[1:] >= 16)
+    cuts = np.nonzero((d > 28) | lit)[0]
+    out = []
+    for c in cuts:                         # one cut per change
+        if not out or c - out[-1] > 30:
+            out.append(int(c))
+    # A cut to a dark screen matches any other dark screen: not an anchor.
+    return [c for c in out if lum[min(rec.n - 1, c + 10)] >= 10]
+
+
+def match_scene(conv, ref, j0, predicted_i, before_s=3.0, after_s=15.0, length=40):
+    """The console frame where the screen that starts at converted frame j0
+    starts too, searched around predicted_i. None when nothing matches well."""
+    seq = conv.thumbs[j0:j0 + length]
+    if len(seq) < 10:
+        return None
+    lo = max(0, int(predicted_i - before_s * ref.fps))
+    hi = min(ref.n - len(seq), int(predicted_i + after_s * ref.fps))
+    best = (None, None)
+    for i in range(lo, hi):
+        dist = float(np.abs(ref.thumbs[i:i + len(seq)] - seq).mean())
+        if best[0] is None or dist < best[0]:
+            best = (dist, i)
+    if best[0] is None or best[0] > 16:
+        return None
+    return best[1]
+
+
+def press_items(press):
     out = []
     for item in filter(None, press.split(",")):
         rng, _, btn = item.partition(":")
         a_, _, b_ = rng.partition("-")
         a0 = int(a_)
-        b0 = int(b_) if b_ else a0
-        la = float(lag_at(local, lag, np.array([a0 / 60.0]))[0])
-        ra = int(round((a0 / 60.0 + la) * fps_ref))
-        out.append(f"{ra}-{ra + (b0 - a0)}:{btn}")
+        out.append((a0, int(b_) if b_ else a0, btn))
+    return out
+
+
+def anchor_of(frame, cuts):
+    prior = [c for c in cuts if c <= frame and frame - c < 60 * 60]
+    return prior[-1] if prior else None
+
+
+def place_frame(frame, conv, ref, local, lag, cuts, cache, fps_ref=59.94):
+    """Where converted frame `frame` falls on the console: after the same screen
+    change (anchor) if the console reached it, else by the measured lag."""
+    j0 = anchor_of(frame, cuts)
+    if j0 is not None:
+        if j0 not in cache:
+            pred = (j0 / 60.0 + float(lag_at(local, lag, np.array([j0 / 60.0]))[0])) * ref.fps
+            cache[j0] = match_scene(conv, ref, j0, pred)
+        if cache[j0] is not None:
+            return int(round(cache[j0] * fps_ref / ref.fps + (frame - j0) * fps_ref / 60.0)), j0
+    t = frame / 60.0
+    return int(round((t + float(lag_at(local, lag, np.array([t]))[0])) * fps_ref)), None
+
+
+def shift_press(press, local, lag, conv=None, ref=None, fps_ref=59.94):
+    """All presses at once, by anchors where they match, else by the lag (used
+    for a quick estimate; record_pair places them screen by screen)."""
+    cuts = scene_cuts(conv) if conv is not None and ref is not None else []
+    cache, out = {}, []
+    for a0, b0, btn in press_items(press):
+        ra, anc_a = place_frame(a0, conv, ref, local, lag, cuts, cache, fps_ref) if cuts else \
+            (int(round((a0 / 60.0 + float(lag_at(local, lag, np.array([a0 / 60.0]))[0])) * fps_ref)), None)
+        rb, anc_b = place_frame(b0, conv, ref, local, lag, cuts, cache, fps_ref) if cuts else \
+            (int(round((b0 / 60.0 + float(lag_at(local, lag, np.array([b0 / 60.0]))[0])) * fps_ref)), None)
+        if b0 - a0 < 60 or rb < ra or anc_a == anc_b:
+            rb = ra + int(round((b0 - a0) * fps_ref / 60.0))
+        out.append(f"{ra}-{rb}:{btn}")
     return ",".join(out)
 
 
@@ -626,7 +746,14 @@ def run_emulator(a, rec, frames, press=None, offset=0, snaps=None):
         f.write(f"bios\t{a.bios}\n")
 
 
-def cmd_run(a):
+def record_pair(a):
+    """Records the converted game and the emulator with the same buttons.
+    The converted game is recorded once with all of them. The console's
+    buttons are placed screen by screen: a group of presses goes after the
+    same screen change as in the converted game, found in a console run that
+    already has the earlier presses (so it really reached that screen); then
+    the console is run again with that group added, and so on.
+    Returns (emulator dir, converted dir, console presses, title)."""
     out = a.out
     ref_dir, conv_dir = os.path.join(out, "emulator"), os.path.join(out, "converted")
     for d in (ref_dir, conv_dir):
@@ -634,70 +761,328 @@ def cmd_run(a):
         os.makedirs(d)
     title = a.title or os.path.splitext(os.path.basename(a.disc))[0]
     boot_margin = int(40 * 60)            # the console's boot and logo time, generously
-    offset = 0
-    ref_press = a.press
-    if a.press:
-        # First a run without buttons to learn how far ahead the console is, so
-        # the emulator gets each button at the same moment of the game.
-        print("measuring the console's head start…")
-        probe = min(a.frames, 1800)
-        run_converted(a.game, conv_dir, probe)
-        run_emulator(a, ref_dir, probe + boot_margin)
-        al = analyze(ref_dir, conv_dir, os.path.join(out, "probe"), title)
-        ref_press = shift_press(a.press, al[3], al[1])
-        print("console buttons:", ref_press)
-        for d in (ref_dir, conv_dir):
-            shutil.rmtree(d, ignore_errors=True)
-            os.makedirs(d)
-    print("recording the converted game…")
+    print("recording the converted game...")
     run_converted(a.game, conv_dir, a.frames, a.press)
-    print("recording the emulator…")
-    run_emulator(a, ref_dir, a.frames + boot_margin, ref_press, offset)
-    if a.press:
-        # The console's head start changes as the game goes on (its loading
-        # times differ), so the presses are placed again from this run's own
-        # measurements, and the console recorded once more.
-        al = analyze(ref_dir, conv_dir, os.path.join(out, "pass1"), title)
-        new_press = shift_press(a.press, al[3], al[1])
-        if new_press != ref_press:
-            ref_press = new_press
-            print("console buttons, corrected:", ref_press)
-            shutil.rmtree(ref_dir, ignore_errors=True)
-            os.makedirs(ref_dir)
-            run_emulator(a, ref_dir, a.frames + boot_margin, ref_press, offset)
+    emu_frames = a.frames + boot_margin
+    if not a.press:
+        print("recording the emulator...")
+        run_emulator(a, ref_dir, emu_frames)
+        return ref_dir, conv_dir, "", title
+    conv = Rec(conv_dir)
+    cuts = scene_cuts(conv)
+    items = press_items(a.press)
+    groups = []                            # consecutive presses that follow the same screen change
+    for it in items:
+        anc = anchor_of(it[0], cuts)
+        if groups and groups[-1][0] == anc:
+            groups[-1][1].append(it)
+        else:
+            groups.append((anc, [it]))
+    placed = []
+    print(f"placing the console's buttons in {len(groups)} step(s)...")
+    # The console's head start, from both sides running without buttons (the
+    # same boot, logos and title on both): the starting estimate.
+    probe_dir = os.path.join(out, "probe_converted")
+    run_converted(a.game, probe_dir, min(a.frames, 1800))
+    run_emulator(a, ref_dir, emu_frames)   # no buttons yet
+    base = align(Rec(ref_dir), Rec(probe_dir))
+    current_lag = base[1]
+    print(f"  console head start without buttons: {current_lag:.2f} s")
+    for g, (anc, group) in enumerate(groups):
+        ref = Rec(ref_dir)
+        cache = {}
+        for a0, b0, btn in group:
+            ra, anc_a = place_frame(a0, conv, ref, [], current_lag, cuts, cache)
+            rb, anc_b = place_frame(b0, conv, ref, [], current_lag, cuts, cache)
+            if b0 - a0 < 60 or rb < ra or anc_a == anc_b:
+                rb = ra + int(round((b0 - a0) * 59.94 / 60.0))
+            placed.append(f"{ra}-{rb}:{btn}")
+        matched = anc is not None and cache.get(anc) is not None
+        if matched:                        # carry this screen's delay forward
+            current_lag = cache[anc] / ref.fps - anc / 60.0
+        how = f"after the matching screen, console {current_lag:.2f} s later" if matched else "by the measured delay"
+        print(f"  step {g + 1}: {', '.join(placed[-len(group):])} ({how})")
+        shutil.rmtree(ref_dir, ignore_errors=True)
+        os.makedirs(ref_dir)
+        run_emulator(a, ref_dir, emu_frames, ",".join(placed))
+    ref_press = ",".join(placed)
+    print("console buttons:", ref_press)
+    a.last_lag = current_lag               # the delay at the last matched screen (for the video)
+    return ref_dir, conv_dir, ref_press, title
 
-    def snapper(ref_frames, conv_frames):
-        # Separate runs into snaps\ so the recordings themselves stay whole.
-        print("taking pictures of the moments that differ most…")
-        for d in (ref_dir, conv_dir):
-            os.makedirs(os.path.join(d, "snaps"), exist_ok=True)
-        run_converted(a.game, os.path.join(conv_dir, "snaps"), max(conv_frames) + 2, a.press, [j + 1 for j in conv_frames])
-        run_emulator(a, os.path.join(ref_dir, "snaps"), max(ref_frames) + 2, ref_press, offset, ref_frames)
-    analyze(ref_dir, conv_dir, out, title, snapper)
+
+def cmd_run(a):
+    with SavesAside(a.game):
+        ref_dir, conv_dir, ref_press, title = record_pair(a)
+
+        def snapper(ref_frames, conv_frames):
+            # Separate runs into snaps\ so the recordings themselves stay whole.
+            print("taking pictures of the moments that differ most...")
+            for d in (ref_dir, conv_dir):
+                os.makedirs(os.path.join(d, "snaps"), exist_ok=True)
+            run_converted(a.game, os.path.join(conv_dir, "snaps"), max(conv_frames) + 2, a.press, [j + 1 for j in conv_frames])
+            run_emulator(a, os.path.join(ref_dir, "snaps"), max(ref_frames) + 2, ref_press, 0, ref_frames)
+        analyze(ref_dir, conv_dir, a.out, title, snapper)
+
+
+# ---------------------------------------------------------------- side-by-side video
+
+def pick_clip(ref, conv, local, lag, max_s=45.0, min_s=8.0):
+    """The longest stretch (converted seconds) where the two pictures match,
+    ending before they drift apart. Returns (start, end)."""
+    diff, _ = aligned_picture_diff(ref, conv, local, lag)
+    k = 120                                # 2 s: a passing glitch doesn't end the clip
+    sm = np.convolve(np.nan_to_num(diff, nan=99.0), np.ones(k) / k, mode="same")
+    moving = np.zeros(conv.n, bool)
+    moving[1:] = conv.hash[1:] != conv.hash[:-1]
+    mv = np.convolve(moving.astype(float), np.ones(120) / 120, mode="same")
+    active = (mv > 0.02) & (conv.gray.mean(axis=1) > 6)
+    # "Matching" is judged against the game's own usual difference (a colour
+    # that differs everywhere raises every frame's difference alike).
+    usual = float(np.percentile(sm[active], 25)) if active.sum() > 60 else 10.0
+    good = (sm < max(14.0, usual * 1.3)) & (conv.gray.mean(axis=1) > 6)   # a still moment is fine
+    best, cur = (0, 0), None
+    for j, g in enumerate(np.append(good, False)):
+        if g and cur is None:
+            cur = j
+        elif not g and cur is not None:
+            if j - cur > best[1] - best[0]:
+                best = (cur, j)
+            cur = None
+    s0, s1 = best[0] / conv.fps, best[1] / conv.fps
+    if s1 - s0 < min_s:                    # nothing clean: the last stretch that has both
+        s1 = min(conv.duration(), (ref.n / ref.fps) - lag) - 0.5
+        s0 = max(0.0, s1 - max_s)
+    s0 = max(0.0, s0 - 1.5)                # a little lead-in
+    if s1 - s0 > max_s:
+        s1 = s0 + max_s
+    return round(s0, 2), round(s1, 2)
+
+
+def fine_lag(ref, conv, lag, t0, t1, span=0.6):
+    best = (None, lag)
+    for d in np.arange(-span, span + 1e-9, 1.0 / 60):
+        dist = picture_distance(ref, conv, lag + d, step=1, t0=t0, t1=t1)
+        if dist is not None and (best[0] is None or dist < best[0]):
+            best = (dist, lag + d)
+    return float(best[1]), best[0]
+
+
+def frame_size(rec):
+    with open(os.path.join(rec, "frames.tsv")) as f:
+        parts = f.readline().rstrip("\n").split("\t")
+    w, h = parts[2].split("x")
+    return int(w), int(h)
+
+
+def ffmpeg_encode_cmd(ffmpeg, w, h, fps, out):
+    return [ffmpeg, "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-r", str(fps),
+            "-i", "-", "-c:v", "libx264", "-preset", "veryfast", "-crf", "14", "-pix_fmt", "yuv420p", out]
+
+
+def record_video_converted(a, frames, scale, out_mp4, w, h):
+    exe = os.path.abspath(a.game)
+    shutil.rmtree(os.path.join(os.path.dirname(exe), "nvram"), ignore_errors=True)
+    game = subprocess.Popen([exe, "--headless"], cwd=os.path.dirname(exe), stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL, env=converted_env(None, frames, a.press, None, scale, True))
+    enc = subprocess.Popen(ffmpeg_encode_cmd(a.ffmpeg, w * (scale or 1), h * (scale or 1), 60, out_mp4), stdin=game.stdout)
+    game.stdout.close()
+    enc.wait()
+    game.wait()
+
+
+def record_video_emulator(a, frames, press, out_mp4, w, h, rec):
+    os.makedirs(rec, exist_ok=True)
+    cmd = [a.runner, a.core, a.disc, rec, "--system", a.system, "--frames", str(frames),
+           "--opt", "opera_dsp_threaded=disabled", "--opt", f"opera_bios={a.bios}", "--video", "-"]
+    if press:
+        cmd += ["--press", press]
+    emu = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    enc = subprocess.Popen(ffmpeg_encode_cmd(a.ffmpeg, w, h, 59.94, out_mp4), stdin=emu.stdout)
+    emu.stdout.close()
+    enc.wait()
+    emu.wait()
+
+
+def find_font():
+    for f in (r"C:\Windows\Fonts\segoeuib.ttf", r"C:\Windows\Fonts\arialbd.ttf",
+              "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/System/Library/Fonts/Supplemental/Arial Bold.ttf"):
+        if os.path.exists(f):
+            return f
+    return None
+
+
+def dt_escape(text):
+    """Text for ffmpeg's drawtext inside single quotes."""
+    return text.replace("\\", "/").replace("'", "\u2019").replace(":", "\\:").replace("%", "\\%")
+
+
+def compose(a, parts, audio_conv, audio_emu, clip, lag, title, out_path, big):
+    """parts: list of (mp4, label, colour, native_scale). Every panel is shown
+    at big x 320x240, scaled up nearest-neighbour when smaller."""
+    s0, s1 = clip
+    dur = s1 - s0
+    pw, ph = 320 * big, 240 * big
+    bar = 50 if big == 2 else 80
+    fs, tfs = (22, 16) if big == 2 else (34, 26)
+    font = find_font()
+    ff = f"fontfile='{font.replace(chr(92), '/').replace(':', chr(92) + ':')}':" if font else ""
+    inputs, chains = [], []
+    for k, (mp4, label, colour, scale) in enumerate(parts):
+        start = s0 + lag if k == 0 else s0
+        inputs += ["-ss", f"{start:.3f}", "-t", f"{dur:.3f}", "-i", mp4]
+        sc = f"scale={pw}:{ph}:flags=neighbor" if scale < big else "null"
+        chains.append(f"[{k}:v]fps=60,{sc},pad={pw}:{ph + bar}:0:{bar}:color=0x16191D,"
+                      f"drawtext={ff}text='{dt_escape(label)}':fontcolor={colour}:fontsize={fs}:x=(w-tw)/2:y={bar * 28 // 100}[p{k}]")
+    n = len(parts)
+    gap = 8 if big > 2 else 8
+    layout = "|".join(f"{k * (pw + gap)}_0" for k in range(n))
+    na = len(parts)
+    inputs += ["-ss", f"{s0:.3f}", "-t", f"{dur:.3f}", "-i", audio_conv,
+               "-ss", f"{s0 + lag:.3f}", "-t", f"{dur:.3f}", "-i", audio_emu]
+    stack = "".join(f"[p{k}]" for k in range(n))
+    chains.append(f"{stack}xstack=inputs={n}:layout={layout}:fill=0x262A31,"
+                  f"drawtext={ff}text='{dt_escape(title)}  %{{pts\\:hms}}':fontcolor=white:fontsize={tfs}:"
+                  f"x=(w-tw)/2:y=h-{tfs + 16}:box=1:boxcolor=0x000000@0.5[v]")
+    script = os.path.join(a.out, "filter.txt")
+    with open(script, "w", encoding="utf-8") as f:
+        f.write(";\n".join(chains))
+    cmd = [a.ffmpeg, "-y", "-loglevel", "error"] + inputs + [
+        *filter_script_args(a.ffmpeg, script), "-map", "[v]", "-map", f"{na}:a", "-map", f"{na + 1}:a",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
+        "-metadata:s:a:0", "title=3DO to PC (converted)", "-metadata:s:a:1", "title=Console (emulator)",
+        "-disposition:a:0", "default", "-disposition:a:1", "0", "-movflags", "+faststart", out_path]
+    subprocess.run(cmd, check=True)
+
+
+def filter_script_args(ffmpeg, script):
+    """ffmpeg 7 reads a filter graph from a file with -/filter_complex; ffmpeg 8
+    dropped the older -filter_complex_script, which 6 and earlier need."""
+    try:
+        out = subprocess.run([ffmpeg, "-hide_banner", "-version"], capture_output=True, text=True).stdout
+        major = int(out.split("version", 1)[1].strip().lstrip("n").split(".")[0].split("-")[0])
+    except (OSError, ValueError, IndexError):
+        major = 7
+    return ["-/filter_complex", script] if major >= 7 else ["-filter_complex_script", script]
+
+
+def cmd_video(a):
+    os.makedirs(a.out, exist_ok=True)
+    with SavesAside(a.game):
+        ref_dir, conv_dir, ref_press, title = record_pair(a)
+        ref, conv = Rec(ref_dir), Rec(conv_dir)
+        # The delay where the gameplay is: the last matched screen's (or, with
+        # no buttons, the overall one), tuned on the picture.
+        base = getattr(a, "last_lag", None)
+        if base is None:
+            al = align(ref, conv)
+            base = al[1]
+        tail0 = max(0.0, conv.duration() * 0.4)
+        lag, _ = fine_lag(ref, conv, base, tail0, conv.duration(), span=1.5)
+        if a.clip:
+            c0, _, c1 = a.clip.partition("-")
+            clip = (float(c0), float(c1))
+        else:
+            clip = pick_clip(ref, conv, [], lag, a.max_seconds)
+        clip_lag, dist = fine_lag(ref, conv, lag, clip[0], clip[1], span=0.5)
+        print(f"clip {clip[0]:.1f}-{clip[1]:.1f} s of the converted game; console {clip_lag:.2f} s later "
+              f"(picture difference {dist if dist is None else round(dist, 1)})")
+        vids = os.path.join(a.out, "video")
+        os.makedirs(vids, exist_ok=True)
+        cw, ch = frame_size(conv_dir)
+        ew, eh = frame_size(ref_dir)
+        conv_frames = int((clip[1] + 1) * 60)
+        emu_frames = int((clip[1] + clip_lag + 1) * 59.94)
+        parts = []
+        print("recording the console for the video...")
+        emu_mp4 = os.path.join(vids, "console.mp4")
+        record_video_emulator(a, emu_frames, ref_press, emu_mp4, ew, eh, os.path.join(vids, "console_rec"))
+        parts.append((emu_mp4, "3DO console (Opera emulator, FZ-1 BIOS) - 320x240", "0xA9AFB8", 1))
+        if a.layout in ("1x", "both"):
+            print("recording 3DO to PC at 1x...")
+            m = os.path.join(vids, "converted_1x.mp4")
+            record_video_converted(a, conv_frames, None, m, cw, ch)
+            parts.append((m, "3DO to PC - 1x, 320x240", "0x5B9BFF", 1))
+        if a.layout in ("4x", "both"):
+            print("recording 3DO to PC at 4x...")
+            m = os.path.join(vids, "converted_4x.mp4")
+            record_video_converted(a, conv_frames, 4, m, cw, ch)
+            parts.append((m, "3DO to PC - 4x, 1280x960", "0xE0AE3F", 4))
+        big = 4 if a.layout in ("4x", "both") else 2     # panel size: 1280x960, or 640x480 for 1x only
+        out_path = a.video_out or os.path.join(a.out, f"{title} - console vs 3DO to PC {a.layout}.mp4")
+        print("putting the video together...")
+        compose(a, parts, os.path.join(conv_dir, "sound.wav"), os.path.join(ref_dir, "sound.wav"),
+                clip, clip_lag, title, out_path, big)
+        print("video:", out_path)
+
+
+def default_core():
+    if os.environ.get("OPERA_CORE"):
+        return os.environ["OPERA_CORE"]
+    if os.name == "nt":
+        for d in (os.path.join(HERE, "core"), os.path.join(os.environ.get("APPDATA", ""), "RetroArch", "cores"),
+                  r"C:\RetroArch-Win64\cores", r"C:\Program Files\RetroArch\cores"):
+            p = os.path.join(d, "opera_libretro.dll")
+            if os.path.exists(p):
+                return p
+        return os.path.join(HERE, "core", "opera_libretro.dll")
+    return "opera_libretro.so"
+
+
+def default_runner():
+    if os.environ.get("REF_RUNNER"):
+        return os.environ["REF_RUNNER"]
+    return os.path.join(HERE, "ref_runner.exe" if os.name == "nt" else "ref_runner")
+
+
+def default_system():
+    if os.environ.get("OPERA_SYSTEM"):
+        return os.environ["OPERA_SYSTEM"]
+    return os.path.join(HERE, "bios") if os.path.isdir(os.path.join(HERE, "bios")) else "."
+
+
+def add_common(r):
+    r.add_argument("--game", required=True, help="the converted game's executable")
+    r.add_argument("--disc", required=True, help="the disc image (.iso, .cue, .chd)")
+    r.add_argument("--frames", type=int, default=1800, help="converted-game frames to record (60 a second)")
+    r.add_argument("--press", default="", help="buttons as for TDORT_PRESS, or @file with them")
+    r.add_argument("--core", default=default_core())
+    r.add_argument("--runner", default=default_runner())
+    r.add_argument("--system", default=default_system(), help="folder with the BIOS")
+    r.add_argument("--bios", default="panafz1.bin")
+    r.add_argument("--title", default="")
+    r.add_argument("--out", required=True)
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
-    r = sub.add_parser("run")
-    r.add_argument("--game", required=True, help="the converted game's executable")
-    r.add_argument("--disc", required=True, help="the disc image (.iso, .cue, .chd)")
-    r.add_argument("--frames", type=int, default=1800)
-    r.add_argument("--press", default="", help="buttons as for TDORT_PRESS")
-    r.add_argument("--core", default=os.environ.get("OPERA_CORE", "opera_libretro.so"))
-    r.add_argument("--runner", default=os.environ.get("REF_RUNNER", os.path.join(HERE, "ref_runner")))
-    r.add_argument("--system", default=os.environ.get("OPERA_SYSTEM", "."), help="folder with the BIOS")
-    r.add_argument("--bios", default="panafz1.bin")
-    r.add_argument("--title", default="")
-    r.add_argument("--out", required=True)
+    add_common(sub.add_parser("run", help="record both and write report.html"))
+    v = sub.add_parser("video", help="record both and make a side-by-side video lined up on gameplay")
+    add_common(v)
+    v.add_argument("--layout", choices=["1x", "4x", "both"], default="both",
+                   help="console next to 3DO to PC at 1x, at 4x, or both (three panels)")
+    v.add_argument("--clip", default="", help="START-END in converted-game seconds (default: picked automatically)")
+    v.add_argument("--max-seconds", type=float, default=45.0, help="longest clip to pick automatically")
+    v.add_argument("--ffmpeg", default=os.environ.get("FFMPEG", "ffmpeg"))
+    v.add_argument("--video-out", default="", help="the .mp4 to write")
     an = sub.add_parser("analyze")
     an.add_argument("emulator")
     an.add_argument("converted")
     an.add_argument("out")
     an.add_argument("--title", default="Comparison")
     a = p.parse_args()
+    if getattr(a, "press", "").startswith("@"):
+        with open(a.press[1:], encoding="utf-8-sig") as f:     # one or more presses a line; # starts a comment
+            items = []
+            for line in f:
+                line = line.split("#", 1)[0]
+                items += [x.strip() for x in line.split(",") if x.strip()]
+            a.press = ",".join(items)
     if a.cmd == "run":
         cmd_run(a)
+    elif a.cmd == "video":
+        cmd_video(a)
     else:
         analyze(a.emulator, a.converted, a.out, a.title)
 

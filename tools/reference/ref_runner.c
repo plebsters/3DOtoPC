@@ -12,19 +12,37 @@
  * game doesn't have).
  *
  *   ref_runner <core.so> <disc> <out dir> --system <dir with the BIOS>
- *              [--frames N] [--press SPEC] [--offset N] [--snap 300,600] [--video raw.rgb]
+ *              [--frames N] [--press SPEC] [--offset N] [--snap 300,600] [--video raw.rgb|-]
+ *
+ * Builds on Linux (dlopen, the .so core) and Windows (LoadLibrary, the .dll
+ * core RetroArch downloads).
  *              [--opt key=value ...]
  *
  * The emulator is the reference only; nothing of it goes into 3DO to PC.
  */
+#ifdef _WIN32
+#include <direct.h>
+#include <fcntl.h>
+#include <io.h>
+#include <windows.h>
+#define MKDIR(p) _mkdir(p)
+static void *dl_open(const char *path) { return (void *)LoadLibraryA(path); }
+static void *dl_sym(void *lib, const char *name) { return (void *)GetProcAddress((HMODULE)lib, name); }
+static const char *dl_error(void) { return "LoadLibrary failed (is it the 64-bit Windows Opera core, opera_libretro.dll?)"; }
+#else
 #include <dlfcn.h>
+#include <sys/stat.h>
+#define MKDIR(p) mkdir(p, 0755)
+static void *dl_open(const char *path) { return dlopen(path, RTLD_NOW | RTLD_LOCAL); }
+static void *dl_sym(void *lib, const char *name) { return dlsym(lib, name); }
+static const char *dl_error(void) { return dlerror(); }
+#endif
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
 #include "libretro.h"
 
 #define TW 40
@@ -244,7 +262,7 @@ static void wav_header(FILE *f, uint64_t frames)
     fseek(f, 0, SEEK_SET); fwrite(h, 1, 44, f);
 }
 
-#define SYM(name) do { *(void **)&p_##name = dlsym(core, #name); if (!p_##name) { fprintf(stderr, "core lacks %s\n", #name); return 1; } } while (0)
+#define SYM(name) do { *(void **)&p_##name = dl_sym(core, #name); if (!p_##name) { fprintf(stderr, "core lacks %s\n", #name); return 1; } } while (0)
 
 int main(int argc, char **argv)
 {
@@ -262,7 +280,17 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--frames")) { frames = atol(v); ++i; }
         else if (!strcmp(a, "--press")) { parse_press(v); ++i; }
         else if (!strcmp(a, "--offset")) { g_offset = atol(v); ++i; }
-        else if (!strcmp(a, "--video")) { g_video = fopen(v, "wb"); ++i; }
+        else if (!strcmp(a, "--video")) {      /* "-": stdout, for a pipe into ffmpeg */
+            if (!strcmp(v, "-")) {
+#ifdef _WIN32
+                _setmode(_fileno(stdout), _O_BINARY);
+#endif
+                g_video = stdout;
+            } else {
+                g_video = fopen(v, "wb");
+            }
+            ++i;
+        }
         else if (!strcmp(a, "--snap")) {
             for (const char *s = v; *s && g_nsnap < MAX_SNAP;) {
                 char *e; long n = strtol(s, &e, 10); if (e == s) break;
@@ -277,10 +305,10 @@ int main(int argc, char **argv)
         }
         else { fprintf(stderr, "unknown option %s\n", a); return 2; }
     }
-    mkdir(g_out, 0755);
+    MKDIR(g_out);
 
-    void *core = dlopen(core_path, RTLD_NOW | RTLD_LOCAL);
-    if (!core) { fprintf(stderr, "%s\n", dlerror()); return 1; }
+    void *core = dl_open(core_path);
+    if (!core) { fprintf(stderr, "%s\n", dl_error()); return 1; }
     void (*p_retro_set_environment)(retro_environment_t);
     void (*p_retro_set_video_refresh)(retro_video_refresh_t);
     void (*p_retro_set_audio_sample)(retro_audio_sample_t);
@@ -327,7 +355,8 @@ int main(int argc, char **argv)
     p_retro_deinit();
     wav_header(g_wav, g_samples);
     fclose(g_wav); fclose(g_frames); fclose(g_thumbs);
-    if (g_video) fclose(g_video);
+    if (g_video && g_video != stdout) fclose(g_video);
+    else if (g_video) fflush(g_video);
     snprintf(path, sizeof path, "%s/info.txt", g_out);
     FILE *inf = fopen(path, "w");
     if (inf) {

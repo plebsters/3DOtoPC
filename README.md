@@ -195,6 +195,9 @@ writes a report: frame rate over time, speed, picture differences with the most 
 moments side by side, and the sound (loudness, balance, frequencies, clicks, missing
 sounds). Setup and use: [tools/reference/README.md](tools/reference/README.md).
 
+On Windows, `Make-Comparison.bat` makes a side-by-side video (console | 1x, | 4x, or all
+three) lined up on gameplay; `tools\reference\Setup-Reference.ps1` installs what it needs once.
+
 ## OS coverage report
 
 `tools/api_coverage.py` lists, folio by folio, which 3DO OS calls the runtime
@@ -816,6 +819,14 @@ Fixes found by running games (each a difference from the real OS):
   console (`tools/reference/compare.py`): Killing Time had 92 such samples in 90 seconds and
   Pebble Beach 40 in a minute; both now have none. The linked buffer now starts in the same
   sample, as on the DSP (`TDORT_OLD_LINK_GAP=1`: the gap).
+* Rise of the Robots quit after 2 seconds: its US disc was converted as a PAL game, because
+  its program has the same "unknown screen refresh rate" message as Powers Kingdom, and it
+  showed its "NTSC only" screen and quit. The program's words now count only for a disc not
+  tagged US or JP, and never for a program with an "NTSC only" screen.
+* Malformed .cue sheets: a sheet whose FILE line has an extra quote (`FILE ""name.iso" BINARY`,
+  as Multimedia Shinsho's has) failed with "cannot open disc image". Stray quotes are now
+  dropped, and when the image a sheet names isn't there, an image with the sheet's own name
+  (.iso, .bin or .img) is used.
 * Cover art: a converted game gets a cover (a picture you choose or put next to the disc, else
   the title screen on the disc) as `cover.png`, its exe's icon and its window's icon. See
   *Cover art*.

@@ -1,7 +1,8 @@
 # Builds 3DO2PC on every push and pull request.
 #   linux:   builds the converter + runtime and runs the automated tests
-#   windows: builds the Windows package (converter, CLI, launcher) like Build-App.bat
-#            and uploads it as an artifact; a tag like v1.0 also makes a release.
+#   windows: builds the Windows package (converter, CLI, launcher) like Build-App.bat,
+#            packs it into an installer (Inno Setup, like Build-Installer.bat) and uploads
+#            both as artifacts; a tag like v1.0 also makes a release with the zip and Setup.
 name: Build
 
 on:
@@ -62,8 +63,8 @@ jobs:
       - name: Build the converter core and CLI (C++)
         shell: cmd
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DTDO_BUILD_TESTS=OFF || exit /b 1
-          cmake --build build --target 3DOtoPC_cli tdocore_dll || exit /b 1
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DTDO_BUILD_TESTS=ON || exit /b 1
+          cmake --build build --target 3DOtoPC_cli tdocore_dll make_test_disc || exit /b 1
 
       - name: Assemble dist
         shell: pwsh
@@ -77,16 +78,37 @@ jobs:
       - name: Build the Windows apps (WPF)
         shell: pwsh
         run: |
-          dotnet publish gui/TdoConverter/TdoConverter.csproj -c Release -r win-x64 --self-contained false -o dist
+          dotnet publish gui/TdoConverter/TdoConverter.csproj -c Release -r win-x64 --self-contained true -o dist
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Move-Item -Force dist/TdoConverter.exe "dist/3DO to PC.exe"
-          dotnet publish gui/Launcher/Launcher.csproj -c Release -r win-x64 --self-contained false -o dist
+          dotnet publish gui/Launcher/Launcher.csproj -c Release -r win-x64 --self-contained true -o dist
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Add the bundled compiler (zig, CMake, Ninja)
+        shell: pwsh
+        run: |
+          ./toolchain/Get-Toolchain.ps1 -Dest dist/toolchain
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Convert a test disc with the bundled compiler only
+        shell: pwsh
+        run: |
+          # The converter must pick the bundled toolchain (not the Visual Studio set up above).
+          $tc = & "dist/3DO to PC CLI.exe" toolchain 2>&1 | Out-String
+          Write-Host $tc
+          if ($tc -notmatch 'Bundled zig') { Write-Error "the bundled toolchain was not used"; exit 1 }
+          & build/tests/make_test_disc.exe "$PWD/test.iso"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake "-DCONVERTER_EXE=$PWD/dist/3DO to PC CLI.exe" "-DISO=$PWD/test.iso" "-DOUT=$PWD/e2e" "-DRUNTIME=$PWD/dist/runtime" -P tests/e2e.cmake
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # The game uses only DLLs that come with Windows.
+          Remove-Item -Recurse -Force e2e, test.iso
 
       - name: Check the package
         shell: pwsh
         run: |
-          foreach ($f in "3DO to PC.exe", "3DO Launcher.exe", "3DO to PC CLI.exe", "tdocore.dll", "runtime/CMakeLists.txt") {
+          foreach ($f in "3DO to PC.exe", "3DO Launcher.exe", "3DO to PC CLI.exe", "tdocore.dll", "runtime/CMakeLists.txt",
+                       "toolchain/zig/zig.exe", "toolchain/zig/zig-c++.exe", "toolchain/cmake/bin/cmake.exe", "toolchain/ninja/ninja.exe", "toolchain/zig-windows.cmake") {
             if (-not (Test-Path "dist/$f")) { Write-Error "missing from the package: $f"; exit 1 }
           }
           # The CLI starts (with no arguments it prints its usage and exits with 1).
@@ -101,6 +123,44 @@ jobs:
           path: dist/
           if-no-files-found: error
 
+      - name: Build the installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $ref = "${{ github.ref_name }}"
+          if ("${{ github.ref }}" -like 'refs/tags/v*') { $version = $ref.Substring(1) } else { $version = "0.0.${{ github.run_number }}" }
+          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (-not $iscc) { Write-Error 'Inno Setup could not be installed'; exit 1 }
+          & $iscc /Q "/DMyAppVersion=$version" installer/3DO2PC.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-ChildItem installer/Output
+
+      - name: Install it and convert a test disc with the installed copy
+        shell: pwsh
+        run: |
+          # Into a folder with spaces, as on a user's PC (Ninja then uses 8.3 short names).
+          $dir = Join-Path $env:RUNNER_TEMP "3DO to PC test"
+          $setup = Get-ChildItem installer/Output/*.exe | Select-Object -First 1
+          Start-Process -Wait -FilePath $setup.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', "/DIR=`"$dir`""
+          $cli = Join-Path $dir "3DO to PC CLI.exe"
+          if (-not (Test-Path $cli)) { Write-Error "Setup did not install the CLI"; exit 1 }
+          $tc = & $cli toolchain 2>&1 | Out-String
+          Write-Host $tc
+          if ($tc -notmatch 'Bundled zig') { Write-Error "the installed copy did not find its bundled compiler"; exit 1 }
+          & build/tests/make_test_disc.exe "$PWD/test.iso"
+          cmake "-DCONVERTER_EXE=$cli" "-DISO=$PWD/test.iso" "-DOUT=$env:RUNNER_TEMP/e2e installed" "-DRUNTIME=$dir/runtime" -P tests/e2e.cmake
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Upload the installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: 3DO2PC-windows-setup
+          path: installer/Output/*.exe
+          if-no-files-found: error
+
       - name: Zip for release
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
@@ -110,5 +170,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: 3DO2PC-${{ github.ref_name }}-windows.zip
+          files: |
+            3DO2PC-${{ github.ref_name }}-windows.zip
+            installer/Output/*.exe
           generate_release_notes: true
