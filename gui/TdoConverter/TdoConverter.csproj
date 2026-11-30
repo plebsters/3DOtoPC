@@ -26,6 +26,10 @@
           CopyToOutputDirectory="PreserveNewest" Link="tdocore.dll" />
     <None Include="..\..\runtime\**\*" CopyToOutputDirectory="PreserveNewest"
           LinkBase="runtime" />
+    <!-- The Compare tab's tools (not the emulator core, the BIOS or anything built
+         on the user's PC: Setup-Reference.ps1 gets those). -->
+    <None Include="..\..\tools\reference\**\*" CopyToOutputDirectory="PreserveNewest" LinkBase="tools\reference"
+          Exclude="..\..\tools\reference\core\**;..\..\tools\reference\bios\**;..\..\tools\reference\zig-cache\**;..\..\tools\reference\__pycache__\**;..\..\tools\reference\*.exe;..\..\tools\reference\*.so;..\..\tools\reference\build.sh" />
     <!-- Optional portable compiler: put cmake\, ninja\, llvm\ under gui\toolchain\ -->
     <None Include="..\toolchain\**\*" CopyToOutputDirectory="PreserveNewest"
           LinkBase="toolchain" Condition="Exists('..\toolchain')" />

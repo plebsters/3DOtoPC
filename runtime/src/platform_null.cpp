@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <set>
 #include <string>
 #include <thread>
@@ -125,6 +126,18 @@ struct NullPlatform : Platform {
         const char* e = std::getenv("TDORT_PRESS");
         if (!e) return out;
         std::string s(e), item;
+        // TDORT_PRESS=@file: the presses from a file, one or more a line, "#"
+        // starting a comment (what TDORT_RECORD_INPUT writes).
+        if (!s.empty() && s[0] == '@') {
+            std::ifstream in(s.substr(1));
+            std::string line, all;
+            while (std::getline(in, line)) {
+                line = line.substr(0, line.find('#'));
+                for (char& ch : line) if (ch == ' ' || ch == '\t' || ch == '\r') ch = ',';
+                all += line + ",";
+            }
+            s = all;
+        }
         for (char ch : s + ",") {
             if (ch != ',') { item += ch; continue; }
             auto colon = item.find(':'), dash = item.find('-');

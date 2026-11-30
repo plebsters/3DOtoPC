@@ -27,6 +27,9 @@
                                      GroupName="Tabs" Checked="Tab_Checked" />
                         <RadioButton x:Name="BatchTab" Style="{StaticResource TabRadio}" Content="Batch convert"
                                      GroupName="Tabs" Checked="Tab_Checked" Margin="4,0,0,0" />
+                        <RadioButton x:Name="CompareTab" Style="{StaticResource TabRadio}" Content="Compare"
+                                     GroupName="Tabs" Checked="Tab_Checked" Margin="4,0,0,0"
+                                     ToolTip="Record a play-through, then make a side-by-side video with the 3DO console" />
                     </StackPanel>
                 </Border>
                 <Border Grid.Column="2" VerticalAlignment="Center" Background="#0E1013" BorderBrush="{StaticResource LineBrush}"
@@ -382,6 +385,145 @@
                             </Border>
                         </StackPanel>
                     </ScrollViewer>
+                </DockPanel>
+            </Grid>
+            <!-- ===== Compare with the console ===== -->
+            <Grid x:Name="CompareView" Visibility="Collapsed">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="440" />
+                    <ColumnDefinition Width="20" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Bottom" Margin="0,16,0,0">
+                        <Button x:Name="CmpVideoButton" Style="{StaticResource PrimaryButton}" Content="Make the video"
+                                Click="CmpVideo_Click" />
+                        <Button Style="{StaticResource LinkButton}" Content="Open the comparisons folder"
+                                HorizontalAlignment="Center" Margin="0,10,0,0" Click="CmpOpenFolder_Click" />
+                    </StackPanel>
+
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <!-- 1. The game -->
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Text="1. Game" Style="{StaticResource CardTitle}" />
+                                    <TextBlock Text="Converted game (.exe)" Style="{StaticResource Muted}" Margin="0,14,0,6" />
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="CmpGameBox" IsReadOnly="True" />
+                                        <Button Grid.Column="1" Content="Choose…" Margin="8,0,0,0" Click="CmpBrowseGame_Click" />
+                                    </Grid>
+                                    <TextBlock Text="Its disc (for the console side)" Style="{StaticResource Muted}" Margin="0,12,0,6" />
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="CmpDiscBox" IsReadOnly="True" />
+                                        <Button Grid.Column="1" Content="Choose…" Margin="8,0,0,0" Click="CmpBrowseDisc_Click" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 2. The buttons -->
+                            <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+                                <StackPanel>
+                                    <TextBlock Text="2. Buttons" Style="{StaticResource CardTitle}" />
+                                    <TextBlock Style="{StaticResource Muted}" Margin="0,8,0,0" TextWrapping="Wrap"
+                                               Text="Play the game with your controller or keyboard; every press is recorded with its frame. The video replays the same presses on 3DO to PC and on the console. A minute or two lines up best." />
+                                    <Button x:Name="CmpRecordButton" Content="Record a play-through" HorizontalAlignment="Left"
+                                            Margin="0,12,0,0" Click="CmpRecord_Click" />
+                                    <TextBlock Text="Use this recording" Style="{StaticResource Muted}" Margin="0,14,0,6" />
+                                    <ListBox x:Name="CmpRecordingList" Height="120" Background="{StaticResource InputBrush}"
+                                             Foreground="{StaticResource TextBrush}" BorderBrush="{StaticResource InputLineBrush}"
+                                             SelectionChanged="CmpRecording_Changed" />
+                                    <TextBlock x:Name="CmpRecordingInfo" Style="{StaticResource Muted}" Margin="0,6,0,0" TextWrapping="Wrap" />
+                                    <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                        <Button Style="{StaticResource LinkButton}" Content="Use a button file…" Click="CmpOpenRecording_Click" />
+                                        <Button Style="{StaticResource LinkButton}" Content="Show in folder" Margin="16,0,0,0"
+                                                Click="CmpShowRecording_Click" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 3. The video -->
+                            <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+                                <StackPanel>
+                                    <TextBlock Text="3. Video" Style="{StaticResource CardTitle}" />
+                                    <TextBlock Text="Panels" Style="{StaticResource Muted}" Margin="0,14,0,6" />
+                                    <RadioButton x:Name="CmpLayoutBoth" Foreground="#FF6B6B" GroupName="CmpLayout" IsChecked="True"
+                                                 Content="Console | 3DO to PC 1x | 3DO to PC 4x" />
+                                    <RadioButton x:Name="CmpLayout1x" Foreground="#FF6B6B" GroupName="CmpLayout" Margin="0,6,0,0" Content="Console | 3DO to PC 1x" />
+                                    <RadioButton x:Name="CmpLayout4x" Foreground="#FF6B6B" GroupName="CmpLayout" Margin="0,6,0,0" Content="Console | 3DO to PC 4x" />
+                                    <TextBlock Text="Part of the play-through to show" Style="{StaticResource Muted}" Margin="0,14,0,6" />
+                                    <RadioButton x:Name="CmpClipAuto" Foreground="#FF6B6B" GroupName="CmpClip" IsChecked="True" Content="Pick the most gameplay automatically" />
+                                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                        <RadioButton x:Name="CmpClipManual" Foreground="#FF6B6B" GroupName="CmpClip" Content="From" VerticalAlignment="Center" />
+                                        <TextBox x:Name="CmpClipFrom" Width="56" Margin="8,0,0,0" Text="30" />
+                                        <TextBlock Text="to" Margin="8,0,0,0" VerticalAlignment="Center" />
+                                        <TextBox x:Name="CmpClipTo" Width="56" Margin="8,0,0,0" Text="75" />
+                                        <TextBlock Text="seconds" Margin="8,0,0,0" VerticalAlignment="Center" Style="{StaticResource Muted}" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                        <TextBlock Text="Longest automatic part" Style="{StaticResource Muted}" VerticalAlignment="Center" />
+                                        <TextBox x:Name="CmpMaxSeconds" Width="56" Margin="8,0,0,0" Text="45" />
+                                        <TextBlock Text="seconds" Margin="8,0,0,0" VerticalAlignment="Center" Style="{StaticResource Muted}" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                </DockPanel>
+
+                <!-- Right: setup and progress -->
+                <DockPanel Grid.Column="2">
+                    <Border DockPanel.Dock="Top" Style="{StaticResource Card}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Text="Console side" Style="{StaticResource CardTitle}" />
+                                <TextBlock x:Name="CmpSetupText" Style="{StaticResource Muted}" Margin="0,4,0,0" TextWrapping="Wrap"
+                                           Text="Checking…" />
+                            </StackPanel>
+                            <Button x:Name="CmpBiosButton" Grid.Column="1" Content="Choose BIOS…" Margin="8,0,0,0"
+                                    VerticalAlignment="Center" Click="CmpBios_Click"
+                                    ToolTip="Your console's Panasonic FZ-1 BIOS file; it is copied in as panafz1.bin" />
+                            <Button x:Name="CmpSetupButton" Grid.Column="2" Content="Set up…" Margin="8,0,0,0"
+                                    VerticalAlignment="Center" Click="CmpSetup_Click"
+                                    ToolTip="Installs Python and ffmpeg if missing, gets the Opera emulator core and builds ref_runner.exe" />
+                        </Grid>
+                    </Border>
+
+                    <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+                        <DockPanel>
+                            <Grid DockPanel.Dock="Top">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Progress" Style="{StaticResource CardTitle}" />
+                                <Button x:Name="CmpCancelButton" Grid.Column="1" Content="Cancel" IsEnabled="False" Click="CmpCancel_Click" />
+                                <Button x:Name="CmpOpenVideoButton" Grid.Column="2" Content="Open the video" Margin="8,0,0,0"
+                                        IsEnabled="False" Click="CmpOpenVideo_Click" />
+                            </Grid>
+                            <TextBlock x:Name="CmpStatus" DockPanel.Dock="Top" Text="Choose a game to start." FontSize="14"
+                                       FontWeight="SemiBold" Margin="0,12,0,0" TextTrimming="CharacterEllipsis" />
+                            <ProgressBar x:Name="CmpProgress" DockPanel.Dock="Top" Minimum="0" Maximum="100" Margin="0,10,0,12" />
+                            <TextBox x:Name="CmpLog" IsReadOnly="True" FontFamily="{StaticResource MonoFont}" FontSize="12"
+                                     Background="{StaticResource LogBrush}" Foreground="#C9D1D9" TextWrapping="NoWrap"
+                                     VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" />
+                        </DockPanel>
+                    </Border>
                 </DockPanel>
             </Grid>
         </Grid>

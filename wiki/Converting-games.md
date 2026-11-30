@@ -3,7 +3,8 @@
 **Open 3DO to PC, choose a disc, and press Convert.** A few minutes later the game is a
 `.exe` in `games\<title>\`, and the [launcher](Playing#the-launcher) lists it.
 
-The window has two pages, picked at the top: **Single game** and **Batch convert**. The pill
+The window has three pages, picked at the top: **Single game**, **Batch convert** and **Compare**
+([side-by-side videos with the console](Comparing-with-the-console)). The pill
 at the top right shows which compiler was found (normally "bundled zig/clang").
 
 ## Single game
