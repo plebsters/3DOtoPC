@@ -20,6 +20,7 @@ their sound (or their picture when there's little sound), then reports:
   compare.py analyze <emulator dir> <converted dir> <report dir>
 """
 import argparse
+import re
 import html
 import os
 import shutil
@@ -31,6 +32,13 @@ import numpy as np
 
 TW, TH = 40, 30
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def progress(pct, msg=None):
+    """A line for people, then "PROGRESS <percent>" for the 3DO to PC window's bar."""
+    if msg:
+        print(msg, flush=True)
+    print(f"PROGRESS {int(pct)}", flush=True)
 
 
 # ---------------------------------------------------------------- loading
@@ -608,6 +616,19 @@ class SavesAside:
             os.rename(self.backup, self.dir)
 
 
+def press_arg(press):
+    """The presses as they are, or "@file" for a long list: Windows limits an
+    environment variable or a command line to 32 KB, and a recording of a long
+    session can be bigger."""
+    if len(press) <= 4000:
+        return press
+    import tempfile
+    fd, path = tempfile.mkstemp(prefix="tdort_press_", suffix=".txt")
+    with os.fdopen(fd, "w") as f:
+        f.write(press.replace(",", "\n"))
+    return "@" + path
+
+
 def converted_env(rec, frames, press=None, snaps=None, scale=None, video=False):
     env = dict(os.environ, TDORT_FRAMES=str(frames))
     for k in ("TDORT_WAV", "TDORT_RECORD", "TDORT_RECORD_VIDEO", "TDORT_PRESS", "TDORT_SNAP", "TDORT_SCALE"):
@@ -615,7 +636,7 @@ def converted_env(rec, frames, press=None, snaps=None, scale=None, video=False):
     if rec:
         env["TDORT_RECORD"] = os.path.abspath(rec)
     if press:
-        env["TDORT_PRESS"] = press
+        env["TDORT_PRESS"] = press_arg(press)
     if snaps:
         env["TDORT_SNAP"] = ",".join(str(s) for s in snaps)
     if scale:
@@ -737,7 +758,7 @@ def run_emulator(a, rec, frames, press=None, offset=0, snaps=None):
     cmd = [a.runner, a.core, a.disc, rec, "--system", a.system, "--frames", str(frames),
            "--opt", "opera_dsp_threaded=disabled", "--opt", f"opera_bios={a.bios}", "--offset", str(offset)]
     if press:
-        cmd += ["--press", press]
+        cmd += ["--press", press_arg(press)]
     if snaps:
         cmd += ["--snap", ",".join(str(s) for s in snaps)]
     with open(os.path.join(rec, "run.log") if os.path.isdir(rec) else os.devnull, "w") as log:
@@ -761,11 +782,11 @@ def record_pair(a):
         os.makedirs(d)
     title = a.title or os.path.splitext(os.path.basename(a.disc))[0]
     boot_margin = int(40 * 60)            # the console's boot and logo time, generously
-    print("recording the converted game...")
+    progress(3, "recording the converted game...")
     run_converted(a.game, conv_dir, a.frames, a.press)
     emu_frames = a.frames + boot_margin
     if not a.press:
-        print("recording the emulator...")
+        progress(20, "recording the emulator...")
         run_emulator(a, ref_dir, emu_frames)
         return ref_dir, conv_dir, "", title
     conv = Rec(conv_dir)
@@ -779,7 +800,7 @@ def record_pair(a):
         else:
             groups.append((anc, [it]))
     placed = []
-    print(f"placing the console's buttons in {len(groups)} step(s)...")
+    progress(12, f"placing the console's buttons in {len(groups)} step(s)...")
     # The console's head start, from both sides running without buttons (the
     # same boot, logos and title on both): the starting estimate.
     probe_dir = os.path.join(out, "probe_converted")
@@ -789,6 +810,7 @@ def record_pair(a):
     current_lag = base[1]
     print(f"  console head start without buttons: {current_lag:.2f} s")
     for g, (anc, group) in enumerate(groups):
+        progress(15 + 50 * g / max(1, len(groups)))
         ref = Rec(ref_dir)
         cache = {}
         for a0, b0, btn in group:
@@ -896,7 +918,7 @@ def record_video_emulator(a, frames, press, out_mp4, w, h, rec):
     cmd = [a.runner, a.core, a.disc, rec, "--system", a.system, "--frames", str(frames),
            "--opt", "opera_dsp_threaded=disabled", "--opt", f"opera_bios={a.bios}", "--video", "-"]
     if press:
-        cmd += ["--press", press]
+        cmd += ["--press", press_arg(press)]
     emu = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     enc = subprocess.Popen(ffmpeg_encode_cmd(a.ffmpeg, w, h, 59.94, out_mp4), stdin=emu.stdout)
     emu.stdout.close()
@@ -994,26 +1016,27 @@ def cmd_video(a):
         conv_frames = int((clip[1] + 1) * 60)
         emu_frames = int((clip[1] + clip_lag + 1) * 59.94)
         parts = []
-        print("recording the console for the video...")
+        progress(70, "recording the console for the video...")
         emu_mp4 = os.path.join(vids, "console.mp4")
         record_video_emulator(a, emu_frames, ref_press, emu_mp4, ew, eh, os.path.join(vids, "console_rec"))
         parts.append((emu_mp4, "3DO console (Opera emulator, FZ-1 BIOS) - 320x240", "0xA9AFB8", 1))
         if a.layout in ("1x", "both"):
-            print("recording 3DO to PC at 1x...")
+            progress(78, "recording 3DO to PC at 1x...")
             m = os.path.join(vids, "converted_1x.mp4")
             record_video_converted(a, conv_frames, None, m, cw, ch)
             parts.append((m, "3DO to PC - 1x, 320x240", "0x5B9BFF", 1))
         if a.layout in ("4x", "both"):
-            print("recording 3DO to PC at 4x...")
+            progress(85, "recording 3DO to PC at 4x...")
             m = os.path.join(vids, "converted_4x.mp4")
             record_video_converted(a, conv_frames, 4, m, cw, ch)
             parts.append((m, "3DO to PC - 4x, 1280x960", "0xE0AE3F", 4))
         big = 4 if a.layout in ("4x", "both") else 2     # panel size: 1280x960, or 640x480 for 1x only
         out_path = a.video_out or os.path.join(a.out, f"{title} - console vs 3DO to PC {a.layout}.mp4")
-        print("putting the video together...")
+        progress(93, "putting the video together...")
         compose(a, parts, os.path.join(conv_dir, "sound.wav"), os.path.join(ref_dir, "sound.wav"),
                 clip, clip_lag, title, out_path, big)
-        print("video:", out_path)
+        print("video:", out_path, flush=True)
+        progress(100)
 
 
 def default_core():
@@ -1044,7 +1067,7 @@ def default_system():
 def add_common(r):
     r.add_argument("--game", required=True, help="the converted game's executable")
     r.add_argument("--disc", required=True, help="the disc image (.iso, .cue, .chd)")
-    r.add_argument("--frames", type=int, default=1800, help="converted-game frames to record (60 a second)")
+    r.add_argument("--frames", type=int, default=0, help="converted-game frames to record (60 a second); default: to the end of a recording, else 5 s past the last press, else 1800")
     r.add_argument("--press", default="", help="buttons as for TDORT_PRESS, or @file with them")
     r.add_argument("--core", default=default_core())
     r.add_argument("--runner", default=default_runner())
@@ -1079,6 +1102,14 @@ def main():
                 line = line.split("#", 1)[0]
                 items += [x.strip() for x in line.split(",") if x.strip()]
             a.press = ",".join(items)
+            if not a.frames:   # a recording ends with "# end: ... at frame N"
+                f.seek(0)
+                m = re.findall(r"#\s*end:.*at frame (\d+)", f.read())
+                if m:
+                    a.frames = int(m[-1])
+    if not getattr(a, "frames", 1):
+        ends = [int(x) for x in re.findall(r"(?:^|,)\s*(?:\d+-)?(\d+):", getattr(a, "press", ""))]
+        a.frames = max(ends) + 300 if ends else 1800
     if a.cmd == "run":
         cmd_run(a)
     elif a.cmd == "video":

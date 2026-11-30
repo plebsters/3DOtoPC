@@ -213,10 +213,11 @@ public partial class MainWindow : Window
 
     private void Tab_Checked(object sender, RoutedEventArgs e)
     {
-        if (SingleView is null || BatchView is null) return;    // during InitializeComponent
-        bool single = SingleTab.IsChecked == true;
-        SingleView.Visibility = single ? Visibility.Visible : Visibility.Collapsed;
-        BatchView.Visibility = single ? Visibility.Collapsed : Visibility.Visible;
+        if (SingleView is null || BatchView is null || CompareView is null) return;    // during InitializeComponent
+        SingleView.Visibility = SingleTab.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        BatchView.Visibility = BatchTab.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        CompareView.Visibility = CompareTab.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        if (CompareTab.IsChecked == true) CmpShown();
     }
 
     private void Settings_Click(object sender, RoutedEventArgs e)
@@ -574,6 +575,11 @@ public partial class MainWindow : Window
     {
         if (_busy && !_batchRunning) return;
         if (e.Data.GetData(DataFormats.FileDrop) is not string[] paths || paths.Length == 0) return;
+        if (CompareView.Visibility == Visibility.Visible)
+        {
+            CmpDrop(paths);
+            return;
+        }
         if (BatchView.Visibility == Visibility.Visible)
         {
             AddToQueue(paths);

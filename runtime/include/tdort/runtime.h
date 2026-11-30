@@ -117,6 +117,8 @@ public:
     uint64_t screen_hash_ = 0;
     uint32_t screen_change_frame_ = 0;
     uint32_t pad_state = 0;   // buttons, see input.h
+    void record_input(uint32_t frame, uint32_t pad);   // TDORT_RECORD_INPUT
+    void stop_input_recording(const char* why);
     uint32_t retry_pc = 0;    // where a blocked OS call resumes: the SWI, or the trap address
 
     void log(const char* fmt, ...);

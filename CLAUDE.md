@@ -19,7 +19,7 @@ changing behaviour. The wiki lives in `wiki/` and is published from main by
 | `runtime/` | `tdort`: `src/hle_*.cpp` is the OS replacement (kernel, graphics, audio, file, tasks, input), `gfx.cpp` the cel engine, `audio.cpp` the mixer, `platform_win32.cpp` / `platform_null.cpp` (headless) |
 | `runtime/include/tdort/portfolio_abi.h` | Folio vector numbers, struct offsets |
 | `cli/` | `3DO to PC CLI` |
-| `gui/TdoConverter/` | WPF app (C#, P/Invoke into `tdocore.dll`); `gui/Launcher/` is the game launcher |
+| `gui/TdoConverter/` | WPF app (C#, P/Invoke into `tdocore.dll`): Single game, Batch convert, and Compare (`MainWindow.Compare.cs`: records a play-through with `TDORT_RECORD_INPUT`, runs `tools/reference/compare.py`); `gui/Launcher/` is the game launcher |
 | `tests/` | Unit tests and end-to-end tests on synthetic discs (`ctest`) |
 | `tools/batch-test.ps1` | Converts and runs a whole library headless; `Batch-Test.bat` starts it |
 | `tools/reference/` | Console comparison: `compare.py` (report, side-by-side video), `ref_runner.c` (headless libretro frontend for the Opera core), `Setup-Reference.ps1`, `Make-Comparison.ps1`, button scripts in `presses/` |

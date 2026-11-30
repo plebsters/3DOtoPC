@@ -370,6 +370,11 @@ int convert(const tdo_convert_options& opt, const Ctx& cx) {
         gc << "# 3DO to PC game settings, read when the game starts.\n";
         gc << "# display=pal: a PAL disc (50 Hz); display=ntsc: 60 Hz.\n";
         gc << (pal ? "display=pal\n" : "display=ntsc\n");
+        // The disc it came from, for the Compare tab (the game ignores it).
+        std::error_code ec;
+        const fs::path disc_abs = fs::absolute(fs::u8path(opt.disc_path), ec);
+        gc << "# disc: the disc image this game was converted from.\n";
+        gc << "disc=" << (ec ? opt.disc_path : disc_abs.u8string()) << "\n";
         if (pal) cx.info("PAL disc: the game will run at 50 Hz");
     }
     // 5a. Other programs on the disc(s): anything else in AIF format (movie

@@ -474,6 +474,57 @@ void Runtime::crash(const char* reason, uint32_t pc) {
     crash_message = msg;
 }
 
+
+namespace {
+// TDORT_RECORD_INPUT=file: write the 3DO buttons held on each frame as a button
+// script in the TDORT_PRESS format ("from-to:BUTTONS", one run a line), for the
+// comparison tools to replay: play a game in its window once, then replay the
+// same presses headless at another scale or on the console. Frame numbers count
+// from 1 as in TDORT_PRESS. Loading a save state ends the recording (what came
+// before it no longer leads to what follows).
+struct InputRecorder {
+    FILE* f = nullptr;
+    uint32_t bits = 0, from = 0, last = 0;
+    bool done = false;
+    static constexpr uint32_t kGameButtons = PadUp | PadDown | PadLeft | PadRight | PadA | PadB | PadC |
+                                             PadL | PadR | PadX | PadP;
+    void close_run() {
+        if (!f || !bits) return;
+        static const char names[] = "UDLRABClrXP";
+        std::string b;
+        for (int i = 0; i < 11; ++i) if (bits & (1u << i)) b += names[i];
+        if (from == last) std::fprintf(f, "%u:%s\n", from, b.c_str());
+        else std::fprintf(f, "%u-%u:%s\n", from, last, b.c_str());
+        std::fflush(f);
+    }
+    void frame(uint32_t n, uint32_t pad) {
+        if (done) return;
+        if (!f) {
+            const char* path = std::getenv("TDORT_RECORD_INPUT");
+            if (!path || !*path || !(f = std::fopen(path, "w"))) { done = true; return; }
+            std::fprintf(f, "# 3DO to PC button recording: from-to:buttons, frames counted from 1\n"
+                            "# (U D L R A B C P=Play X=Stop l r). Replay with TDORT_PRESS=@thisfile or compare.py --press @thisfile\n");
+        }
+        pad &= kGameButtons;
+        if (pad != bits) { close_run(); bits = pad; from = n; }
+        last = n;
+    }
+    void stop(const char* why) {
+        if (done || !f) { done = true; return; }
+        close_run();
+        std::fprintf(f, "# end: %s at frame %u\n", why, last);
+        std::fclose(f);
+        f = nullptr;
+        done = true;
+    }
+    ~InputRecorder() { stop("game closed"); }
+};
+InputRecorder g_input_recorder;
+}  // namespace
+
+void Runtime::record_input(uint32_t frame, uint32_t pad) { g_input_recorder.frame(frame, pad); }
+void Runtime::stop_input_recording(const char* why) { g_input_recorder.stop(why); }
+
 int Runtime::run(Platform* platform) {
     // Instructions per frame: the ARM60 runs 12.5 MHz from DRAM with no cache,
     // so an instruction takes about cfg.cpi cycles on average.
@@ -496,6 +547,7 @@ int Runtime::run(Platform* platform) {
     while (!cpu.halted) {
         if (!platform->pump()) break;
         pad_state = platform->pad();
+        record_input(frames_ + 1, pad_state);
         {   // F2: next disc (for games that notice a disc change some other way)
             static uint32_t prev = 0;
             if ((pad_state & PadNextDisc) && !(prev & PadNextDisc) && os) os->next_disc();
@@ -517,6 +569,7 @@ int Runtime::run(Platform* platform) {
                 if (req == 1) platform->notify(save_state(file, err) ? "Saved to slot " + std::to_string(slot)
                                                                        : "Save failed: " + err);
                 else {
+                    stop_input_recording("save state loaded");
                     const bool ok = load_state(file, err);
                     platform->notify(ok ? "Loaded slot " + std::to_string(slot) : "Slot " + std::to_string(slot) + ": " + err);
                     if (!ok) log("load state %s: %s", file.c_str(), err.c_str());

@@ -83,7 +83,8 @@ tag attaches it to the release next to the zip.
 
 ## The 3DO to PC window
 
-The window has two pages, picked at the top: **Single game** and **Batch convert**. The
+The window has three pages, picked at the top: **Single game**, **Batch convert** and
+**Compare** (see [The Compare tab](#the-compare-tab-record-once-replay-on-the-console)). The
 pill at the top right says which compiler was found (normally the bundled zig/clang).
 
 **Single game**
@@ -197,6 +198,37 @@ sounds). Setup and use: [tools/reference/README.md](tools/reference/README.md).
 
 On Windows, `Make-Comparison.bat` makes a side-by-side video (console | 1x, | 4x, or all
 three) lined up on gameplay; `tools\reference\Setup-Reference.ps1` installs what it needs once.
+
+## The Compare tab: record once, replay on the console
+
+The **Compare** tab in the 3DO to PC window makes the side-by-side video for you, from a
+play-through you record yourself:
+
+1. **Game:** choose the converted game's .exe. Games converted with this version remember
+   their disc (`disc=` in `game.cfg`), so the disc fills itself in; otherwise choose it.
+2. **Buttons:** click **Record a play-through**. The game opens in its window; play with your
+   controller or keyboard, then close the window. Every button press is saved with its
+   frame in `comparisons\recordings\<game>\<date time>.txt`. The game starts with no saves
+   while recording (your saves are moved aside and put back afterwards), as the replays do,
+   so the same presses lead to the same game. Pick a recording from the list, use a button
+   file of your own, or choose "No buttons".
+3. **Video:** choose the panels (console | 1x | 4x, or two of them) and which part to show,
+   then **Make the video**. It replays your presses on 3DO to PC at 1x and 4x and on the
+   console (each console press waits for the screen it belongs to, since the console loads
+   more slowly), lines them up and writes `comparisons\<game>\<game> - console vs 3DO to PC
+   ….mp4`. **Open the video** plays it when it is done.
+
+The first time, **Set up…** installs Python and ffmpeg if they are missing, gets the Opera
+emulator core and builds `ref_runner.exe`; **Choose BIOS…** copies your console's FZ-1 BIOS
+in as `tools\reference\bios\panafz1.bin`.
+
+Replays are frame-exact on 3DO to PC. On the console they line up well for menus, intros
+and the first minute or two of play; after that, random events or a load finishing a frame
+later can make the two drift apart, so keep recordings short.
+
+Recordings are plain text, one press a line (`600-605:P` holds Play on frames 600 to 605),
+so they also work with `Make-Comparison.bat`, `compare.py --press @file` and
+`TDORT_PRESS=@file`.
 
 ## OS coverage report
 
@@ -489,7 +521,8 @@ Environment variables:
 |---|---|
 | `TDORT_FRAMES=n` | headless: stop after n frames (default 600) |
 | `TDORT_SNAP=300,600` | headless: save `snap_<frame>.bmp` of the screen at those frames |
-| `TDORT_PRESS=1900-1906:P,2100:A` | headless: hold buttons on frame ranges (U D L R A B C P=Play X=Stop l r) |
+| `TDORT_PRESS=1900-1906:P,2100:A` | headless: hold buttons on frame ranges (U D L R A B C P=Play X=Stop l r); `@file` reads them from a file, one or more a line, `#` comments |
+| `TDORT_RECORD_INPUT=file` | write the buttons held on each frame to that file in the `TDORT_PRESS` format, to replay later (the Compare tab uses it); loading a save state ends the recording |
 | `TDORT_WAV=file.wav` | headless: record the sound |
 | `TDORT_RECORD=dir` | headless: record a hash and thumbnail of every frame, the sound and the `TDORT_SNAP` pictures into that folder, for `tools/reference/compare.py` |
 | `TDORT_RECORD_VIDEO=file` | headless: write every frame as raw 24-bit RGB (a named pipe into ffmpeg makes a video) |
@@ -832,6 +865,9 @@ Fixes found by running games (each a difference from the real OS):
   200-line screens and the game rejected its 320x240 menu pictures. Games now get the list a
   console builds (NTSC 320x240; on a PAL disc, PAL narrow and wide), with the same 240-line
   height QueryGraphics reports. `TDORT_OLD_DISPLAYINFO=1` brings back the old answer.
+* New: the Compare tab records a play-through (`TDORT_RECORD_INPUT`) and replays it on
+  3DO to PC and on the console to make a side-by-side video. The converter now writes the
+  disc's path into `game.cfg`, and `TDORT_PRESS` / `ref_runner --press` accept `@file`.
 * Rise of the Robots quit after 2 seconds: its US disc was converted as a PAL game, because
   its program has the same "unknown screen refresh rate" message as Powers Kingdom, and it
   showed its "NTSC only" screen and quit. The program's words now count only for a disc not

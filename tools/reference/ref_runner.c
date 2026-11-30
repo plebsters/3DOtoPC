@@ -79,7 +79,29 @@ static int libretro_id(int b)
     return -1;
 }
 
+static void parse_press_list(const char *s);
+
+/* --press SPEC, or --press @file: presses one or more a line, "#" starting a
+   comment (what a 3DO to PC recording holds). */
 static void parse_press(const char *s)
+{
+    if (*s != '@') { parse_press_list(s); return; }
+    FILE *f = fopen(s + 1, "rb");
+    if (!f) { fprintf(stderr, "cannot read %s\n", s + 1); return; }
+    char line[512];
+    while (fgets(line, sizeof line, f)) {
+        char *h = strchr(line, '#');
+        if (h) *h = 0;
+        for (char *c = line; *c; ++c) if (*c == ' ' || *c == '\t' || *c == '\r' || *c == '\n') *c = ',';
+        char *w = line, *c = line;             /* drop empty items: ",,", leading "," */
+        for (; *c; ++c) if (*c != ',' || (w > line && w[-1] != ',')) *w++ = *c;
+        *w = 0;
+        parse_press_list(line);
+    }
+    fclose(f);
+}
+
+static void parse_press_list(const char *s)
 {
     while (*s && g_npress < MAX_PRESS) {
         char *end;

@@ -53,6 +53,37 @@ copyrighted firmware; 3DO to PC doesn't include it.
 `compare.py analyze <emulator dir> <converted dir> <report dir>` redoes a report from
 existing recordings.
 
+## The Compare tab (easiest)
+
+The **Compare** tab in the 3DO to PC window makes the side-by-side video for you, from a
+play-through you record yourself:
+
+1. **Game:** choose the converted game's .exe. Games converted with this version remember
+   their disc (`disc=` in `game.cfg`), so the disc fills itself in; otherwise choose it.
+2. **Buttons:** click **Record a play-through**. The game opens in its window; play with your
+   controller or keyboard, then close the window. Every button press is saved with its
+   frame in `comparisons\recordings\<game>\<date time>.txt`. The game starts with no saves
+   while recording (your saves are moved aside and put back afterwards), as the replays do,
+   so the same presses lead to the same game. Pick a recording from the list, use a button
+   file of your own, or choose "No buttons".
+3. **Video:** choose the panels (console | 1x | 4x, or two of them) and which part to show,
+   then **Make the video**. It replays your presses on 3DO to PC at 1x and 4x and on the
+   console (each console press waits for the screen it belongs to, since the console loads
+   more slowly), lines them up and writes `comparisons\<game>\<game> - console vs 3DO to PC
+   ….mp4`. **Open the video** plays it when it is done.
+
+The first time, **Set up…** installs Python and ffmpeg if they are missing, gets the Opera
+emulator core and builds `ref_runner.exe`; **Choose BIOS…** copies your console's FZ-1 BIOS
+in as `tools\reference\bios\panafz1.bin`.
+
+Replays are frame-exact on 3DO to PC. On the console they line up well for menus, intros
+and the first minute or two of play; after that, random events or a load finishing a frame
+later can make the two drift apart, so keep recordings short.
+
+Recordings are plain text, one press a line (`600-605:P` holds Play on frames 600 to 605),
+so they also work with `Make-Comparison.bat`, `compare.py --press @file` and
+`TDORT_PRESS=@file`.
+
 ## Side-by-side videos on Windows
 
 `Make-Comparison.bat` (in the 3DO to PC folder) makes a video like the ones on the
