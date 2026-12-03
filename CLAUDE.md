@@ -80,8 +80,8 @@ changing behaviour. The wiki lives in `wiki/` and is published from main by
 - Escape from Monster Manor: ceiling and floor are dark grey on the console, pure black here.
 - Converted audio has about 3-5 dB more treble than the Opera recording (maybe Opera's
   smoothing; check against a real console before changing anything).
-- Stalls from the Nov 29 batch: Oceans Below and Space Shuttle (every thread waits; same
-  engine), Fun 'n Games (black screen from frame 10), Carrier (exits with code 1 at
+- Stalls from the Nov 29 batch: Space Shuttle (every thread waits; same engine as Oceans
+  Below, which the LoadProgram timing fix got to its menu), Fun 'n Games (black screen from frame 10), Carrier (exits with code 1 at
   start-up), Sampler III (call through a null pointer after its menu), Pro Yakyuu Virtual
   Stadium demo (jump outside RAM in its timer task).
 - Conversion speed-ups: write generated files only when they change; consider -O1 for

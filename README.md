@@ -562,6 +562,7 @@ Environment variables:
 | `TDORT_OLD_NVRAM_ROOT=1` | "/NVRAM" (without a file name) is the disc's root, as before |
 | `TDORT_OLD_CARET=1` | "^" in a path goes one folder up instead of to the disc's root |
 | `TDORT_OLD_SETVDL=1` | `SetVDL` returns 0 for a screen that has no custom VDL yet (instead of the item for its own VDL) |
+| `TDORT_OLD_PROGLOAD=1` | LoadProgram finishes at once instead of taking the drive's time (the loader and the new program both wait for the read) |
 | `TDORT_OLD_EMPTY_WAIT=1` | WaitSignal(0) returns at once even when other tasks are waiting to run |
 | `TDORT_OLD_DISPLAYINFO=1` | GetFirstDisplayInfo returns no list of display types (games built with the SDK's CreateBasicDisplay then make 200-line screens) |
 | `TDORT_OLD_LINK_GAP=1` | a sound buffer that ends leaves one silent sample before the buffer linked after it starts |
@@ -854,6 +855,14 @@ Fixes found by running games (each a difference from the real OS):
   console (`tools/reference/compare.py`): Killing Time had 92 such samples in 90 seconds and
   Pebble Beach 40 in a minute; both now have none. The linked buffer now starts in the same
   sample, as on the DSP (`TDORT_OLD_LINK_GAP=1`: the gap).
+* Oceans Below stopped on a black screen after the 3DO logo, with every thread waiting: its
+  display program starts a low-priority helper thread and later signals it with the bit the
+  helper picks on its first line. On the console the helper gets to run while the main
+  program loads the next programs from the disc; here those loads were instant, so the helper
+  never ran and was signalled with 0. Programs now load at the drive's speed like other disc
+  reads: the loader waits, and the new program starts when it has been read. Oceans Below
+  reaches its safety notice and the dive-boat menu. `TDORT_OLD_PROGLOAD=1` brings back
+  instant loads.
 * The Dark Eye froze when you entered the game from the head map: its music thread
   (priority 130) finishes with `for (;;) WaitSignal(0);`, which sleeps on the console, but
   here it returned at once, so the thread ran nonstop and the main program (priority 100)

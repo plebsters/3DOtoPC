@@ -420,6 +420,24 @@ void Portfolio::install_file() {
                         nt->cwd = (slash == std::string::npos || slash == 0) ? std::string() : norm.substr(0, slash);
                     }
                 c.r[0] = uint32_t(t);
+                // The program comes off the disc first: its loader waits for
+                // the drive, and the program starts when it has been read.
+                // Meanwhile the other tasks run, as on the console. Oceans
+                // Below: Displayenator starts its helper CelThread (priority
+                // 90) and later signals it with the signal bit the helper
+                // gets on its first line; on the console the helper runs
+                // while LaunchMe loads WhiNG and Filminator from the disc,
+                // here the loads were instant, the helper never ran, the bit
+                // was still 0 and every thread ended up waiting.
+                // TDORT_OLD_PROGLOAD=1: programs load at once.
+                static const bool old_pl = std::getenv("TDORT_OLD_PROGLOAD") != nullptr;
+                std::error_code fec;
+                const auto fsize = std::filesystem::file_size(std::filesystem::u8path(host), fec);
+                if (!old_pl && !fec)
+                    if (const uint32_t due = cd_load_due(uint32_t(fsize), cmd)) {
+                        if (HleTask* nt = task_by_item(t)) { nt->st = HleTask::St::Sleeping; nt->wake_frame = due; }
+                        sleep_until(due);
+                    }
                 return;
             }
             rt.log("%s(\"%s\"): cannot run it here (%s)", fn, cmd.c_str(), why.c_str());
@@ -937,6 +955,12 @@ void Portfolio::file_io(HleItem& ior, HleItem& f, uint32_t info) {
 
 
 void Portfolio::cd_load_wait(uint32_t bytes, const std::string& what) {
+    if (const uint32_t due = cd_load_due(bytes, what)) sleep_until(due);
+}
+
+// The frame a load of this many bytes ends on the drive, or 0 when it ends
+// within this frame (or loads are not timed).
+uint32_t Portfolio::cd_load_due(uint32_t bytes, const std::string& what) {
     static const uint32_t cd_bpf = [] {
         const char* e = std::getenv("TDORT_CD_SPEED");
         return e ? uint32_t(std::strtoul(e, nullptr, 10)) : 5120u;
@@ -945,14 +969,14 @@ void Portfolio::cd_load_wait(uint32_t bytes, const std::string& what) {
         const char* e = std::getenv("TDORT_CD_SYNC"); if (e && e[0] == '0') return false;
         return std::getenv("TDORT_OLD_LOADWAIT") == nullptr;
     }();
-    if (!on || !cd_bpf || old_io() || !multitasking()) return;
+    if (!on || !cd_bpf || old_io() || !multitasking()) return 0;
     const uint64_t now = uint64_t(frame_no_) * cd_bpf;
     cd_free_pos_ = std::max(cd_free_pos_, now) + bytes;
-    if (cd_free_pos_ <= now + cd_bpf) return;               // finished within this frame
+    if (cd_free_pos_ <= now + cd_bpf) return 0;             // finished within this frame
     const uint32_t due = uint32_t((cd_free_pos_ + cd_bpf - 1) / cd_bpf);
     static bool said = false;
     if (!said) { said = true; rt.log("CD: loading %s (%u bytes) waits for the drive until frame %u (TDORT_OLD_LOADWAIT=1: no wait)", what.c_str(), bytes, due); }
-    sleep_until(due);
+    return due;
 }
 
 } // namespace tdort
