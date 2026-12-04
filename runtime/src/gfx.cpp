@@ -57,10 +57,10 @@ static inline uint32_t rgb555_to_xrgb(uint32_t p) {
 
 // One 16-bit frame buffer pixel of screen line y to XRGB, through the VDL
 // colour table when there is one.
-static inline uint32_t display_pixel(uint32_t pix, int y, const std::vector<uint32_t>& clut) {
+static inline uint32_t display_pixel(uint32_t pix, int y, const std::vector<uint32_t>& clut, uint32_t bg) {
+    if (pix == 0) return bg;                                      // a 0 pixel shows the background colour, not entry 0
     if (clut.size() >= size_t(Gfx::kHeight) * 32) {
         if (pix & 0x8000) return rgb555_to_xrgb(pix & 0x7FFF);   // bit 15: the colour table is bypassed
-        if ((pix & 0x7FFF) == 0) return 0;                        // a 0 pixel shows the background colour (black), not entry 0
         const uint32_t* t = &clut[size_t(y) * 32];
         return (t[(pix >> 10) & 31] & 0xFF0000) | (t[(pix >> 5) & 31] & 0xFF00) | (t[pix & 31] & 0xFF);
     }
@@ -86,7 +86,7 @@ const uint32_t* Gfx::scan_out() {
                 const uint8_t* p = src + (y * kWidth + x) * 2;
                 pix = (uint32_t(p[0]) << 8) | p[1];
             }
-            frame_[y * kWidth + x] = display_pixel(pix, y, clut_);
+            frame_[y * kWidth + x] = display_pixel(pix, y, clut_, bg_);
         }
     }
     scale_up(lrform ? shadow_for(display_addr_, kWidth, lines, false) : -1, lines);
@@ -128,8 +128,8 @@ void Gfx::scale_up(int k, int lines) {
             for (int Y = y0; Y < y1; ++Y) {
                 const uint16_t* row = &sh.hi[size_t(Y) * W];
                 uint32_t* out = &hi_frame_[size_t(Y) * W];
-                if (!has_clut) for (int X = 0; X < W; ++X) out[X] = rgb_lut_[row[X]];
-                else for (int X = 0; X < W; ++X) out[X] = display_pixel(row[X], Y / s, clut_);
+                if (!has_clut) for (int X = 0; X < W; ++X) out[X] = row[X] ? rgb_lut_[row[X]] : bg_;
+                else for (int X = 0; X < W; ++X) out[X] = display_pixel(row[X], Y / s, clut_, bg_);
             }
         };
         // Split over a few threads when the picture is big (3x, 4x).

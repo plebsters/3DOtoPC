@@ -583,6 +583,23 @@ uint32_t Portfolio::make_folio(const std::string& name, uint8_t node_subsys, uin
     return base;
 }
 
+// Does the block allocated at p hold the stack of a thread that is still
+// running? (For a size-0 free: see FreeMemToMemLists below.)
+bool Portfolio::is_live_stack(uint32_t p) {
+    auto b = allocs_.find(p);
+    if (b == allocs_.end()) return false;
+    const uint32_t lo = p, hi = p + b->second;
+    for (const HleTask& t : tasks_) {
+        if (t.st == HleTask::St::Dead) continue;
+        const uint32_t sb = r32(t.addr + task::StackBase), ss = r32(t.addr + task::StackSize);
+        if (ss && sb < hi && sb + ss > lo) {
+            if (rt.cfg.trace) rt.log("FreeMem(%08X, 0): the stack of running thread \"%s\", kept", p, t.name.c_str());
+            return true;
+        }
+    }
+    return false;
+}
+
 void Portfolio::install_kernel_vectors() {
     using M = std::map<int32_t, HleFn>;
     M v;
@@ -603,7 +620,17 @@ void Portfolio::install_kernel_vectors() {
     //   -8 FreeMemToMemLists(List *l, void *p, int32 size)
     // There is one heap here, so the list argument is accepted and ignored.
     v[kvAllocMem]   = [this](Cpu*) { c.r[0] = alloc(arg(1), arg(2)); };
-    v[kvFreeMem]    = [this](Cpu*) { free_mem(arg(1)); };
+    // FreeMemToMemLists(lists, p, size) and FreeMemToMemList(ml, p, size).
+    // A size-0 free of a block that is still a running thread's stack is
+    // ignored. Sampler III's Section1 "frees" its joystick thread's stack with
+    // size 0 while the thread runs; freeing it gave that memory to the music
+    // thread, which wrote over the stack: a jump to 0 after the menu. Other
+    // size-0 frees still free the whole block: Escape from Monster Manor's C
+    // library frees every block with the word in front of it as the size,
+    // which is 0 here, and ran out of memory at frame 2122 when none of them
+    // were freed. TDORT_OLD_FREE_ZERO=1: free the block in every case.
+    static const bool old_free0 = std::getenv("TDORT_OLD_FREE_ZERO") != nullptr;
+    v[kvFreeMem]    = [this](Cpu*) { if (old_free0 || arg(2) != 0 || !is_live_stack(arg(1))) free_mem(arg(1)); };
     v[kvScavengeMem] = [this](Cpu*) { c.r[0] = 0; };
     v[kvFindImage]   = [this](Cpu*) { c.r[0] = 0; };          // FindImage: no ROM images here
     // -31: the C library's stack-limit check lands here (__rt_stkovf) when a
@@ -641,7 +668,7 @@ void Portfolio::install_kernel_vectors() {
     // Memory lists: a program's private pools. Their memory comes from the
     // task's normal allocator here, so a MemList is just a small marker block.
     v[kvAllocMemML]   = [this](Cpu*) { c.r[0] = alloc(arg(1), arg(2)); };          // AllocMemFromMemList(ml, size, flags)
-    v[kvFreeMemML]    = [this](Cpu*) { free_mem(arg(1)); };                       // FreeMemToMemList(ml, p, size)
+    v[kvFreeMemML]    = [this](Cpu*) { if (old_free0 || arg(2) != 0 || !is_live_stack(arg(1))) free_mem(arg(1)); };   // FreeMemToMemList(ml, p, size)
     v[kvAllocMemList] = [this](Cpu*) { c.r[0] = alloc(64, kMemFill); };           // AllocMemList(p, name)
     v[kvFreeMemList]  = [this](Cpu*) { if (arg(0)) free_mem(arg(0)); };            // FreeMemList(ml)
     // CheckIO(ior): 1 once the request is done, 0 while in progress, <0 bad item.
@@ -1347,6 +1374,14 @@ void Portfolio::install_kernel_swis() {
                    cur().name.c_str(), frame_no_, r32(arg(2)), r32(arg(2) + 4), r32(arg(2) + 8), r32(arg(2) + 12),
                    arg(3) >= 20 ? r32(arg(2) + 16) : 0, arg(3) >= 24 ? r32(arg(2) + 20) : 0);
         set_msg_data(*msg, arg(2), arg(3));
+        // SendMsg clears the message's result, as on the console. Fun 'n Games
+        // sends its sound task one message over and over; the task skips its
+        // reply when the result is already 1 (it replies to some commands
+        // early), and with the 1 of its last reply still there it never
+        // answered the second command: a black screen from frame 10.
+        // TDORT_OLD_SENDMSG_RESULT=1: the result is left as it was.
+        static const bool old_result = std::getenv("TDORT_OLD_SENDMSG_RESULT") != nullptr;
+        if (!old_result) w32(msg->addr + message::Result, 0);
         if (port->num == broker_port_) {
             broker_receive(*msg, r32(msg->addr + message::DataPtr), r32(msg->addr + message::DataSize));
             c.r[0] = 0;
@@ -1548,6 +1583,8 @@ void Portfolio::wait_port(int32_t port_num, int32_t want) {
         return;
     }
     int32_t m = *it; q.erase(it);
+    static const bool log_q = std::getenv("TDORT_LOG_MSGDATA") != nullptr;   // debugging aid
+    if (log_q) rt.log("WaitPort(%d): %s takes message %d, frame %u", port->num, cur().name.c_str(), m, frame_no_);
     if (HleItem* msg = item(m)) unqueue(*msg);
     wait_done();
     c.r[0] = uint32_t(m);
@@ -1560,6 +1597,9 @@ void Portfolio::send_message(HleItem& port, HleItem& msg) {
         broker_free_.push_back(msg.num);
         return;
     }
+    static const bool log_q = std::getenv("TDORT_LOG_MSGDATA") != nullptr;   // debugging aid
+    if (log_q) rt.log("message %d queued on port %d (%zu waiting) by %s, frame %u", msg.num, port.num, port.queue.size() + 1,
+                      cur().name.c_str(), frame_no_);
     port.queue.push_back(msg.num);
     msg.in_port = port.num;
     w32(msg.addr + message::MsgPort, uint32_t(port.num));

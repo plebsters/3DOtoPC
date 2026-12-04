@@ -144,16 +144,64 @@ std::vector<uint32_t> Portfolio::parse_vdl_clut(uint32_t vdl, uint32_t words) {
     return t;
 }
 
+// The colour table the shown screen uses: one its own display list loads
+// (SetVDL), else one set with SetScreenColor(s), else the standard ramp.
+void Portfolio::apply_display_clut() {
+    const std::vector<uint32_t>* clut = nullptr;
+    if (auto sv = screen_vdl_.find(shown_screen_); sv != screen_vdl_.end())
+        if (auto t = vdl_clut_.find(sv->second); t != vdl_clut_.end()) clut = &t->second;
+    if (!clut)
+        if (auto t = screen_clut_.find(shown_screen_); t != screen_clut_.end()) clut = &t->second;
+    rt.gfx->set_display_clut(clut);
+    auto bg = screen_bg_.find(shown_screen_);
+    rt.gfx->set_display_background(bg != screen_bg_.end() ? bg->second : 0);
+}
+
+// SetScreenColors(screen, entries, count): each entry is the palette index in
+// the top byte (0-31; 0xE0 or 32 is the background colour) and 8-bit R, G, B,
+// and replaces that colour on every line of the screen, at once if it is on
+// show; entry 32 is the colour of 0 pixels. Killing Time fades between scenes this way, in steps of 32 colours,
+// then puts the standard colours back with ResetScreenColors; with the calls
+// ignored the pictures cut straight to the next one.
+int32_t Portfolio::set_screen_colors(int32_t screen, const std::vector<uint32_t>& entries) {
+    HleItem* scr = item(screen);
+    if (!scr || scr->kind != ItemKind::Screen) return kErrBadItem;
+    auto pal = screen_pal_.find(screen);
+    int32_t err = 0;
+    if (pal == screen_pal_.end()) {
+        std::array<uint32_t, 32> lin{};
+        for (uint32_t i = 0; i < 32; ++i) { const uint32_t l = (i * 255) / 31; lin[i] = (l << 16) | (l << 8) | l; }
+        pal = screen_pal_.emplace(screen, lin).first;
+    }
+    for (const uint32_t e : entries) {
+        uint32_t idx = e >> 24;
+        if (idx == 0xE0) idx = 32;
+        if (idx > 32) { err = kErrGrafIndexRange; break; }   // as on the console, the earlier entries stay set
+        if (idx < 32) pal->second[idx] = e & 0xFFFFFFu;
+        else screen_bg_[screen] = e & 0xFFFFFFu;         // 32: the background colour (0 pixels)
+    }
+    bool linear = true;
+    for (uint32_t i = 0; i < 32 && linear; ++i) {
+        const int lin = int((i * 255) / 31);
+        for (int sh = 0; sh < 24; sh += 8)
+            if (std::abs(int((pal->second[i] >> sh) & 0xFF) - lin) > 2) { linear = false; break; }
+    }
+    if (linear) screen_clut_.erase(screen);
+    else {
+        std::vector<uint32_t>& t = screen_clut_[screen];
+        t.resize(size_t(Gfx::kHeight) * 32);
+        for (int y = 0; y < Gfx::kHeight; ++y) std::copy(pal->second.begin(), pal->second.end(), &t[size_t(y) * 32]);
+    }
+    if (screen == shown_screen_) apply_display_clut();
+    return err;
+}
+
 int32_t Portfolio::display_screen(int32_t s0, int32_t /*s1: odd field, same image here*/) {
     HleItem* scr = item(s0);
     if (!scr || scr->kind != ItemKind::Screen || scr->children.empty()) return kErrBadItem;
     // A display list set with SetVDL decides which memory the screen shows.
-    {
-        const std::vector<uint32_t>* clut = nullptr;
-        if (auto sv = screen_vdl_.find(s0); sv != screen_vdl_.end())
-            if (auto t = vdl_clut_.find(sv->second); t != vdl_clut_.end()) clut = &t->second;
-        rt.gfx->set_display_clut(clut);
-    }
+    shown_screen_ = s0;
+    apply_display_clut();
     if (auto v = screen_vdl_buffer_.find(s0); v != screen_vdl_buffer_.end()) rt.gfx->set_display_buffer(v->second);
     else if (HleItem* bm = item(scr->children[0])) {
         // A screen shows as many lines as its bitmap has; a 200-line screen
@@ -402,9 +450,31 @@ void Portfolio::install_graphics() {
         HleItem* scr = item(int32_t(arg(0)));
         c.r[0] = (scr && !scr->children.empty()) ? uint32_t(draw_cels(scr->children[0], arg(1))) : uint32_t(kErrBadItem);
     };
+    // Screen colours (TDORT_OLD_SCREENCOLORS=1: accepted and ignored, as before).
+    static const bool old_colors = std::getenv("TDORT_OLD_SCREENCOLORS") != nullptr;
+    if (!old_colors) {
+        v[gvSetScreenColors] = [this](Cpu*) {
+            const uint32_t p = arg(1);
+            const int32_t n = int32_t(arg(2));
+            if (n > 0 && (n > 4096 || !guest_range_ok(p, uint32_t(n) * 4))) { c.r[0] = uint32_t(kErrBadPtr); return; }
+            std::vector<uint32_t> e;
+            for (int32_t k = 0; k < n; ++k) e.push_back(r32(p + 4 * uint32_t(k)));
+            c.r[0] = uint32_t(set_screen_colors(int32_t(arg(0)), e));
+        };
+        v[gvSetScreenColor]  = [this](Cpu*) { c.r[0] = uint32_t(set_screen_colors(int32_t(arg(0)), {arg(1)})); };
+        v[gvResetScreenColors] = [this](Cpu*) {
+            const int32_t s = int32_t(arg(0));
+            HleItem* scr = item(s);
+            if (!scr || scr->kind != ItemKind::Screen) { c.r[0] = uint32_t(kErrBadItem); return; }
+            screen_pal_.erase(s);
+            screen_clut_.erase(s);
+            if (s == shown_screen_) apply_display_clut();
+            c.r[0] = 0;
+        };
+    }
     for (int32_t ok : {gvSetCEControl, gvSetCEWatchdog, gvResetScreenColors, gvSetScreenColor, gvSetScreenColors,
                        gvEnableVAvg, gvDisableVAvg, gvEnableHAvg, gvDisableHAvg, gvSetVBLAttrs, gvGetVBLAttrs})
-        v[ok] = [this, ok](Cpu*) {
+        if (!v.count(ok)) v[ok] = [this, ok](Cpu*) {
             if (rt.cfg.trace) rt.log("Graphics[%d] accepted", ok);
             c.r[0] = 0;
         };

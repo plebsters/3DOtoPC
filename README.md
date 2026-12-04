@@ -387,6 +387,18 @@ again, once. The build also uses every CPU core (`--parallel`), with Ninja or th
 Studio generator. Set `TDO_NO_RUNTIME_CACHE=1` to build the runtime with each game as
 before; delete `cache/` to clear it.
 
+Converting a game again (after an update, or in a batch re-test) only rewrites the
+generated files whose text changed, and keeps the game's `build` folder, so code that
+is the same as last time isn't compiled again. Usually only the runtime library (once)
+and the link are left: Oceans Below took 81 s the first time and 3 s the second, or 20 s
+after a runtime change, including that runtime's one-time build. `TDO_OLD_WRITE_ALL=1`
+rewrites every file as before.
+
+The translated code is compiled with `-O1` rather than `-O2`: it compiles about 30% faster
+(Crash 'n Burn 66 s instead of 90 s, Gex 120 s instead of 174 s) and the games run no slower, since most of
+each frame is the runtime's own work, which stays at `-O2`. `TDO_OLD_O2=1` brings back `-O2`.
+Changing this setting makes the next conversion of each game compile it once in full.
+
 Programs the game loads from the disc are translated so they run wherever they land,
 and each block is written relative to its own first instruction. Blocks with the same
 instructions, in one program or several, are compiled once and shared. Samurai Shodown
@@ -563,6 +575,10 @@ Environment variables:
 | `TDORT_OLD_CARET=1` | "^" in a path goes one folder up instead of to the disc's root |
 | `TDORT_OLD_SETVDL=1` | `SetVDL` returns 0 for a screen that has no custom VDL yet (instead of the item for its own VDL) |
 | `TDORT_OLD_PROGLOAD=1` | LoadProgram finishes at once instead of taking the drive's time (the loader and the new program both wait for the read) |
+| `TDORT_OLD_FREE_ZERO=1` | FreeMemToMemList(s) with a size of 0 frees the block even when it is a running thread's stack |
+| `TDORT_OLD_SYSTEM_ALIASES=1` | `$audio`, `$folios`, `$devices`, `$drivers`, `$tasks` and `$scripts` are not defined unless a boot script defines them |
+| `TDORT_OLD_SENDMSG_RESULT=1` | SendMsg leaves the message's result field as it was instead of clearing it |
+| `TDORT_OLD_SCREENCOLORS=1` | SetScreenColor, SetScreenColors and ResetScreenColors are accepted and ignored: no palette fades, and 0 pixels are always black |
 | `TDORT_OLD_EMPTY_WAIT=1` | WaitSignal(0) returns at once even when other tasks are waiting to run |
 | `TDORT_OLD_DISPLAYINFO=1` | GetFirstDisplayInfo returns no list of display types (games built with the SDK's CreateBasicDisplay then make 200-line screens) |
 | `TDORT_OLD_LINK_GAP=1` | a sound buffer that ends leaves one silent sample before the buffer linked after it starts |
@@ -855,6 +871,52 @@ Fixes found by running games (each a difference from the real OS):
   console (`tools/reference/compare.py`): Killing Time had 92 such samples in 90 seconds and
   Pebble Beach 40 in a minute; both now have none. The linked buffer now starts in the same
   sample, as on the DSP (`TDORT_OLD_LINK_GAP=1`: the gap).
+* Sampler III crashed (a jump to 0) when you picked something in its menu: its Section1
+  program frees its joystick thread's stack with a size of 0 while the thread runs. Here
+  the whole block went back to the pool, the music thread was given that memory and wrote
+  over the stack. A size-0 free of a block that is still a running thread's stack is now
+  ignored. Sampler III runs its sections, goes back to its menu and starts the demos (PGA
+  Tour's EA logo, for one). A first version ignored every size-0 free, as the console's
+  kernel does; that made Escape from Monster Manor and Konpeki no Kantai run out of memory
+  (the Dec 3 batch: exit code 20, and a crash after a failed allocation), because their C
+  libraries free every block with a size of 0 here. Those still free the whole block.
+  `TDORT_OLD_FREE_ZERO=1` frees the block in every case.
+* Carrier: Fortress at Sea quit with code 1 at start-up ("cannot load
+  $audio/dsp/fixedmono8.dsp"): it opens the system's sound instruments by path through
+  `$audio`, which the console's boot program defines (with `$folios`, `$devices`,
+  `$drivers`, `$tasks` and `$scripts`, all under `$boot/System`) before any script runs.
+  Only the scripts' aliases were known here. The six are now there, and a game or script
+  can still redefine them. Carrier plays its Panasonic logo movie and goes on into the
+  game. `TDORT_OLD_SYSTEM_ALIASES=1` leaves them undefined.
+* Fun 'n Games stayed on a black screen from frame 10: the game sends its sound task one
+  message over and over, and the task replies to a command only if the message's result is
+  not already 1 (it answers some commands early and marks them that way). On the console
+  SendMsg sets the result back to 0; here the 1 from the task's previous reply was still
+  there, so the second command was never answered and the game waited for good. SendMsg now
+  clears the result. Fun 'n Games shows the Williams logo, its intro, the menu and the
+  activities, with music. `TDORT_OLD_SENDMSG_RESULT=1` leaves the result alone.
+* Killing Time cut straight from one picture to the next where the console fades: between
+  scenes it fades the screen's colours to black in steps with SetScreenColors and puts them
+  back with ResetScreenColors, and those calls were accepted and ignored. Each screen now
+  keeps the 32 colours set on it, and the picture shows through them at once if the screen
+  is on show; ResetScreenColors brings back the standard ramp. Killing Time now fades out
+  from the name screen, stays black while the level loads and fades the forest in.
+* Escape from Monster Manor's ceilings and floors were pure black; on the console they are
+  dark grey. The game sets its own colours (lifting the darkest ones) and a dark grey
+  background colour, which is what a 0 pixel shows, with the same calls as above. Both
+  are now used: the ceiling is the game's 1A1A1A grey, and its fades work too.
+  `TDORT_OLD_SCREENCOLORS=1` ignores the colour calls as before.
+* Converting a game took longer than it needed: the translated code was compiled with
+  `-O2`, and measured on Crash 'n Burn and Gex, `-O1` compiles about 30% faster with no
+  difference in how fast the games run or what they draw. Converted games now use `-O1`
+  for the translated code (the runtime keeps `-O2`). `TDO_OLD_O2=1` brings back `-O2`.
+* Re-converting a game rebuilt all of its translated code even when nothing in it had
+  changed, so a batch re-test of the library spent most of the night compiling the same
+  code again. The converter deleted and rewrote every generated source file, which gave
+  them all a new date, and wrote the game's CMakeLists.txt twice, which threw away the
+  build settings. Generated files are now written only when their text changes, and
+  CMakeLists.txt once. A re-conversion compiles only what changed, usually nothing but
+  the link (Oceans Below: 81 s, then 3 s). `TDO_OLD_WRITE_ALL=1` rewrites every file.
 * Oceans Below stopped on a black screen after the 3DO logo, with every thread waiting: its
   display program starts a low-priority helper thread and later signals it with the bit the
   helper picks on its first line. On the console the helper gets to run while the main

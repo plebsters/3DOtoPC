@@ -39,6 +39,10 @@ public:
     // 32 entries, each 0x00RRGGBB, giving the 8-bit level of each 5-bit
     // value per channel. Empty: the standard linear table.
     void set_display_clut(const std::vector<uint32_t>* clut) { clut_ = clut ? *clut : std::vector<uint32_t>(); }
+    // Background colour (0x00RRGGBB): what a 0 pixel shows. Black unless the
+    // game sets it (SetScreenColor with entry 32); Escape from Monster Manor's
+    // ceilings and floors are 0 pixels on a dark grey background.
+    void set_display_background(uint32_t rgb) { bg_ = rgb & 0xFFFFFFu; }
 
     // Convert the guest framebuffer to XRGB8888.
     // 3DO bitmaps are 16bpp RGB555 stored in "LRform": each 32-bit word holds
@@ -113,6 +117,7 @@ private:
     int      display_lines_ = kHeight;
     uint32_t display_addr_ = 0;
     std::vector<uint32_t> clut_;
+    uint32_t bg_ = 0;
 
     int scale_ = 1;
     std::vector<Shadow> shadows_;

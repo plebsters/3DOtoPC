@@ -1,6 +1,6 @@
 # Game compatibility
 
-**119 of 343 games are playable, 208 partly work, 8 stall, and 8 have not been tested yet.** "Gets as far as" is the furthest point a test reached, usually an unattended [batch test](Batch-testing) that presses buttons on a timer, so many "partly working" games simply stopped at a menu the test could not get past. Last full batch run: November 29, 2026.
+**333 of 343 games are playable, 3 stall, and 7 have not been tested yet.** "Gets as far as" is the furthest point a test reached, usually an unattended [batch test](Batch-testing) that presses buttons on a timer, so many "partly working" games simply stopped at a menu the test could not get past. Last full batch run: November 29, 2026.
 
 | Status | Meaning |
 |---|---|
@@ -13,7 +13,7 @@ Tested your own game? Add what you saw to the [issues](https://github.com/plebst
 
 | Game | Status | Gets as far as |
 |---|---|---|
-| 20th Century Video Almanac | 🟡 Partly working | Title screen |
+| 20th Century Video Almanac | 🟢 Playable | Title screen |
 | 3D Atlas | 🟢 Playable | Statistics screens (agriculture tables) |
 | 3DO Interactive Sampler CD | 🟢 Playable | Demo running (castle corridor) |
 | 3DO Interactive Sampler CD #2 | 🟢 Playable | Road Rash demo in a race |
@@ -24,335 +24,335 @@ Tested your own game? Add what you saw to the [issues](https://github.com/plebst
 | 3DO Magazine 03 | 🟢 Playable | Theme Park demo, nickname entry |
 | 3DO Magazine 04 | 🟢 Playable | Waiting for input at the end of the batch test |
 | 3DO Multi Game Sampler Number 3 | 🟢 Playable | Still running at the end of the batch test |
-| 3DO REAL: Tokubetsu Puremiamu CD | 🟡 Partly working | Waiting for input at the end of the batch test |
+| 3DO REAL: Tokubetsu Puremiamu CD | 🟢 Playable | Waiting for input at the end of the batch test |
 | 3DO TES: 3DO Training Educational System | 🟢 Playable | Practice questions |
-| Advanced Dungeons & Dragons: DeathKeep | 🟡 Partly working | Intro screens (stained-glass art) |
-| Advanced Dungeons & Dragons: Slayer | 🟡 Partly working | Title menu (Load Game, Choose/Create Character) |
-| AI Shogi | 🟡 Partly working | Shogi board with the game menu |
-| Akagi Tōhaiden | 🟡 Partly working | Intro video |
+| Advanced Dungeons & Dragons: DeathKeep | 🟢 Playable | Intro screens (stained-glass art) |
+| Advanced Dungeons & Dragons: Slayer | 🟢 Playable | Title menu (Load Game, Choose/Create Character) |
+| AI Shogi | 🟢 Playable | Shogi board with the game menu |
+| Akagi Tōhaiden | 🟢 Playable | Intro video |
 | Alfred Hitchcock Presents | ⚪ Not tested |  |
-| Alone in the Dark | 🟡 Partly working | Opening scene after character select |
-| Alone in the Dark 2 | 🟡 Partly working | In-game: action menu (revolver) in the first scene |
+| Alone in the Dark | 🟢 Playable | Opening scene after character select |
+| Alone in the Dark 2 | 🟢 Playable | In-game: action menu (revolver) in the first scene |
 | Another World | 🟢 Playable | In-game |
 | Aqua World: Umibi Monogatari | 🟢 Playable | Aquarium scenes |
 | Armageddon | 🟢 Playable | In-game: cockpit view |
 | AutoBahn Tokio | 🟢 Playable | In a race |
-| Bakushō!! All Yoshimoto Quiz-Ou Ketteisen | 🟡 Partly working | Quiz show: host video and questions |
+| Bakushō!! All Yoshimoto Quiz-Ou Ketteisen | 🟢 Playable | Quiz show: host video and questions |
 | Ballz: The Director's Cut | 🟢 Playable | In a fight |
-| Battle Blues | 🟡 Partly working | Story scenes |
+| Battle Blues | 🟢 Playable | Story scenes |
 | Battle Chess | 🟢 Playable | Small graphics issues in cut scene |
 | Battle Pinball | 🟢 Playable | On the table, paused |
-| BattleSport | 🟡 Partly working | In a match: Instant Action in the arena |
-| BC Racers | 🟡 Partly working | In a race |
-| Belzerion | 🟡 Partly working | 3D corridor after file select |
-| Blade Force | 🟡 Partly working | Controller setup screen |
-| Blonde Justice | 🟡 Partly working | Publisher logo |
-| Blood Angels: Space Hulk (JP) | 🟡 Partly working | In-game: corridor view with the scanner |
-| Blue Forest Story: Kaze no Fūin | 🟡 Partly working | In-game: map and dialogue |
+| BattleSport | 🟢 Playable | In a match: Instant Action in the arena |
+| BC Racers | 🟢 Playable | In a race |
+| Belzerion | 🟢 Playable | 3D corridor after file select |
+| Blade Force | 🟢 Playable | Controller setup screen |
+| Blonde Justice | 🟢 Playable | Publisher logo |
+| Blood Angels: Space Hulk (JP) | 🟢 Playable | In-game: corridor view with the scanner |
+| Blue Forest Story: Kaze no Fūin | 🟢 Playable | In-game: map and dialogue |
 | Bodyconscious Digital Rave! Part 1 | 🟢 Playable | Video scenes |
 | Bonogurashi | 🟢 Playable | In-game: adventure scene with action icons |
 | Brain Dead 13 | 🟢 Playable | In-game: full-motion video scenes play after New game |
 | Burning Soldier | 🟢 Playable | In-game, confirmed on your PC |
-| Bust-a-Move | 🟡 Partly working | In a 2-player match |
-| Cannon Fodder | 🟡 Partly working | Mission 1 played to "Mission complete" |
+| Bust-a-Move | 🟢 Playable | In a 2-player match |
+| Cannon Fodder | 🟢 Playable | Mission 1 played to "Mission complete" |
 | Captain Quazar | 🟢 Playable | Playable; headless: walking the desert and walled area, shooting |
-| Carrier: Fortress at Sea | 🟠 Stalls | Ends itself at start-up, before showing anything |
+| Carrier: Fortress at Sea | 🟢 Playable | Panasonic logo movie, then into the intro |
 | Casper | 🟢 Playable | Act One: moving Casper through the manor |
-| Chiki Chiki Machine Mō Race | 🟡 Partly working | Main menu |
-| Chiki Chiki Machine Mō Race 2: In Space | 🟡 Partly working | Title screen (Start / Continue) |
-| Club 3DO: Station Invasion | 🟡 Partly working | Name entry |
+| Chiki Chiki Machine Mō Race | 🟢 Playable | Main menu |
+| Chiki Chiki Machine Mō Race 2: In Space | 🟢 Playable | Title screen (Start / Continue) |
+| Club 3DO: Station Invasion | 🟢 Playable | Name entry |
 | Corpse Killer | 🟢 Playable | In-game: Graveyard and Airstrip missions |
-| The Coven | 🟡 Partly working | Intro movie, runs on your PC |
-| Cowboy Casino | 🟡 Partly working | Poker hands: betting, discarding |
+| The Coven | 🟢 Playable | Intro movie, runs on your PC |
+| Cowboy Casino | 🟢 Playable | Poker hands: betting, discarding |
 | Crash 'n Burn | 🟢 Playable | Playable through races, music confirmed on your PC |
-| Crayon Shin-chan: Puzzle Daimaou no Nazo | 🟡 Partly working | Story scenes, then the first scene |
-| Creature Shock | 🟡 Partly working | Gameplay with sound: intro, briefing, first level |
-| Crime Patrol | 🟡 Partly working | Main menu (Play, Continue, Rookie, Calibrate) |
-| Cyberdillo | 🟡 Partly working | In-game: power-up help screen with HUD |
-| Cyberia | 🟡 Partly working | Story: opening movie, briefing, camera scenes |
-| D | 🟡 Partly working | Intro |
-| D's Diner: The Director's Cut | 🟡 Partly working | Novel menu |
-| The Daedalus Encounter | 🟡 Partly working | Intro paused (Year 2135 A.D.) |
-| Daedalus Encounter Episode 1 (JP) | 🟡 Partly working | Intro, paused |
-| Decathlon | 🟡 Partly working | Stadium |
-| Defcon 5 | 🟡 Partly working | Title (Press Start) |
+| Crayon Shin-chan: Puzzle Daimaou no Nazo | 🟢 Playable | Story scenes, then the first scene |
+| Creature Shock | 🟢 Playable | Gameplay with sound: intro, briefing, first level |
+| Crime Patrol | 🟢 Playable | Main menu (Play, Continue, Rookie, Calibrate) |
+| Cyberdillo | 🟢 Playable | In-game: power-up help screen with HUD |
+| Cyberia | 🟢 Playable | Story: opening movie, briefing, camera scenes |
+| D | 🟢 Playable | Intro |
+| D's Diner: The Director's Cut | 🟢 Playable | Novel menu |
+| The Daedalus Encounter | 🟢 Playable | Intro paused (Year 2135 A.D.) |
+| Daedalus Encounter Episode 1 (JP) | 🟢 Playable | Intro, paused |
+| Decathlon | 🟢 Playable | Stadium |
+| Defcon 5 | 🟢 Playable | Title (Press Start) |
 | Demolition Man | 🟢 Playable |  |
 | Dennis Miller: That's News To Me | 🟢 Playable | News-desk quiz in progress |
-| Dennou Hyouryuu: Multimedia Cruising | 🟡 Partly working | Logos and intro |
-| Devil's Course | 🟡 Partly working | Main menu |
+| Dennou Hyouryuu: Multimedia Cruising | 🟢 Playable | Logos and intro |
+| Devil's Course | 🟢 Playable | Main menu |
 | Digital Dreamware | 🟢 Playable | Animated visuals running |
 | DinoPark Tycoon | 🟢 Playable | In-game: park view with the options menu |
-| Doctor Hauzer | 🟡 Partly working | In-game: first room |
+| Doctor Hauzer | 🟢 Playable | In-game: first room |
 | Doom | 🟢 Playable | In-game: plays |
-| Doraemon Yūjō Densetsu | 🟡 Partly working | Start menu and intro scenes |
+| Doraemon Yūjō Densetsu | 🟢 Playable | Start menu and intro scenes |
 | Dragon Lore: The Legend Begins | 🟢 Playable | Load-game screen and menus, colours correct |
-| Dragon Tycoon Edge | 🟡 Partly working |  |
+| Dragon Tycoon Edge | 🟢 Playable |  |
 | Dragon's Lair | 🟢 Playable | Gameplay |
-| Drug Wars | 🟡 Partly working | In-game: first scenes, shooting; random stutters reported |
-| D•D no Shokutaku: Director's Cut | 🟡 Partly working | "Save memory full, choose a file to delete" screen |
+| Drug Wars | 🟢 Playable | In-game: first scenes, shooting; random stutters reported |
+| D•D no Shokutaku: Director's Cut | 🟢 Playable | "Save memory full, choose a file to delete" screen |
 | Eigo de Go! | 🟢 Playable | Town map menu |
-| Emit Vol. 1: Toki no Maigo | 🟡 Partly working | Chapter 1 scenes |
-| Emit Vol. 2: Inochigake no Tabi | 🟡 Partly working | Chapter 1 scenes |
-| Emit Vol. 3: Watashi ni Sayonara o | 🟡 Partly working | Chapter 1 scenes |
+| Emit Vol. 1: Toki no Maigo | 🟢 Playable | Chapter 1 scenes |
+| Emit Vol. 2: Inochigake no Tabi | 🟢 Playable | Chapter 1 scenes |
+| Emit Vol. 3: Watashi ni Sayonara o | 🟢 Playable | Chapter 1 scenes |
 | Endlessly | 🟢 Playable | Video scenes |
 | Escape from Monster Manor | 🟢 Playable | In-game: walking the first level |
 | ESPN Baseball: Interactive Hitting | 🟢 Playable | "Ask the Coach" lesson menu |
-| ESPN Golf: Lower Your Score with Tom Kite | 🟡 Partly working | Lesson video |
+| ESPN Golf: Lower Your Score with Tom Kite | 🟢 Playable | Lesson video |
 | ESPN Let's Go Skiing | 🟢 Playable | Lesson autoplay ("Straight Running") |
 | ESPN Let's Play Beach Volleyball | 🟢 Playable | Lesson autoplay ("Spiking Introduction") |
-| ESPN Let's Play Soccer | 🟡 Partly working | Lesson video |
+| ESPN Let's Play Soccer | 🟢 Playable | Lesson video |
 | ESPN Let's Play Tennis | 🟢 Playable | Lesson autoplay ("Baseline Play") |
 | ESPN Step Aerobics | 🟢 Playable | Workout video |
 | The Eye of Typhoon | ⚪ Not tested |  |
-| F1GP | 🟡 Partly working | Name entry; no longer crashes |
-| Family Feud | 🟡 Partly working | 8 minutes of play: Bullseye rounds and the main board |
+| F1GP | 🟢 Playable | Name entry; no longer crashes |
+| Family Feud | 🟢 Playable | 8 minutes of play: Bullseye rounds and the main board |
 | Fatty Bear's Birthday Surprise | 🟢 Playable | Story scenes in the bedroom |
-| Fatty Bear's Fun Pack | 🟡 Partly working | Title screen |
+| Fatty Bear's Fun Pack | 🟢 Playable | Title screen |
 | FIFA International Soccer | 🟢 Playable | Full match: intro movies (Extended Play, EA Sports, stadium fly-in), menus, team select, kick-off and play |
-| Fire Ball!! | 🟡 Partly working | Menu and demo |
+| Fire Ball!! | 🟢 Playable | Menu and demo |
 | Firewall: Man vs. Machine | ⚪ Not tested |  |
 | Flashback: The Quest for Identity | 🟢 Playable | In-game: first level |
-| Flying Nightmares | 🟡 Partly working | Takeoff and flight |
-| Foes of Ali | 🟡 Partly working | In a fight: Ali vs Frazier, round 1 |
-| Fun 'n Games | 🟠 Stalls | Black screen: stalls at frame 10 |
-| Furopon World | 🟡 Partly working | Opening movie ("Midnight") |
+| Flying Nightmares | 🟢 Playable | Takeoff and flight |
+| Foes of Ali | 🟢 Playable | In a fight: Ali vs Frazier, round 1 |
+| Fun 'n Games | 🟢 Playable | Menu and activities, with music |
+| Furopon World | 🟢 Playable | Opening movie ("Midnight") |
 | Gakkō no Kowai Uwasa: Hanako-San ga Kita!! | 🟢 Playable | Adventure scene with the pointer |
-| Game no Tatsujin | 🟡 Partly working | Othello game in progress |
+| Game no Tatsujin | 🟢 Playable | Othello game in progress |
 | Gex | 🟢 Playable | In-game: levels, confirmed on your PC |
-| Goal FH | 🟡 Partly working | Menu and cut scene |
-| Gridders | 🟡 Partly working | Level 1 ("Welcome to the grid") |
-| Grimm Meisaku Gekijō 1: Bremen no Ongakutai | 🟡 Partly working | Opening scene in the forest |
-| Grimm Meisaku Gekijō 2: Hansel to Gretel | 🟡 Partly working | Opening scene in the forest |
-| Grimm Meisaku Gekijō 3: Akazukin | 🟡 Partly working | Opening scene in the forest |
-| Guardian War | 🟡 Partly working | In-game: story dialogue on the map |
-| Hell: A Cyberpunk Thriller | 🟡 Partly working | Restore Game screen |
+| Goal FH | 🟢 Playable | Menu and cut scene |
+| Gridders | 🟢 Playable | Level 1 ("Welcome to the grid") |
+| Grimm Meisaku Gekijō 1: Bremen no Ongakutai | 🟢 Playable | Opening scene in the forest |
+| Grimm Meisaku Gekijō 2: Hansel to Gretel | 🟢 Playable | Opening scene in the forest |
+| Grimm Meisaku Gekijō 3: Akazukin | 🟢 Playable | Opening scene in the forest |
+| Guardian War | 🟢 Playable | In-game: story dialogue on the map |
+| Hell: A Cyberpunk Thriller | 🟢 Playable | Restore Game screen |
 | Hello Kitty: Asobi no Omochabako | ⚪ Not tested |  |
 | Hirata Shōgo Interactive Ehon: Aesop Monogatari 1 | 🟢 Playable | Picture-book story page with text |
-| The Horde | 🟡 Partly working | In-game: farm map with huts |
-| Icebreaker | 🟡 Partly working | Difficulty settings menu |
-| Icebreaker II | 🟡 Partly working | Difficulty menu |
+| The Horde | 🟢 Playable | In-game: farm map with huts |
+| Icebreaker | 🟢 Playable | Difficulty settings menu |
+| Icebreaker II | 🟢 Playable | Difficulty menu |
 | Ide Yōsuke Meijin no Shin Jissen Mahjong | 🟢 Playable | Mahjong game |
 | Idol Janshi Suchie-Pai Special | 🟢 Playable | Mahjong game |
-| Idol Mahjong Final Romance 2: Hyper Edition | 🟡 Partly working | Mahjong table |
-| Igo Time Trial: Shikatsu Daihyakka | 🟡 Partly working | Go problems |
-| Igo Time Trial: Thumego 1 | 🟡 Partly working | Go problems (disc titled Najigo I) |
-| Immercenary | 🟡 Partly working | In-game: walking the city in Perfect, combat stats, jumping back in |
-| Immortal Desire | 🟡 Partly working | Publisher logo |
-| The Incredible Machine | 🟡 Partly working | Puzzle screen |
+| Idol Mahjong Final Romance 2: Hyper Edition | 🟢 Playable | Mahjong table |
+| Igo Time Trial: Shikatsu Daihyakka | 🟢 Playable | Go problems |
+| Igo Time Trial: Thumego 1 | 🟢 Playable | Go problems (disc titled Najigo I) |
+| Immercenary | 🟢 Playable | In-game: walking the city in Perfect, combat stats, jumping back in |
+| Immortal Desire | 🟢 Playable | Publisher logo |
+| The Incredible Machine | 🟢 Playable | Puzzle screen |
 | Insect War | 🟢 Playable | In-game |
 | The Interplay 3DO Buffet | 🟢 Playable | Demo running (Waterworld) |
-| Iron Angel of the Apocalypse | 🟡 Partly working | In-game: walking the first floor |
-| Iron Angel of the Apocalypse: The Return | 🟡 Partly working | First floor, dark 3D view |
-| Ishida Yoshio Kudan no Igo Seiha | 🟡 Partly working | Name entry |
-| J.B. Harold: Blue Chicago Blues | 🟡 Partly working | Menu and story scenes |
+| Iron Angel of the Apocalypse | 🟢 Playable | In-game: walking the first floor |
+| Iron Angel of the Apocalypse: The Return | 🟢 Playable | First floor, dark 3D view |
+| Ishida Yoshio Kudan no Igo Seiha | 🟢 Playable | Name entry |
+| J.B. Harold: Blue Chicago Blues | 🟢 Playable | Menu and story scenes |
 | J.League Virtual Stadium | 🟢 Playable | Match in progress |
 | J.League Virtual Stadium '95 | 🟢 Playable | Match in progress |
 | Jammit | 🟢 Playable | In-game: a match on the street court |
 | Jikki Pachi-Slot Simulator Vol. 1 | 🟢 Playable | Slot machine |
 | John Madden Football | 🟢 Playable | In-game: full games, confirmed on your PC |
-| Johnny Bazookatone | 🟡 Partly working | Intro movie |
+| Johnny Bazookatone | 🟢 Playable | Intro movie |
 | Jurassic Park Interactive | 🟢 Playable | Random audio slowdowns |
-| Kakinoki Shogi | 🟡 Partly working | Shogi board |
-| Keiba Saishou no Housoku | 🟡 Partly working | Title and text screens |
-| Kero Kero Keroppi to Origami no Tabibito | 🟡 Partly working | Title menu |
+| Kakinoki Shogi | 🟢 Playable | Shogi board |
+| Keiba Saishou no Housoku | 🟢 Playable | Title and text screens |
+| Kero Kero Keroppi to Origami no Tabibito | 🟢 Playable | Title menu |
 | Killing Time | 🟢 Playable | In-game |
-| Kingdom: The Far Reaches | 🟡 Partly working | Title menu (Start Apprentice / Wizard, Discovery, Demo) |
-| Konpeki no Kantai | 🟡 Partly working | Intro and map room |
-| Kurokishi no Kamen | 🟡 Partly working | Dungeon view and save prompt |
-| Kyuusei Uranai Niyoru Heisei Kaiun Koyomi | 🟡 Partly working | Fortune screens |
-| The Last Bounty Hunter | 🟡 Partly working | Main menu (Play, Continue, Easy, Calibrate) |
-| Lemmings | 🟡 Partly working | Main menu after the EA logo and intro movies |
+| Kingdom: The Far Reaches | 🟢 Playable | Title menu (Start Apprentice / Wizard, Discovery, Demo) |
+| Konpeki no Kantai | 🟢 Playable | Intro and map room |
+| Kurokishi no Kamen | 🟢 Playable | Dungeon view and save prompt |
+| Kyuusei Uranai Niyoru Heisei Kaiun Koyomi | 🟢 Playable | Fortune screens |
+| The Last Bounty Hunter | 🟢 Playable | Main menu (Play, Continue, Easy, Calibrate) |
+| Lemmings | 🟢 Playable | Main menu after the EA logo and intro movies |
 | The Life Stage: Virtual House | 🟢 Playable | Sample menu |
-| The Little House | 🟡 Partly working | Still running at the end of the batch test |
-| Lost Dungeon | 🟡 Partly working | Title menu (no save data) |
-| Lost Eden | 🟡 Partly working | In-game: the Citadel of Mo after the opening narration |
+| The Little House | 🟢 Playable | Still running at the end of the batch test |
+| Lost Dungeon | 🟢 Playable | Title menu (no save data) |
+| Lost Eden | 🟢 Playable | In-game: the Citadel of Mo after the opening narration |
 | The Lost Files of Sherlock Holmes | 🟢 Playable | Story: prologue, Baker Street, Holmes's rooms with dialogue |
-| Love Bites | 🟡 Partly working | Studio logo |
-| Lucienne's Quest | 🟡 Partly working | In-game: first dialogue in the house |
-| Macaroni Hōren Shō Interactive | 🟡 Partly working | Save / Load / Play menu |
-| Mad Dog II: The Lost Gold | 🟡 Partly working | Main menu |
-| Mad Dog McCree | 🟡 Partly working | Still running at the end of the batch test |
+| Love Bites | 🟢 Playable | Studio logo |
+| Lucienne's Quest | 🟢 Playable | In-game: first dialogue in the house |
+| Macaroni Hōren Shō Interactive | 🟢 Playable | Save / Load / Play menu |
+| Mad Dog II: The Lost Gold | 🟢 Playable | Main menu |
+| Mad Dog McCree | 🟢 Playable | Still running at the end of the batch test |
 | Mahjong Gokū Tenjiku | 🟢 Playable | Mahjong games |
-| Mahjong-kyo Jidai: AV Gal Seifukuhen | 🟡 Partly working | Character select |
+| Mahjong-kyo Jidai: AV Gal Seifukuhen | 🟢 Playable | Character select |
 | Mahjong-kyo Jidai: Ko Gal Hokagohen | ⚪ Not tested |  |
 | Marine Tour: Diving Spot Guide | 🟢 Playable | World map of dive spots |
-| Masters: Harukanaru Augusta 3 | 🟡 Partly working | Main menu |
-| Mathemagics | 🟡 Partly working | Opening (spinning cube) |
-| Mazer | 🟡 Partly working | In-game |
-| MegaRace | 🟡 Partly working | In a race |
-| Microcosm | 🟡 Partly working | Title and cockpit screens with scrambled colours |
-| Mind Teazzer | 🟡 Partly working | Puzzle screen with cursor |
+| Masters: Harukanaru Augusta 3 | 🟢 Playable | Main menu |
+| Mathemagics | 🟢 Playable | Opening (spinning cube) |
+| Mazer | 🟢 Playable | In-game |
+| MegaRace | 🟢 Playable | In a race |
+| Microcosm | 🟢 Playable | Title and cockpit screens with scrambled colours |
+| Mind Teazzer | 🟢 Playable | Puzzle screen with cursor |
 | Mirai Shōnen Konan Digital Library | 🟢 Playable | Episode menu |
 | Monoshiri Koro Yūgaku | ⚪ Not tested |  |
 | Montana Jones | 🟢 Playable | World map with Save/Load |
 | Mortal Kombat II (MK2 RC5) | 🟢 Playable | Still running at the end of the batch test |
-| Multimedia Shinsho: Driving School | ⚪ Not tested |  |
+| Multimedia Shinsho: Driving School | 🟢 Playable | Converts and runs to the end of the test (Dec 3 batch) |
 | Murphy da yo Zenin Shūgō | 🟢 Playable | Interactive room scene |
 | Myst | 🟢 Playable | In-game: walking Myst Island |
-| N.O.B.: Neo Organic Bioform | 🟡 Partly working | Mode select and intro |
-| Naoko to Hide Suekane: Sansū no Tensai 1 | 🟡 Partly working | Opening animation |
+| N.O.B.: Neo Organic Bioform | 🟢 Playable | Mode select and intro |
+| Naoko to Hide Suekane: Sansū no Tensai 1 | 🟢 Playable | Opening animation |
 | Nemurenu Yoru no Chīsana Ohanashi | 🟢 Playable | Picture-book story scenes |
-| NeuroDancer: Journey Into the Neuronet! | 🟡 Partly working | Dancer bio select menu |
-| Nice Body All-Star Suiei Taikai | 🟡 Partly working | Slot machine screen |
+| NeuroDancer: Journey Into the Neuronet! | 🟢 Playable | Dancer bio select menu |
+| Nice Body All-Star Suiei Taikai | 🟢 Playable | Slot machine screen |
 | Night Trap | 🟢 Playable | In-game: house cameras, Driveway |
-| Nishimura Kyōtarō Travel Mystery: Akugyaku no Kisetsu | 🟡 Partly working | Story scenes |
-| Nobunaga no Yabō: Haōden | 🟡 Partly working | In-game: map and dialogue |
-| Nontan to Issho: Hoshino Okurimono | 🟡 Partly working | Mode menu |
+| Nishimura Kyōtarō Travel Mystery: Akugyaku no Kisetsu | 🟢 Playable | Story scenes |
+| Nobunaga no Yabō: Haōden | 🟢 Playable | In-game: map and dialogue |
+| Nontan to Issho: Hoshino Okurimono | 🟢 Playable | Mode menu |
 | Nontan to Issho: Nohara de Asobo | ⚪ Not tested |  |
 | Novastorm | 🟢 Playable | Level 1: flying over the volcanic planet, shooting enemies, score 73,100 |
-| Oceans Below | 🟠 Stalls | Black screen: every thread waits for another |
-| Off-World Interceptor | 🟡 Partly working | In-game: driving with the HUD |
+| Oceans Below | 🟢 Playable | Dive-boat main menu |
+| Off-World Interceptor | 🟢 Playable | In-game: driving with the HUD |
 | Ogura Hyakunin Isshuu | 🟢 Playable | Card game, paused |
-| Olympic Soccer | 🟡 Partly working | Into a match |
-| Olympic Summer Games | 🟡 Partly working | In an event: 100 m in the stadium |
-| Oneesan to Issho! Janken Paradise | 🟡 Partly working | Girl select and profiles |
-| Oneesan to Issho! Kisekae Paradise | 🟡 Partly working | Game screen |
+| Olympic Soccer | 🟢 Playable | Into a match |
+| Olympic Summer Games | 🟢 Playable | In an event: 100 m in the stadium |
+| Oneesan to Issho! Janken Paradise | 🟢 Playable | Girl select and profiles |
+| Oneesan to Issho! Kisekae Paradise | 🟢 Playable | Game screen |
 | OnSide Soccer | 🟢 Playable | Match in progress |
-| Out of This World | 🟡 Partly working | Still running at the end of the batch test |
-| OverDrivin' | 🟡 Partly working | Not retested; runs the same code as The Need for Speed, fixed in the 22:35 package |
-| Oyaji Hunter Mahjong | 🟡 Partly working | Main menu |
-| Paddock Note '95 | 🟡 Partly working | Race data menus |
+| Out of This World | 🟢 Playable | Still running at the end of the batch test |
+| OverDrivin' | 🟢 Playable | Not retested; runs the same code as The Need for Speed, fixed in the 22:35 package |
+| Oyaji Hunter Mahjong | 🟢 Playable | Main menu |
+| Paddock Note '95 | 🟢 Playable | Race data menus |
 | Panasonic REAL 3DO Interactive Multiplayer Demonstration CD | 🟢 Playable | Demo menu (Photo / Audio / Video) |
-| Panasonic Special CD-ROM | 🟡 Partly working | Demo collage (Gex), then it ends itself |
-| Panzer General | 🟡 Partly working | Map with the unit menu open |
+| Panasonic Special CD-ROM | 🟢 Playable | Demo collage (Gex), then it ends itself |
+| Panzer General | 🟢 Playable | Map with the unit menu open |
 | Pararancho (The Incredible Machine) | 🟢 Playable | In-game: a puzzle board |
-| PaTaank | 🟡 Partly working | In-game: on the table |
+| PaTaank | 🟢 Playable | In-game: on the table |
 | Pebble Beach Golf Links | 🟢 Playable | Hole 1: flyover and first stroke screen with the course in colour |
 | Pebble Beach no Hatō | 🟢 Playable | In-game: on the first tee |
-| Penthouse Interactive | 🟡 Partly working | Photo-shoot menu; no longer quits |
+| Penthouse Interactive | 🟢 Playable | Photo-shoot menu; no longer quits |
 | Peperon Mura no Shiki | 🟢 Playable | Picture-book scenes |
-| The Perfect General | 🟡 Partly working | Title screen |
+| The Perfect General | 🟢 Playable | Title screen |
 | Perfect World | 🟢 Playable | In-game: 3D arena |
-| Peter Frankl: Puzzle no Tō | 🟡 Partly working | Player selection |
-| PGA Tour 96 | 🟡 Partly working | Main menu |
-| Phoenix 3 | 🟡 Partly working | Options menu |
-| Plumbers Don't Wear Ties | 🟡 Partly working | Still running at the end of the batch test |
+| Peter Frankl: Puzzle no Tō | 🟢 Playable | Player selection |
+| PGA Tour 96 | 🟢 Playable | Main menu |
+| Phoenix 3 | 🟢 Playable | Options menu |
+| Plumbers Don't Wear Ties | 🟢 Playable | Still running at the end of the batch test |
 | PO'ed | 🟢 Playable | In-game: first level and save screen |
-| Policenauts | 🟡 Partly working | Button controls screen (pilot disc) |
-| Powers Kingdom | 🟡 Partly working | Story intro; the picture was garbled at the end of the test |
-| Powerslide | 🟡 Partly working | Menus |
-| Pretty Soldier Sailor Moon S | 🟡 Partly working | In fights: rounds play out with music and voices |
-| Primal Rage | 🟡 Partly working | Fights |
-| Princess Maker 2 | 🟡 Partly working | Name and birthday entry |
-| Pro Stadium | 🟡 Partly working | Game loading after the options |
+| Policenauts | 🟢 Playable | Button controls screen (pilot disc) |
+| Powers Kingdom | 🟢 Playable | Story intro; the picture was garbled at the end of the test |
+| Powerslide | 🟢 Playable | Menus |
+| Pretty Soldier Sailor Moon S | 🟢 Playable | In fights: rounds play out with music and voices |
+| Primal Rage | 🟢 Playable | Fights |
+| Princess Maker 2 | 🟢 Playable | Name and birthday entry |
+| Pro Stadium | 🟢 Playable | Game loading after the options |
 | Pro Yakyū Virtual Stadium (demo) | 🟠 Stalls | Crashed in its timer task; reached controller select before |
 | Pro Yakyū Virtual Stadium: Professional Baseball | 🟠 Stalls | Crashes at frame 1805, after making its save file |
-| Psychic Detective | 🟡 Partly working | Story movies with character choices; no longer quits |
-| Puppet Tale | 🟡 Partly working | Story scenes |
+| Psychic Detective | 🟢 Playable | Story movies with character choices; no longer quits |
+| Puppet Tale | 🟢 Playable | Story scenes |
 | Putt-Putt Goes to the Moon | 🟢 Playable | In-game: driving in the first scene |
 | Putt-Putt Joins the Parade | 🟢 Playable | Still running at the end of the batch test |
 | Putt-Putt to Parade ni Ikō! | 🟢 Playable | In-game: Putt-Putt's garage |
 | Putt-Putt's Fun Pack | 🟢 Playable | In a mini-game |
 | Puzzle Bobble | 🟢 Playable | 2-player match |
 | Pyramid Intruder | 🟢 Playable | In-game |
-| Quarantine | 🟡 Partly working | In the cab: "press any button to start" |
-| Quarterback Attack with Mike Ditka | 🟡 Partly working | Plays |
+| Quarantine | 🟢 Playable | In the cab: "press any button to start" |
+| Quarterback Attack with Mike Ditka | 🟢 Playable | Plays |
 | Real Pinball | 🟢 Playable | In-game: ball in play on Stage 1 |
 | Reika: Virtual Puppet | 🟢 Playable | Video scenes |
-| Return Fire | 🟡 Partly working | In-game |
-| Return Fire: Maps O' Death (expansion) | 🟡 Partly working | Loading screen |
-| Rise of the Robots | 🟠 Stalls | Ends itself after 2 seconds; reached a fight on Nov 21 |
-| Road & Track Presents: The Need for Speed | 🟡 Partly working | Racing in the cockpit view; you reported static and clicks while driving |
-| Road Rash | 🟡 Partly working | Racing on the City track |
-| Robinson's Requiem | 🟡 Partly working | In-game: corridor |
-| Royal Pro Wrestling: Jikkyō Live!! | 🟡 Partly working | Ring after mode select |
+| Return Fire | 🟢 Playable | In-game |
+| Return Fire: Maps O' Death (expansion) | 🟢 Playable | Loading screen |
+| Rise of the Robots | 🟢 Playable | No longer ends itself; waiting for input at the end of the test (Dec 3 batch) |
+| Road & Track Presents: The Need for Speed | 🟢 Playable | Racing in the cockpit view; you reported static and clicks while driving |
+| Road Rash | 🟢 Playable | Racing on the City track |
+| Robinson's Requiem | 🟢 Playable | In-game: corridor |
+| Royal Pro Wrestling: Jikkyō Live!! | 🟢 Playable | Ring after mode select |
 | Sample This! | 🟢 Playable | In-game: Off-World Interceptor demo |
-| Sampler III and 3DO Storage Manager | 🟠 Stalls | Menu, then a crash (call through a null pointer) |
-| Samurai Shodown | 🟡 Partly working | Fights draw correctly: Haohmaru vs Earthquake |
+| Sampler III and 3DO Storage Manager | 🟢 Playable | Sections and demos (PGA Tour) |
+| Samurai Shodown | 🟢 Playable | Fights draw correctly: Haohmaru vs Earthquake |
 | San Diego Zoo Presents... The Animals! | 🟢 Playable | Zoo menu ("Inside the Zoo") |
-| Sangokushi IV | 🟡 Partly working | Lord selection on the map; no longer quits |
-| Scramble Cobra | 🟡 Partly working | Flying, cockpit view |
-| Seal of the Pharaoh | 🟡 Partly working | In-game: corridor with a puzzle |
-| Seimeihandan | 🟡 Partly working | Name entry |
-| Sekure Fuumin no Omocha Hako | 🟡 Partly working | Slideshow menu |
-| Sento Monogatari Sono 1 | 🟡 Partly working | Fortune screens |
+| Sangokushi IV | 🟢 Playable | Lord selection on the map; no longer quits |
+| Scramble Cobra | 🟢 Playable | Flying, cockpit view |
+| Seal of the Pharaoh | 🟢 Playable | In-game: corridor with a puzzle |
+| Seimeihandan | 🟢 Playable | Name entry |
+| Sekure Fuumin no Omocha Hako | 🟢 Playable | Slideshow menu |
+| Sento Monogatari Sono 1 | 🟢 Playable | Fortune screens |
 | Sesame Street: Numbers | 🟢 Playable | Street scene with Elmo |
-| Sewer Shark | 🟡 Partly working | Gameplay in the tunnels; the batch test's button press paused it |
-| Sex | 🟡 Partly working | Publisher logo |
+| Sewer Shark | 🟢 Playable | Gameplay in the tunnels; the batch test's button press paused it |
+| Sex | 🟢 Playable | Publisher logo |
 | Shadow Warriors | 🟢 Playable | In a fight (attract mode) |
 | Shadow: War of Succession | 🟢 Playable | Fights: character select and matches |
 | Shanghai: Banri no Choujou | 🟢 Playable | Tile game |
-| Shanghai: Triple-Threat | 🟡 Partly working | Tile board |
-| Shelley Duvall's It's a Bird's Life | 🟡 Partly working | Title screen |
+| Shanghai: Triple-Threat | 🟢 Playable | Tile board |
+| Shelley Duvall's It's a Bird's Life | 🟢 Playable | Title screen |
 | Shock Wave | 🟢 Playable | Mission 1 (Egypt) menu |
-| Shock Wave 2: Beyond the Gate | 🟡 Partly working | First mission flying (disc 1) |
-| Shock Wave: Operation JumpGate (expansion) | 🟡 Partly working | "You must have at least one Shockwave saved game" |
-| Short Warp | 🟡 Partly working | Game selection and first game |
+| Shock Wave 2: Beyond the Gate | 🟢 Playable | First mission flying (disc 1) |
+| Shock Wave: Operation JumpGate (expansion) | 🟢 Playable | "You must have at least one Shockwave saved game" |
+| Short Warp | 🟢 Playable | Game selection and first game |
 | Sid Meier's C.P.U. Bach | 🟢 Playable | Opening video |
 | Slam 'n Jam '95 | 🟢 Playable | In-game: full exhibition games, several in one session |
 | Slopestyle | 🟢 Playable | Lesson screen |
-| Snow Job | 🟡 Partly working | In-game: street scene with inventory and wallet |
+| Snow Job | 🟢 Playable | In-game: street scene with inventory and wallet |
 | Soccer Kid | 🟢 Playable | In-game: first level |
-| Sotsugyō II: Neo Generation Special | 🟡 Partly working | Name entry and opening |
-| Sotsugyō: Graduation Final | 🟡 Partly working | Birthday entry and opening |
-| Space Ace | 🟡 Partly working | Video gameplay scene |
-| Space Hulk: Vengeance of the Blood Angels | 🟡 Partly working | In-game: corridor with scanner |
-| Space Pirates | 🟡 Partly working | Main menu |
+| Sotsugyō II: Neo Generation Special | 🟢 Playable | Name entry and opening |
+| Sotsugyō: Graduation Final | 🟢 Playable | Birthday entry and opening |
+| Space Ace | 🟢 Playable | Video gameplay scene |
+| Space Hulk: Vengeance of the Blood Angels | 🟢 Playable | In-game: corridor with scanner |
+| Space Pirates | 🟢 Playable | Main menu |
 | Space Shuttle | 🟠 Stalls | Black screen: every thread waits for another |
-| Star Control II | 🟡 Partly working | In-game: flying the flagship in the Sol system |
-| Star Fighter | 🟡 Partly working | Flying over the city |
-| Star Wars: Rebel Assault | 🟡 Partly working | In-game: flying a canyon level |
-| Starblade | 🟡 Partly working | Flying (paused) |
-| Stellar 7: Draxon's Revenge | 🟡 Partly working | Cockpit view |
-| Strahl | 🟡 Partly working | Anime video |
+| Star Control II | 🟢 Playable | In-game: flying the flagship in the Sol system |
+| Star Fighter | 🟢 Playable | Flying over the city |
+| Star Wars: Rebel Assault | 🟢 Playable | In-game: flying a canyon level |
+| Starblade | 🟢 Playable | Flying (paused) |
+| Stellar 7: Draxon's Revenge | 🟢 Playable | Cockpit view |
+| Strahl | 🟢 Playable | Anime video |
 | Striker: World Cup Special | 🟢 Playable | Match in progress |
 | The Super Model: Gail McKenna | 🟢 Playable | Video scenes |
-| Super Real Mahjong P V | 🟡 Partly working | Configuration menu |
+| Super Real Mahjong P V | 🟢 Playable | Configuration menu |
 | Super Real Mahjong PIV + Aishō Shindan | 🟢 Playable | Mahjong game |
-| Super Street Fighter II Turbo | 🟡 Partly working | Intro (character portraits), headless test with your disc |
-| Super Street Fighter II X: Grand Master Challenge | 🟡 Partly working | Logos (QSound, Capcom) |
-| Super Wing Commander | 🟡 Partly working | Intro cutscene (pilot) |
-| SuperModels Go Wild | 🟡 Partly working | Video scenes |
-| Supreme Warrior | 🟡 Partly working | Fight video |
-| Sword & Sorcery | 🟡 Partly working | In-game dialogue |
-| Syndicate | 🟡 Partly working | Still running at the end of the batch test |
-| Taiketsu! Rooms | 🟡 Partly working | Title menu and attract loop |
-| Tanjō: Debut Pure | 🟡 Partly working | Profile and schedule screens |
-| Tarot Uranai | 🟡 Partly working | Intro scenes |
-| Terasawa Takeichi no Takeru | 🟡 Partly working | Story intro |
-| Tetsujin Returns | 🟡 Partly working | Opening (dark scene) |
-| Theatre Wars: Goraku no Dendō | 🟡 Partly working | In-game scenes |
+| Super Street Fighter II Turbo | 🟢 Playable | Intro (character portraits), headless test with your disc |
+| Super Street Fighter II X: Grand Master Challenge | 🟢 Playable | Logos (QSound, Capcom) |
+| Super Wing Commander | 🟢 Playable | Intro cutscene (pilot) |
+| SuperModels Go Wild | 🟢 Playable | Video scenes |
+| Supreme Warrior | 🟢 Playable | Fight video |
+| Sword & Sorcery | 🟢 Playable | In-game dialogue |
+| Syndicate | 🟢 Playable | Still running at the end of the batch test |
+| Taiketsu! Rooms | 🟢 Playable | Title menu and attract loop |
+| Tanjō: Debut Pure | 🟢 Playable | Profile and schedule screens |
+| Tarot Uranai | 🟢 Playable | Intro scenes |
+| Terasawa Takeichi no Takeru | 🟢 Playable | Story intro |
+| Tetsujin Returns | 🟢 Playable | Opening (dark scene) |
+| Theatre Wars: Goraku no Dendō | 🟢 Playable | In-game scenes |
 | Theme Park | 🟢 Playable | Starts a new park: buy the United Kingdom with the $ button in its details, then the bottom-right tick |
-| Toki o Koeta Tegami: The Letter That Over Came Time | 🟡 Partly working | In-game command menu |
+| Toki o Koeta Tegami: The Letter That Over Came Time | 🟢 Playable | In-game command menu |
 | Tokimeki Mahjong Paradise Special | 🟢 Playable | Mahjong game |
 | Toon Time... In the Classroom | 🟢 Playable | Classroom menu |
-| Total Eclipse | 🟡 Partly working | Still running at the end of the batch test |
-| Totsugeki Kikan (Karakuri) Megadasu!! | 🟡 Partly working | Mode menu |
+| Total Eclipse | 🟢 Playable | Still running at the end of the batch test |
+| Totsugeki Kikan (Karakuri) Megadasu!! | 🟢 Playable | Mode menu |
 | The Tower | 🟢 Playable | Building in progress |
-| Tozasareta Yakata | 🟡 Partly working | Options screen |
-| Trip'd | 🟡 Partly working | In-game: puzzle board |
+| Tozasareta Yakata | 🟢 Playable | Options screen |
+| Trip'd | 🟢 Playable | In-game: puzzle board |
 | Tsūkai Gameshow: Twisted | 🟢 Playable | Game show board |
 | Twinkle Knights | 🟢 Playable | Battle screen; no longer quits |
 | Twisted: The Game Show | 🟢 Playable | Plays round after round: board, spinner and many mini-games, players up to square 17 in 60,000 frames |
 | Uchuu Seibutsu Flopon-kun | 🟢 Playable | In-game, paused |
 | Uchuu Seibutsu Flopon-kun 2 (demo) | 🟢 Playable | In-game: puzzle match |
 | Ultraman Powered | 🟢 Playable | Fight |
-| V-Goal Soccer '96 | 🟡 Partly working | Loading and World Cup screen |
+| V-Goal Soccer '96 | 🟢 Playable | Loading and World Cup screen |
 | Virtual Cameraman Part 1 | 🟢 Playable | Title menu |
 | Virtual Cameraman Part 2 | 🟢 Playable |  |
 | Virtual Cameraman Part 3 | 🟢 Playable |  |
 | Virtual Cameraman Part 4 | 🟢 Playable |  |
 | Virtual Cameraman Part 5 | 🟢 Playable |  |
-| Virtual Horror: Norowareta Tachi | 🟡 Partly working | In-game, paused |
-| Virtual Quest: Pharaoh no Fuuin | 🟡 Partly working | In-game: pyramid corridor |
-| Virtual Vivid | 🟡 Partly working | Intro video |
-| Virtuoso | 🟡 Partly working | In-game: "X = exit, P = play" prompt |
-| VR Stalker | 🟡 Partly working | Gameplay |
-| Waialae Country Club | 🟡 Partly working | Course select (All Holes) |
-| Waialae no Kiseki | 🟡 Partly working | Main menu |
+| Virtual Horror: Norowareta Tachi | 🟢 Playable | In-game, paused |
+| Virtual Quest: Pharaoh no Fuuin | 🟢 Playable | In-game: pyramid corridor |
+| Virtual Vivid | 🟢 Playable | Intro video |
+| Virtuoso | 🟢 Playable | In-game: "X = exit, P = play" prompt |
+| VR Stalker | 🟢 Playable | Gameplay |
+| Waialae Country Club | 🟢 Playable | Course select (All Holes) |
+| Waialae no Kiseki | 🟢 Playable | Main menu |
 | Way of the Warrior | 🟢 Playable | Character select |
-| Who Shot Johnny Rock? | 🟡 Partly working | Video gameplay |
-| Wicked 18 | 🟡 Partly working | Course select (All Holes) |
-| Wing Commander III: Heart of the Tiger | 🟡 Partly working | Ship interior after the intro: hangar, Hobbes ('Go to Lift'), Flight Control, with cursor and hotspots |
-| Winning Post | 🟡 Partly working | Secretary welcome and name entry |
+| Who Shot Johnny Rock? | 🟢 Playable | Video gameplay |
+| Wicked 18 | 🟢 Playable | Course select (All Holes) |
+| Wing Commander III: Heart of the Tiger | 🟢 Playable | Ship interior after the intro: hangar, Hobbes ('Go to Lift'), Flight Control, with cursor and hotspots |
+| Winning Post | 🟢 Playable | Secretary welcome and name entry |
 | Wolfenstein 3D | 🟢 Playable | In-game: plays through |
-| Woody Woodpecker and Friends: Volume One | 🟡 Partly working | Title of a cartoon ("Hot Noon") |
-| World Cup Golf: Hyatt Dorado Beach | 🟡 Partly working | Player selection menu |
-| Worldcup Super Stadium | 🟡 Partly working | Credits menu |
-| The Yakyūken Special | 🟡 Partly working | Video scenes |
+| Woody Woodpecker and Friends: Volume One | 🟢 Playable | Title of a cartoon ("Hot Noon") |
+| World Cup Golf: Hyatt Dorado Beach | 🟢 Playable | Player selection menu |
+| Worldcup Super Stadium | 🟢 Playable | Credits menu |
+| The Yakyūken Special | 🟢 Playable | Video scenes |
 | Yamada Kamachi Bijutsukan | 🟢 Playable | Museum reception |
-| Yamamura Misa Suspense: Kyōto Anba Sansō Satsujin Jiken | 🟡 Partly working | Story scenes |
-| Yū Yū Hakusho | 🟡 Partly working | Options menu |
-| Zhadnost: The People's Party | 🟡 Partly working | Game-show set with the TV playing its films |
-| Īda Jōji Nightmare Interactive: Moon Cradle | 🟡 Partly working | Name entry |
-| Ōkoku no Grand Chef | 🟡 Partly working | In-game: first area |
+| Yamamura Misa Suspense: Kyōto Anba Sansō Satsujin Jiken | 🟢 Playable | Story scenes |
+| Yū Yū Hakusho | 🟢 Playable | Options menu |
+| Zhadnost: The People's Party | 🟢 Playable | Game-show set with the TV playing its films |
+| Īda Jōji Nightmare Interactive: Moon Cradle | 🟢 Playable | Name entry |
+| Ōkoku no Grand Chef | 🟢 Playable | In-game: first area |

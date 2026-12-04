@@ -78,6 +78,19 @@ bool Portfolio::resolve(const std::string& guest, std::string& host, std::string
         for (auto& ch : key) ch = char(std::tolower((unsigned char)ch));
         if (auto it = aliases_.find(key); it != aliases_.end()) { value = it->second; return true; }
         if (key == "boot" || key == "progdir") { value = "/cd-rom"; return true; }
+        // The aliases the console's boot program defines before any script
+        // runs (STARTOPERA builds $dsp and $aiff on $audio). Carrier: Fortress
+        // at Sea opens "$audio/dsp/halfmono8.dsp" itself and quit with code 1
+        // when $audio was unknown. TDORT_OLD_SYSTEM_ALIASES=1: not defined.
+        static const bool old_sys = std::getenv("TDORT_OLD_SYSTEM_ALIASES") != nullptr;
+        if (!old_sys) {
+            static const std::pair<const char*, const char*> sys[] = {
+                {"audio", "$boot/System/Audio"}, {"folios", "$boot/System/Folios"},
+                {"devices", "$boot/System/Devices"}, {"drivers", "$boot/System/Drivers"},
+                {"tasks", "$boot/System/Tasks"}, {"scripts", "$boot/System/Scripts"}};
+            for (auto& [n, v] : sys)
+                if (key == n) { value = v; return true; }
+        }
         return false;
     };
     std::vector<std::string> clean;
