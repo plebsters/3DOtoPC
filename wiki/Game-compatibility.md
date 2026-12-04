@@ -1,6 +1,6 @@
 # Game compatibility
 
-**333 of 343 games are playable, 3 stall, and 7 have not been tested yet.** "Gets as far as" is the furthest point a test reached, usually an unattended [batch test](Batch-testing) that presses buttons on a timer, so many "partly working" games simply stopped at a menu the test could not get past. Last full batch run: November 29, 2026.
+**336 of 343 games are playable, and 7 have not been tested yet.** "Gets as far as" is the furthest point a test reached, usually an unattended [batch test](Batch-testing) that presses buttons on a timer, so many "partly working" games simply stopped at a menu the test could not get past. Last full batch run: November 29, 2026.
 
 | Status | Meaning |
 |---|---|
@@ -235,8 +235,8 @@ Tested your own game? Add what you saw to the [issues](https://github.com/plebst
 | Primal Rage | 🟢 Playable | Fights |
 | Princess Maker 2 | 🟢 Playable | Name and birthday entry |
 | Pro Stadium | 🟢 Playable | Game loading after the options |
-| Pro Yakyū Virtual Stadium (demo) | 🟠 Stalls | Crashed in its timer task; reached controller select before |
-| Pro Yakyū Virtual Stadium: Professional Baseball | 🟠 Stalls | Crashes at frame 1805, after making its save file |
+| Pro Yakyū Virtual Stadium (demo) | 🟢 Playable | Runs the whole batch test |
+| Pro Yakyū Virtual Stadium: Professional Baseball | 🟢 Playable | Game Setup, season schedule, league leaders |
 | Psychic Detective | 🟢 Playable | Story movies with character choices; no longer quits |
 | Puppet Tale | 🟢 Playable | Story scenes |
 | Putt-Putt Goes to the Moon | 🟢 Playable | In-game: driving in the first scene |
@@ -288,7 +288,7 @@ Tested your own game? Add what you saw to the [issues](https://github.com/plebst
 | Space Ace | 🟢 Playable | Video gameplay scene |
 | Space Hulk: Vengeance of the Blood Angels | 🟢 Playable | In-game: corridor with scanner |
 | Space Pirates | 🟢 Playable | Main menu |
-| Space Shuttle | 🟠 Stalls | Black screen: every thread waits for another |
+| Space Shuttle | 🟢 Playable | Main menu (Orientation, Training, Mission Launch, Space Game) |
 | Star Control II | 🟢 Playable | In-game: flying the flagship in the Sol system |
 | Star Fighter | 🟢 Playable | Flying over the city |
 | Star Wars: Rebel Assault | 🟢 Playable | In-game: flying a canyon level |

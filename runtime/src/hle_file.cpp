@@ -233,9 +233,18 @@ void Portfolio::fill_dir_entry(const std::string& host, uint32_t index, uint8_t*
     put(direntry::Flags, dir ? 0x07 : 0x02);
     put(direntry::UniqueId, index);
     std::memcpy(e + direntry::Type, dir ? "*dir" : "    ", 4);
-    put(direntry::BlockSize, kBlock);
+    // NVRAM files use 1-byte blocks, as their FileStatus says. Pro Yakyuu
+    // Virtual Stadium sizes the buffer for its save from the entry's block
+    // count: with disc-sized blocks its 16928-byte save was 9 blocks, the game
+    // took 9 bytes for its team table, wrote 1 KB there over the stack of its
+    // timer thread, and that thread jumped into garbage after the first save.
+    // TDORT_OLD_NVRAM_BLOCKS=1: 2048-byte blocks here too.
+    static const bool old_blocks = std::getenv("TDORT_OLD_NVRAM_BLOCKS") != nullptr;
+    const bool nvram = !old_blocks && !dir && ieq(p.parent_path().filename().u8string(), "nvram");
+    const uint32_t bs = nvram ? 1u : kBlock;
+    put(direntry::BlockSize, bs);
     put(direntry::ByteCount, uint32_t(bytes));
-    put(direntry::BlockCount, uint32_t((bytes + kBlock - 1) / kBlock));
+    put(direntry::BlockCount, uint32_t((bytes + bs - 1) / bs));
     put(direntry::Burst, 1);
     put(direntry::AvatarCount, 1);
     const std::string nm = decode_host_name(p.filename().u8string()).substr(0, direntry::FileNameLen - 1);

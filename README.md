@@ -575,6 +575,7 @@ Environment variables:
 | `TDORT_OLD_CARET=1` | "^" in a path goes one folder up instead of to the disc's root |
 | `TDORT_OLD_SETVDL=1` | `SetVDL` returns 0 for a screen that has no custom VDL yet (instead of the item for its own VDL) |
 | `TDORT_OLD_PROGLOAD=1` | LoadProgram finishes at once instead of taking the drive's time (the loader and the new program both wait for the read) |
+| `TDORT_OLD_NVRAM_BLOCKS=1` | NVRAM files are listed with 2048-byte blocks (by ReadDirectory) instead of 1-byte blocks |
 | `TDORT_OLD_FREE_ZERO=1` | FreeMemToMemList(s) with a size of 0 frees the block even when it is a running thread's stack |
 | `TDORT_OLD_SYSTEM_ALIASES=1` | `$audio`, `$folios`, `$devices`, `$drivers`, `$tasks` and `$scripts` are not defined unless a boot script defines them |
 | `TDORT_OLD_SENDMSG_RESULT=1` | SendMsg leaves the message's result field as it was instead of clearing it |
@@ -871,6 +872,15 @@ Fixes found by running games (each a difference from the real OS):
   console (`tools/reference/compare.py`): Killing Time had 92 such samples in 90 seconds and
   Pebble Beach 40 in a minute; both now have none. The linked buffer now starts in the same
   sample, as on the DSP (`TDORT_OLD_LINK_GAP=1`: the gap).
+* Pro Yakyuu Virtual Stadium crashed right after its first save (its timer thread jumped
+  into garbage). The game finds the size of its save by listing `/nvram` and reads the
+  entry's block count, which for NVRAM is the size in bytes: NVRAM files use 1-byte blocks.
+  The listing here gave disc-sized 2048-byte blocks, so the 16928-byte save was 9 blocks;
+  the game took a 9-byte buffer for its 14-team table, wrote 1 KB into it and over the
+  timer thread's stack. NVRAM entries now have 1-byte blocks, as their file status already
+  said. Found by running the game on the Opera reference, where the table lies far from
+  that stack. The game now saves and goes on to its menus, schedule and league leaders.
+  `TDORT_OLD_NVRAM_BLOCKS=1` lists NVRAM files with 2048-byte blocks again.
 * Sampler III crashed (a jump to 0) when you picked something in its menu: its Section1
   program frees its joystick thread's stack with a size of 0 while the thread runs. Here
   the whole block went back to the pool, the music thread was given that memory and wrote
