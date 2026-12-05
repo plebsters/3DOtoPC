@@ -337,18 +337,26 @@ Drop the same game again and the code it had to interpret is recompiled (`interp
   multiple-register store about 1 per register plus 3. `runtime/include/tdort/arm_timing.h`
   holds the table (from the ARM6 datasheet: S = 1 clock, N = 2, I = 1). The
   translator adds it up per block when it writes the C++, and the interpreter
-  adds it per instruction, so both paths run at the same speed. `DrawCels` also
-  costs CPU time, because the CPU waits while the cel engine draws: about half
-  a CPU clock per pixel written (the engine runs on the 25 MHz system clock) plus
-  40 per cel. The cost of a non-sequential memory access is a run-time setting
+  adds it per instruction, so both paths run at the same speed. A multiply takes
+  1 to 16 extra clocks by its multiplier's significant bits, charged as it runs.
+  `DrawCels` also costs CPU time, because the CPU waits while the cel engine draws:
+  the engine renders about 9 million pixels a second, a rotated, skewed or
+  perspective cel costs per opaque source texel (the engine walks them one by
+  one), a list costs whichever count is larger, plus 64 clocks per CCB. That is the
+  Opera reference's model, which the timing is measured against. Operamath's matrix
+  and vector calls cost what the console's routines spend (about 48 clocks a vector
+  through MADAM's matrix unit, plus setup). The cost of a non-sequential memory access is a run-time setting
   (`TDORT_N_CLOCKS`), so it can be tuned without converting the game again.
   Each OS call costs 200 clocks, about what Portfolio spends entering the kernel and
   checking the call (`TDORT_OS_CYCLES`). Disc reads move about 300 KB a second, as a
   2x drive does: an asynchronous read finishes when the drive would be done, and a
   synchronous one (`DoIO`) makes its task wait for the drive. Several small reads can
   finish in the same frame. SPORT copies (VRAM fills and page copies) finish at the
-  next vertical blank, as on the console. Each frame gets 12.5 MHz / 60 Hz of
-  clocks; a game that needs more slows down, as on the console.
+  next vertical blank, as on the console. Frames end on a fixed timeline of
+  12.5 MHz / 60 Hz clocks; work that runs past a frame's end (a long cel list)
+  comes off the next frames, so a game that needs more slows down, as on the
+  console. DisplayScreen sets what the next field shows and returns, as on the
+  console; it does not wait.
 * **Self-modifying code / overlays.** Writes into recompiled code are tracked
   in 64-byte granules. A block whose bytes change falls back to the
   interpreter permanently. A LaunchMe hash check turns on interpreter-only
@@ -577,7 +585,12 @@ Environment variables:
 | `TDORT_OLD_PROGLOAD=1` | LoadProgram finishes at once instead of taking the drive's time (the loader and the new program both wait for the read) |
 | `TDORT_OLD_NVRAM_BLOCKS=1` | NVRAM files are listed with 2048-byte blocks (by ReadDirectory) instead of 1-byte blocks |
 | `TDORT_OLD_PACKED_SKIPX=1` | Packed cels ignore PRE0's skip count (draw every pixel of a row, from the cel's position) |
-| `TDORT_OLD_DISPLAY_WAIT=1` | DisplayScreen always ends the frame (Super Street Fighter II Turbo's fights run at half speed again) |
+| `TDORT_OLD_DISPLAY_WAIT=1` | DisplayScreen ends the frame, as before (Super Street Fighter II Turbo's fights run at half speed again) |
+| `TDORT_OLD_CEL_TIMING=1` | the cel engine costs half a clock per pixel written plus 40 per cel (with `TDORT_CEL_CYCLES`), as before |
+| `TDORT_OLD_FRAME_BUDGET=1` | every frame gets a full CPU budget; time a frame runs over is lost |
+| `TDORT_OLD_MUL_TIMING=1` | every multiply costs 4 cycles, whatever its multiplier |
+| `TDORT_OLD_MATH_TIMING=1` | Operamath's matrix and vector calls cost nothing beyond the OS call |
+| `TDORT_CEL_STATS=1` | log each frame's drawing work and CPU use at DisplayScreen (timing comparisons) |
 | `TDORT_OLD_FREE_ZERO=1` | FreeMemToMemList(s) with a size of 0 frees the block even when it is a running thread's stack |
 | `TDORT_OLD_SYSTEM_ALIASES=1` | `$audio`, `$folios`, `$devices`, `$drivers`, `$tasks` and `$scripts` are not defined unless a boot script defines them |
 | `TDORT_OLD_SENDMSG_RESULT=1` | SendMsg leaves the message's result field as it was instead of clearing it |
@@ -624,7 +637,7 @@ Environment variables:
 | `TDORT_OLD_STACK_GROW=1` | memory a growing stack reaches is not kept for the task |
 | `TDORT_OLD_SAMPLETIME=1` | `SampleSystemTime` returns its two values in the old order |
 | `TDORT_CEL_TRACE=1` | log every cel drawn, each `DrawCels` target (bitmap, size, clip) and each clip change, to stderr |
-| `TDORT_CEL_CYCLES=0.5` | CPU clocks lost per pixel the cel engine draws (default 0.5; 0 = drawing is free) |
+| `TDORT_CEL_CYCLES=0.5` | with `TDORT_OLD_CEL_TIMING=1`: CPU clocks lost per pixel the cel engine draws (0 = drawing is free) |
 | `TDORT_N_CLOCKS=2` | clocks per non-sequential memory access (default 2, from the datasheet; 1 = faster memory, games get more CPU) |
 | `TDORT_CPI=2` | divides the clocks per frame (default 1); higher gives games less CPU per frame |
 | `TDORT_OLD_IO=1` | old I/O behaviour (timer `SendIO` sleeps the caller, `WaitIO` returns at once), as a fallback |
@@ -880,20 +893,32 @@ Fixes found by running games (each a difference from the real OS):
   whole row, so the text landed 12 pixels right of the console's. Packed cels now skip
   them too; measured against the console, the box, digits and labels now line up to the
   pixel. `TDORT_OLD_PACKED_SKIPX=1`: packed cels ignore the skip count.
-* Super Street Fighter II Turbo's fights ran at half the console's speed (the round timer
-  dropped 3 every 4 seconds instead of every 2). Its main loop waits on a 1-field timer,
-  draws, calls DisplayScreen and sends the next timer request. The console's DisplayScreen
-  only sets what the next field shows and returns; here it ended the frame, so every loop
-  took two. For this game (recognised by its "CPS" threads), DisplayScreen no longer ends
-  the frame when the game's own timer already woke it this frame and the frame drew under
-  100,000 pixels: its fights (80,000 to 90,000 a frame) now run at 60 frames a second like
-  the console's, and the heavier full-screen intro pictures stay at 30. Measured against
-  the console (`tools/reference/compare.py`): the round timer now drops 1.5 a second on
-  both. The intro is not exact yet (one part runs about 5 s quicker than on the console);
-  that needs the cel engine's drawing time modelled, which would also be the general fix.
-  Not done for every game: Escape from Monster Manor has the same loop but runs at 30 on
-  the console, where its 3D drawing holds up the CPU for longer than this runtime counts.
-  `TDORT_OLD_DISPLAY_WAIT=1`: DisplayScreen always ends the frame.
+* Frame rates now follow the console's, measured scene by scene against the Opera reference
+  (`tools/reference/compare.py`) in Super Street Fighter II Turbo, Escape from Monster
+  Manor, Alone in the Dark, Captain Quazar, Pro Yakyuu, John Madden Football, Jurassic Park
+  Interactive, Real Pinball and Burning Soldier. Five changes, each with an off switch:
+  - DisplayScreen no longer ends the frame (it only sets what the next field shows, as on
+    the console). Street Fighter's fights ran at half speed: its loop waits on its own
+    1-field timer, so it waited twice. Its round timer now drops 1.5 a second, as on the
+    console. `TDORT_OLD_DISPLAY_WAIT=1`.
+  - The cel engine's time is counted as the Opera reference counts it (9 million pixels a
+    second; mapped cels per opaque texel; 64 clocks per CCB) instead of half a clock per
+    pixel written. Monster Manor's walls squeeze 300,000 to 600,000 texels a frame into
+    60,000 pixels; it ran at 30 to 60 frames a second where the console runs at 11 to 28,
+    and now runs at 12 to 21. `TDORT_OLD_CEL_TIMING=1`.
+  - Frames end on a fixed timeline, so a frame that overruns (a 4-frame cel list) takes
+    time from the next ones; before, every frame got a full budget and the overrun was
+    lost. `TDORT_OLD_FRAME_BUDGET=1`.
+  - A multiply costs 1 to 16 cycles by its multiplier, as on the ARM60, instead of 4.
+    Fixed-point 3D code mostly pays 10 to 16. Takes effect when a game is converted
+    again. `TDORT_OLD_MUL_TIMING=1`.
+  - Operamath's matrix and vector calls cost what the console's routines spend.
+    Alone in the Dark's 3D ran at 52 to 60 frames a second where the console runs at 30;
+    with these two changes it runs at 30. `TDORT_OLD_MATH_TIMING=1`.
+  Street Fighter's intro now keeps pace with the console from start to end (it drifted by
+  up to 9 seconds). Still different: Casper's intro movie (30 frames a second, the console
+  about 17; not drawing time, the console's CPU is mostly idle there) and Alone in the
+  Dark's opening (20 against 17.5), both as before these changes.
 * Pro Yakyuu Virtual Stadium crashed right after its first save (its timer thread jumped
   into garbage). The game finds the size of its save by listing `/nvram` and reads the
   entry's block count, which for NVRAM is the size in bytes: NVRAM files use 1-byte blocks.

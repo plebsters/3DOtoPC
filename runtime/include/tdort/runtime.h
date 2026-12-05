@@ -84,6 +84,7 @@ public:
     int  run(Platform* platform);           // main loop; returns exit code
     void run_for(uint64_t cycles);          // execute ~cycles worth of guest code
     void request_vblank_wait() { vblank_wait_ = true; }
+    uint64_t frame_start_cycles = 0, frame_cycles = 1;   // this frame's start and length in CPU cycles
 
     // Save states (savestate.cpp): the whole machine between two frames.
     bool save_state(const std::string& path, std::string& err);

@@ -1069,6 +1069,9 @@ void Gfx::draw_one(const CelTarget& t, uint32_t src) {
         return last_px;
     };
 
+    // A cel that is rotated, skewed or in perspective goes through the engine's
+    // per-texel path; a rectangle (scaled or not) is drawn span by span.
+    const bool mapped = r_.hdy != 0 || r_.vdx != 0 || r_.hddx != 0 || r_.hddy != 0;
     uint32_t row_addr = src;
     for (int row = 0; row < rows; ++row) {
         const int64_t nox = ox + vx, noy = oy + vy, nhx = hx + r_.hddx, nhy = hy + r_.hddy;
@@ -1083,8 +1086,10 @@ void Gfx::draw_one(const CelTarget& t, uint32_t src) {
             hrow = &hp.rows.back();
         }
         auto emit = [&](int col, uint32_t raw) {
+            ++src_pixels;
             const Pixel px = dec(raw);
             if (px.transparent) return;
+            if (mapped) ++texels_mapped;
             if (hrow && col >= 0 && col < 65536) {
                 pool_->pix.push_back(HiPix{uint16_t(col), px.color, uint8_t((px.pmode ? 1 : 0) | (px.msb ? 2 : 0)), px.amv_r, px.amv_g, px.amv_b});
                 ++hrow->count;
@@ -1163,6 +1168,7 @@ int Gfx::draw_cels(const CelTarget& t, uint32_t ccb) {
         pool_->target(sh.hi.data(), sh.w * scale_, sh.h * scale_);
     }
     for (int guard = 0; ccb && ccb < kRamEnd - 23 && guard < 4096; ++guard) {
+        ++cels_walked;
         // A CCB is read sequentially: optional groups are present only when
         // their load flag is set; values not loaded keep the previous ones.
         uint32_t a = ccb;

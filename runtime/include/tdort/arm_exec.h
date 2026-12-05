@@ -170,6 +170,25 @@ TDORT_FORCEINLINE bool exec_mul(Cpu* c, uint32_t i) {
         if (rd != 15) c->r[rd] = uint32_t(r >> 32);
         return false;
     }
+    // The ARM60 multiplier retires 2 bits of Rs a cycle (early termination):
+    // 1 to 16 internal cycles, by the multiplier's significant bits, as in the
+    // ARM60 datasheet and the Opera reference. The block's cost counts 4; the
+    // difference is charged here. 16.16 fixed-point multipliers have 17 or more
+    // bits (negative ones all 32), so 3D code paid about a third of its
+    // multiplies: Alone in the Dark's 3D ran faster than the console's.
+    if (c->real_timing && c->mul_timing) {
+        const uint32_t sv = c->r[rs];
+        uint32_t v = sv, bits = 1;
+        if (v >> 16) { v >>= 16; bits += 16; }
+        if (v >> 8) { v >>= 8; bits += 8; }
+        if (v >> 4) { v >>= 4; bits += 4; }
+        if (v >> 2) { v >>= 2; bits += 2; }
+        if (v >> 1) bits += 1;      // bits = significant bits of Rs (1 for 0)
+        uint32_t m = ((bits + 5) >> 1) - 1;
+        if (m > 16) m = 16;
+        c->cycles += m;
+        c->cycles -= 4;
+    }
     uint32_t r = c->r[rm] * c->r[rs];
     if (i & 0x00200000) r += c->r[rn];
     if (i & 0x00100000) { c->n = r >> 31; c->z = (r == 0); }   // C is unpredictable: left unchanged

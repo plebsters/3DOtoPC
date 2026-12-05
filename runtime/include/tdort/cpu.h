@@ -34,6 +34,7 @@ struct Cpu {
 
     Memory*  mem = nullptr;
     Runtime* rt  = nullptr;
+    bool     mul_timing = true;    // a multiply's cycles follow its multiplier (TDORT_OLD_MUL_TIMING=1: always 4)
 
     uint32_t cpsr() const {
         return (n << 31) | (z << 30) | (c << 29) | (v << 28) | (ctl & 0xFF);

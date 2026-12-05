@@ -1936,11 +1936,7 @@ void Portfolio::timer_io(HleItem& ior, uint32_t info) {
         // WaitVBL and friends: this task sleeps until the next frame(s).
         uint32_t fields = r32(info + ioinfo::Offset);
         uint32_t frames = cmd == kTimerCmdDelay ? std::max<uint32_t>(1, (fields + 1) / 2) : 1;
-        if (!io_quick_ && multitasking() && !old_io()) {   // SendIO: the caller carries on
-            defer_io(ior, frames);
-            cur().vbl_timer_due = frame_no_ + frames;      // see display_screen
-            return;
-        }
+        if (!io_quick_ && multitasking() && !old_io()) { defer_io(ior, frames); return; }   // SendIO: the caller carries on
         complete_io(ior, 0, 0);
         if (multitasking()) sleep_until(frame_no_ + frames);
         else rt.request_vblank_wait();

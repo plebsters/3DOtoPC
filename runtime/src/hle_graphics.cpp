@@ -217,31 +217,26 @@ int32_t Portfolio::display_screen(int32_t s0, int32_t /*s1: odd field, same imag
                bm ? bm->num : 0, bm ? r32(bm->addr + bitmap::Buffer) : 0);
     }
     // The console's DisplayScreen only sets the display list the next field
-    // shows and returns; here it ends the frame. Super Street Fighter II Turbo
-    // waits on a 1-field timer, draws, calls DisplayScreen and sends the next
-    // timer request: the extra frame here made every loop take two frames, so
-    // its fights ran at half the console's speed. It carries on instead when
-    // it already waited for this frame on its own timer, as on the console.
-    // Only for that game (recognised by its "CPS" threads) for now: Escape
-    // from Monster Manor has the same loop but runs at 30 frames a second on
-    // the console, because the cel engine's drawing holds up the CPU there
-    // for longer than this runtime's timing counts; the frame ended here is
-    // what keeps it (and likely Madden, Burning Soldier and Jurassic Park
-    // Interactive) at the console's speed. TDORT_OLD_DISPLAY_WAIT=1: always
-    // end the frame.
+    // shows and returns; it does not wait. Here it used to end the frame,
+    // which paced games that also wait for the frame on their own timer twice:
+    // Super Street Fighter II Turbo's fights ran at half speed. With the cel
+    // engine's time counted as on the console (see draw_cels), games that
+    // draw more than a frame's worth now slow down by themselves, as there
+    // (Escape from Monster Manor's 3D stays at the console's 14 to 28 frames
+    // a second). TDORT_OLD_DISPLAY_WAIT=1: DisplayScreen ends the frame.
     static const bool old_wait = std::getenv("TDORT_OLD_DISPLAY_WAIT") != nullptr;
-    // Its intro (full-screen pictures, about 111,000 pixels a frame) runs at
-    // 30 frames a second on the console and its fights (80,000 to 90,000) at
-    // 60: the cel engine finishes the lighter frames in time. So the frame
-    // ends here unless this frame drew under 100,000 pixels.
-    static uint64_t px_mark = 0;
-    const uint64_t drawn = rt.gfx->pixels_written - px_mark;
-    px_mark = rt.gfx->pixels_written;
-    if (!old_wait && multitasking() && cur().vbl_timer_due == frame_no_ && drawn < 100000) {
-        bool cps = false;
-        for (const HleTask& t : tasks_) if (t.name == "CPS" && t.st != HleTask::St::Dead) { cps = true; break; }
-        if (cps) return 0;
+    if (static const bool cs = std::getenv("TDORT_CEL_STATS") != nullptr; cs) {
+        // One line per DisplayScreen: drawing work since the previous one and the
+        // CPU clocks used in this frame so far (timing comparisons with the console).
+        static uint64_t l_cels = 0, l_walk = 0, l_px = 0, l_src = 0, l_tex = 0; static uint32_t l_frame = 0;
+        Gfx& g = *rt.gfx;
+        rt.log("celstats frame=%u dframes=%u cels=%llu walked=%llu dst=%llu src=%llu texels=%llu cpu=%llu", frame_no_, frame_no_ - l_frame,
+               (unsigned long long)(g.cels_drawn - l_cels), (unsigned long long)(g.cels_walked - l_walk), (unsigned long long)(g.pixels_written - l_px),
+               (unsigned long long)(g.src_pixels - l_src), (unsigned long long)(g.texels_mapped - l_tex),
+               (unsigned long long)(c.cycles - rt.frame_start_cycles));
+        l_cels = g.cels_drawn; l_walk = g.cels_walked; l_px = g.pixels_written; l_src = g.src_pixels; l_tex = g.texels_mapped; l_frame = frame_no_;
     }
+    if (!old_wait) return 0;
     rt.request_vblank_wait();
     return 0;
 }
@@ -279,12 +274,27 @@ int32_t Portfolio::draw_cels(int32_t bitmap_item, uint32_t ccb) {
         std::fprintf(stderr, "DrawCels bitmap %d buffer %08X %dx%d clip %d,%d %dx%d ccb %08X lr %08X (frame %u)\n", bitmap_item, t.buffer,
                      t.width, t.height, t.clip_x, t.clip_y, t.clip_w, t.clip_h, ccb, c.r[14], frame_no_);
     const uint64_t px0 = rt.gfx->pixels_written, cels0 = rt.gfx->cels_drawn;
+    const uint64_t walked0 = rt.gfx->cels_walked, tex0 = rt.gfx->texels_mapped;
     rt.gfx->draw_cels(t, ccb);
     // DrawCels waits for the cel engine, and the engine holds the memory bus
     // while it works: the CPU loses the time the drawing takes. The engine
-    // runs on the 25 MHz system clock, so about half a CPU clock per pixel
-    // written, plus the CCB and setup per cel
-    // (TDORT_CEL_CYCLES=<CPU clocks per pixel>, 0 = drawing is free).
+    // renders about 9 million pixels a second (Opera hardware specification,
+    // cel engine chapter); a mapped cel (rotated, skewed or in perspective)
+    // costs per opaque source texel, since the engine walks those one at a
+    // time, and the list costs whichever count is larger, plus 64 CPU clocks
+    // per CCB fetched. This is the Opera reference's model, which the
+    // comparisons are measured against: with the old cost (half a clock per
+    // pixel written), Escape from Monster Manor's 3D, whose walls squeeze
+    // 300,000 to 600,000 texels a frame into 60,000 pixels, cost a fifth of
+    // the console's time. TDORT_OLD_CEL_TIMING=1: the old cost
+    // (TDORT_CEL_CYCLES=<CPU clocks per pixel> with it, 0 = drawing is free).
+    static const bool old_timing = std::getenv("TDORT_OLD_CEL_TIMING") != nullptr;
+    if (c.real_timing && !old_timing) {
+        const uint64_t px = rt.gfx->pixels_written - px0, tex = rt.gfx->texels_mapped - tex0;
+        const uint64_t work = std::max(px, tex);
+        c.cycles += work * uint64_t(rt.cfg.cpu_hz) / 9000000u + (rt.gfx->cels_walked - walked0) * 64u;
+        return 0;
+    }
     static const double per_px = [] { const char* e = std::getenv("TDORT_CEL_CYCLES"); return e ? std::max(0.0, std::atof(e)) : 0.5; }();
     if (c.real_timing && per_px > 0)
         c.cycles += uint64_t(double(rt.gfx->pixels_written - px0) * per_px) + (rt.gfx->cels_drawn - cels0) * 40u;
@@ -868,17 +878,29 @@ void Portfolio::install_math_swis() {
         }
     };
     auto stack_arg = [this](int k) { return r32(c.r[13] + 4u * uint32_t(k)); };   // 5th argument onwards
+    // The console runs these as ARM routines that feed MADAM's matrix unit
+    // (which answers at once) a vector at a time: about 48 CPU clocks per
+    // 3-element vector (load, store to the unit, poll, read back, store) and
+    // 56 per 4-element one, plus about 250 for the setup, the matrix and the
+    // math semaphore. Counted for free here, Alone in the Dark's 3D ran at
+    // 60 frames a second where the console runs at 30.
+    // TDORT_OLD_MATH_TIMING=1: free again.
+    auto charge = [this](uint64_t fixed, uint64_t per, uint64_t count) {
+        static const bool old = std::getenv("TDORT_OLD_MATH_TIMING") != nullptr;
+        if (c.real_timing && !old) c.cycles += fixed + per * count;
+    };
     auto M = [this](uint32_t n, const char* name, HleFn fn) { rt.register_swi(kMathSwi + n, name, std::move(fn)); };
     using std::sqrt;
 
-    M(0, "MulVec3Mat33_F16", [this, vecmat](Cpu*) { vecmat(arg(0), arg(1), arg(2), 3); });
-    M(1, "MulMat33Mat33_F16", [this, matmat](Cpu*) { matmat(arg(0), arg(1), arg(2), 3); });
-    M(2, "MulManyVec3Mat33_F16", [this, vecmat](Cpu*) {
+    M(0, "MulVec3Mat33_F16", [this, vecmat, charge](Cpu*) { vecmat(arg(0), arg(1), arg(2), 3); charge(250, 48, 1); });
+    M(1, "MulMat33Mat33_F16", [this, matmat, charge](Cpu*) { matmat(arg(0), arg(1), arg(2), 3); charge(250, 48, 3); });
+    M(2, "MulManyVec3Mat33_F16", [this, vecmat, charge](Cpu*) {
         for (uint32_t k = 0, n = arg(3); k < n && k < 100000; ++k) vecmat(arg(0) + 12 * k, arg(1) + 12 * k, arg(2), 3);
+        charge(250, 48, std::min<uint32_t>(arg(3), 100000));
     });
     // objectlist[i] -> object; ObjOffset1: offsets of the dest-array pointer,
     // the source-array pointer, the matrix and the count inside the object.
-    auto obj_vec = [this, vecmat](uint32_t list, uint32_t off, uint32_t count, int n) {
+    auto obj_vec = [this, vecmat, charge](uint32_t list, uint32_t off, uint32_t count, int n) {
         const uint32_t od = r32(off), os = r32(off + 4), om = r32(off + 8), oc = r32(off + 12);
         for (uint32_t i = 0; i < count && i < 100000; ++i) {
             const uint32_t o = r32(list + 4 * i);
@@ -886,6 +908,7 @@ void Portfolio::install_math_swis() {
             const uint32_t d = r32(o + od), sv = r32(o + os), cnt = r32(o + oc);
             for (uint32_t k = 0; k < cnt && k < 100000; ++k)
                 vecmat(d + uint32_t(4 * n) * k, sv + uint32_t(4 * n) * k, o + om, n);
+            charge(250, n == 4 ? 56 : 48, std::min<uint32_t>(cnt, 100000));   // a matrix load per object
         }
     };
     // ObjOffset2: offsets of the destination and source matrices in the object.
@@ -896,32 +919,40 @@ void Portfolio::install_math_swis() {
             if (o) matmat(o + od, o + os, mat, n);
         }
     };
-    M(3, "MulObjectVec3Mat33_F16", [this, obj_vec](Cpu*) { obj_vec(arg(0), arg(1), arg(2), 3); });
-    M(4, "MulObjectMat33_F16", [this, obj_mat](Cpu*) { obj_mat(arg(0), arg(1), arg(2), arg(3), 3); });
-    M(5, "MulManyF16", [this, rd, wr](Cpu*) {
+    M(3, "MulObjectVec3Mat33_F16", [this, obj_vec](Cpu*) { obj_vec(arg(0), arg(1), arg(2), 3); });   // charged in obj_vec
+    M(4, "MulObjectMat33_F16", [this, obj_mat, charge](Cpu*) { obj_mat(arg(0), arg(1), arg(2), arg(3), 3); charge(250, 3 * 48 + 40, std::min<uint32_t>(arg(3), 100000)); });
+    // 16.16 multiplies in software (the ARM60 has no 64-bit multiply): about
+    // 30 clocks an element; dot and cross products a few of those.
+    M(5, "MulManyF16", [this, rd, wr, charge](Cpu*) {
         for (uint32_t k = 0, n = arg(3); k < n && k < 1000000; ++k)
             wr(arg(0) + 4 * k, (int64_t(rd(arg(1) + 4 * k)) * rd(arg(2) + 4 * k)) >> 16);
+        charge(40, 30, std::min<uint32_t>(arg(3), 1000000));
     });
-    M(6, "MulScalarF16", [this, rd, wr](Cpu*) {
+    M(6, "MulScalarF16", [this, rd, wr, charge](Cpu*) {
         const int64_t sc = int32_t(arg(2));
+        charge(40, 30, std::min<uint32_t>(arg(3), 1000000));
         for (uint32_t k = 0, n = arg(3); k < n && k < 1000000; ++k) wr(arg(0) + 4 * k, (int64_t(rd(arg(1) + 4 * k)) * sc) >> 16);
     });
-    M(7, "MulVec4Mat44_F16", [this, vecmat](Cpu*) { vecmat(arg(0), arg(1), arg(2), 4); });
-    M(8, "MulMat44Mat44_F16", [this, matmat](Cpu*) { matmat(arg(0), arg(1), arg(2), 4); });
-    M(9, "MulManyVec4Mat44_F16", [this, vecmat](Cpu*) {
+    M(7, "MulVec4Mat44_F16", [this, vecmat, charge](Cpu*) { vecmat(arg(0), arg(1), arg(2), 4); charge(300, 56, 1); });
+    M(8, "MulMat44Mat44_F16", [this, matmat, charge](Cpu*) { matmat(arg(0), arg(1), arg(2), 4); charge(300, 56, 4); });
+    M(9, "MulManyVec4Mat44_F16", [this, vecmat, charge](Cpu*) {
         for (uint32_t k = 0, n = arg(3); k < n && k < 100000; ++k) vecmat(arg(0) + 16 * k, arg(1) + 16 * k, arg(2), 4);
+        charge(300, 56, std::min<uint32_t>(arg(3), 100000));
     });
     M(10, "MulObjectVec4Mat44_F16", [this, obj_vec](Cpu*) { obj_vec(arg(0), arg(1), arg(2), 4); });
-    M(11, "MulObjectMat44_F16", [this, obj_mat](Cpu*) { obj_mat(arg(0), arg(1), arg(2), arg(3), 4); });
-    M(12, "Dot3_F16", [this, rd](Cpu*) {
+    M(11, "MulObjectMat44_F16", [this, obj_mat, charge](Cpu*) { obj_mat(arg(0), arg(1), arg(2), arg(3), 4); charge(300, 4 * 56 + 40, std::min<uint32_t>(arg(3), 100000)); });
+    M(12, "Dot3_F16", [this, rd, charge](Cpu*) {
+        charge(40, 30, 3);
         int64_t s = 0; for (int j = 0; j < 3; ++j) s += int64_t(rd(arg(0) + 4u * j)) * rd(arg(1) + 4u * j);
         c.r[0] = uint32_t(int32_t(s >> 16));
     });
-    M(13, "Dot4_F16", [this, rd](Cpu*) {
+    M(13, "Dot4_F16", [this, rd, charge](Cpu*) {
+        charge(40, 30, 4);
         int64_t s = 0; for (int j = 0; j < 4; ++j) s += int64_t(rd(arg(0) + 4u * j)) * rd(arg(1) + 4u * j);
         c.r[0] = uint32_t(int32_t(s >> 16));
     });
-    M(14, "Cross3_F16", [this, rd, wr](Cpu*) {
+    M(14, "Cross3_F16", [this, rd, wr, charge](Cpu*) {
+        charge(40, 30, 6);
         const int64_t a0 = rd(arg(1)), a1 = rd(arg(1) + 4), a2 = rd(arg(1) + 8);
         const int64_t b0 = rd(arg(2)), b1 = rd(arg(2) + 4), b2 = rd(arg(2) + 8);
         wr(arg(0), (a1 * b2 - a2 * b1) >> 16); wr(arg(0) + 4, (a2 * b0 - a0 * b2) >> 16); wr(arg(0) + 8, (a0 * b1 - a1 * b0) >> 16);
@@ -930,14 +961,15 @@ void Portfolio::install_math_swis() {
         double s = 0; for (int j = 0; j < n; ++j) { const double x = rd(v + 4u * j) / 65536.0; s += x * x; }
         return uint32_t(std::min(sqrt(s) * 65536.0, 4294967295.0));
     };
-    M(15, "AbsVec3_F16", [this, absvec](Cpu*) { c.r[0] = absvec(arg(0), 3); });
-    M(16, "AbsVec4_F16", [this, absvec](Cpu*) { c.r[0] = absvec(arg(0), 4); });
-    M(17, "MulVec3Mat33DivZ_F16", [this, divz](Cpu*) { divz(arg(0), arg(1), arg(2), int32_t(arg(3))); });
-    M(18, "MulManyVec3Mat33DivZ_F16", [this, divz](Cpu*) {    // (mmv3m33d*): dest, src, mat, n, count
+    M(15, "AbsVec3_F16", [this, absvec, charge](Cpu*) { c.r[0] = absvec(arg(0), 3); charge(300, 30, 3); });   // and a square root
+    M(16, "AbsVec4_F16", [this, absvec, charge](Cpu*) { c.r[0] = absvec(arg(0), 4); charge(300, 30, 4); });
+    M(17, "MulVec3Mat33DivZ_F16", [this, divz, charge](Cpu*) { divz(arg(0), arg(1), arg(2), int32_t(arg(3))); charge(250, 48, 1); });
+    M(18, "MulManyVec3Mat33DivZ_F16", [this, divz, charge](Cpu*) {    // (mmv3m33d*): dest, src, mat, n, count
         const uint32_t s = arg(0);
         const uint32_t d = r32(s), sv = r32(s + 4), m = r32(s + 8), cnt = r32(s + 16);
         const int32_t nn = int32_t(r32(s + 12));
         for (uint32_t k = 0; k < cnt && k < 100000; ++k) divz(d + 12 * k, sv + 12 * k, m, nn);
+        charge(250, 48, std::min<uint32_t>(cnt, 100000));
     });
     (void)stack_arg;
 }

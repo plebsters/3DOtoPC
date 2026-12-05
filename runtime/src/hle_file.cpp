@@ -841,7 +841,7 @@ void Portfolio::file_io(HleItem& ior, HleItem& f, uint32_t info) {
         rt.mem.write_block(rbuf, buf.data(), rlen);   // invalidates any recompiled code it overwrites
         recent_reads_.push_back({f.guest_path, offset, rlen, rbuf, frame_no_});
         if (std::getenv("TDORT_LOG_READS"))
-            rt.log("read %s block %u, %u bytes -> %08X (task %s, frame %u)", f.guest_path.c_str(), offset, rlen, rbuf, cur().name.c_str(), frame_no_);
+            rt.log("read %s block %u, %u bytes -> %08X (task %s, frame %u, options %08X flags %02X)", f.guest_path.c_str(), offset, rlen, rbuf, cur().name.c_str(), frame_no_, r32(info + ioinfo::CmdOptions), unsigned(r8(info + ioinfo::Flags)));
         if (recent_reads_.size() > 8) recent_reads_.pop_front();
         if (rt.cfg.trace || std::getenv("TDORT_TRACE_READS"))
             rt.log("read %s block %u: %u bytes (%u from the file) -> %08X-%08X", f.guest_path.c_str(), offset, rlen, len, rbuf, rbuf + rlen);

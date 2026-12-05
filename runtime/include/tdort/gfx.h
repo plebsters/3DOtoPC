@@ -54,6 +54,10 @@ public:
 
     bool lrform = true;
     uint64_t cels_drawn = 0, pixels_written = 0;
+    uint64_t src_pixels = 0;       // source pixels read (TDORT_CEL_STATS)
+    // For the cel engine's time: CCBs walked (skipped ones too) and opaque texels of mapped
+    // (rotated, skewed or perspective) cels, which the engine walks one by one.
+    uint64_t cels_walked = 0, texels_mapped = 0;
 
     // ---- higher internal resolution ------------------------------------
     // Scale 2..4 draws every cel a second time into a hi-res copy of each

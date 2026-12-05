@@ -534,6 +534,7 @@ int Runtime::run(Platform* platform) {
         const char* t = std::getenv("TDORT_TIMING");
         cpu.real_timing = !(t && std::string(t) == "old");
         if (!cpu.real_timing) log("timing: 1 cycle per instruction (TDORT_TIMING=old)");
+        cpu.mul_timing = std::getenv("TDORT_OLD_MUL_TIMING") == nullptr;
         if (const char* n = std::getenv("TDORT_N_CLOCKS")) {
             cpu.n_clocks = uint32_t(std::min(8l, std::max(1l, std::strtol(n, nullptr, 10))));
             log("timing: a non-sequential memory cycle takes %u clocks (TDORT_N_CLOCKS)", cpu.n_clocks);
@@ -588,7 +589,20 @@ int Runtime::run(Platform* platform) {
         if (os && ++frames_ % 120 == 0 && (frames_ <= 120 * 30 || std::getenv("TDORT_AUDIO_STATUS")))
             log("%s", os->status_line(frames_).c_str());
         const uint64_t frame_start = cpu.cycles;
-        run_for(per_frame);
+        frame_start_cycles = frame_start; frame_cycles = per_frame;
+        // Frames end on a fixed timeline. Work that runs past a frame's end (the
+        // cel engine's drawing, which stalls the CPU until it finishes) comes off
+        // the next frames instead of being forgotten: Escape from Monster Manor's
+        // 3D costs about four frames of drawing, and with a fresh budget every
+        // frame it ran at 30 frames a second where the console runs at 14.
+        // TDORT_OLD_FRAME_BUDGET=1: every frame gets a full budget.
+        static const bool old_budget = std::getenv("TDORT_OLD_FRAME_BUDGET") != nullptr;
+        static uint64_t frame_end = 0;
+        // (A jump of the clock, such as a save state loaded, starts the timeline again.)
+        if (old_budget || frame_end == 0 || frame_start > frame_end + 300 * per_frame || frame_start + 300 * per_frame < frame_end)
+            frame_end = frame_start;
+        frame_end += per_frame;
+        if (cpu.cycles < frame_end) run_for(frame_end - cpu.cycles);
         // Time passes while the game waits for the vertical blank, just as the
         // real clock keeps running while the CPU idles. Without this the clock
         // (timer device, SampleSystemTime) only counted executed instructions,
@@ -596,7 +610,7 @@ int Runtime::run(Platform* platform) {
         // Interactive held its "3 seconds" copyright screen forever.
         static uint64_t used_sum = 0;
         used_sum += std::min<uint64_t>(cpu.cycles - frame_start, per_frame);
-        if (cpu.cycles < frame_start + per_frame) cpu.cycles = frame_start + per_frame;
+        if (cpu.cycles < frame_end) cpu.cycles = frame_end;
         else ++busy_frames;          // the game used the whole frame: it runs as fast as the CPU allows
         if (speed_trace && frames_ % 120 == 0) {
             log("speed: %u of the last 120 frames used all the CPU; average load %.0f%%", busy_frames, 100.0 * double(used_sum) / double(per_frame * 120));
