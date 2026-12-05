@@ -68,6 +68,11 @@ static inline uint32_t display_pixel(uint32_t pix, int y, const std::vector<uint
 }
 
 const uint32_t* Gfx::scan_out() {
+    // A screen of another size (a PAL disc's 384x288, a wider bitmap): read
+    // with its own line width and shrunk to the window's picture. Powers
+    // Kingdom's European disc draws on 384-wide screens; read 320 pixels a
+    // line pair, its picture came out as torn horizontal stripes.
+    if (display_width_ != kWidth || display_lines_ > kHeight) return scan_out_resized();
     const int lines = std::clamp(display_lines_, 1, int(kHeight));
     const uint32_t bytes = kWidth * uint32_t(lines) * 2;
     // No valid display buffer yet: the last picture stays (and is enlarged
@@ -90,6 +95,98 @@ const uint32_t* Gfx::scan_out() {
         }
     }
     scale_up(lrform ? shadow_for(display_addr_, kWidth, lines, false) : -1, lines);
+    return frame_.data();
+}
+
+// in (iw x ih, XRGB) shrunk or enlarged to out (ow x oh): each output pixel is
+// the average of the input area it covers, so 384 -> 320 keeps thin lines and
+// text readable instead of dropping every sixth column.
+static void area_resize(const uint32_t* in, int iw, int ih, uint32_t* out, int ow, int oh) {
+    // Per output column (and row): the input pixels it covers, with weights.
+    struct Tap { int first, count; float w[4]; };
+    auto taps = [](int in_n, int out_n) {
+        std::vector<Tap> t(static_cast<size_t>(out_n));
+        const double step = double(in_n) / out_n;
+        for (int o = 0; o < out_n; ++o) {
+            const double a = o * step, b = a + step;
+            Tap& k = t[size_t(o)];
+            k.first = int(a); k.count = 0;
+            double total = 0;
+            for (int i = k.first; i < in_n && i < b && k.count < 4; ++i) {
+                const double cover = std::min<double>(b, i + 1) - std::max<double>(a, i);
+                if (cover <= 0) continue;
+                if (k.count == 0) k.first = i;
+                k.w[k.count++] = float(cover);
+                total += cover;
+            }
+            if (k.count == 0) { k.first = std::min(int(a), in_n - 1); k.count = 1; k.w[0] = 1; total = 1; }
+            for (int j = 0; j < k.count; ++j) k.w[j] = float(k.w[j] / total);
+        }
+        return t;
+    };
+    const std::vector<Tap> tx = taps(iw, ow), ty = taps(ih, oh);
+    std::vector<float> row(size_t(iw) * 3);
+    for (int oy = 0; oy < oh; ++oy) {
+        const Tap& v = ty[size_t(oy)];
+        std::fill(row.begin(), row.end(), 0.0f);
+        for (int j = 0; j < v.count; ++j) {
+            const uint32_t* src = in + size_t(v.first + j) * iw;
+            const float w = v.w[j];
+            for (int x = 0; x < iw; ++x) {
+                const uint32_t p = src[x];
+                row[size_t(x) * 3]     += w * float((p >> 16) & 0xFF);
+                row[size_t(x) * 3 + 1] += w * float((p >> 8) & 0xFF);
+                row[size_t(x) * 3 + 2] += w * float(p & 0xFF);
+            }
+        }
+        uint32_t* dst = out + size_t(oy) * ow;
+        for (int ox = 0; ox < ow; ++ox) {
+            const Tap& h = tx[size_t(ox)];
+            float r = 0, g = 0, b = 0;
+            for (int j = 0; j < h.count; ++j) {
+                const float* q = &row[size_t(h.first + j) * 3];
+                r += h.w[j] * q[0]; g += h.w[j] * q[1]; b += h.w[j] * q[2];
+            }
+            auto c8 = [](float f) { return uint32_t(std::clamp(int(f + 0.5f), 0, 255)); };
+            dst[ox] = (c8(r) << 16) | (c8(g) << 8) | c8(b);
+        }
+    }
+}
+
+// A screen that is not 320 wide or has more than 240 lines. On the console the
+// display shows the first 320 pixels of each line (384 on a PAL machine) and
+// a PAL picture has 288 lines: a 384x288 screen fills the same 4:3 picture as
+// 320x240 does on NTSC, so it is shrunk by 5/6 both ways to fit the window.
+// Bitmaps 384 wide are taken as PAL screens; a wider one (512, 640, 1024: a
+// game drawing into part of a big buffer) shows its left 320 pixels as is.
+const uint32_t* Gfx::scan_out_resized() {
+    const int stride = std::clamp(display_width_, 1, 1280);
+    const bool pal = stride == kPalWidth || display_lines_ > kHeight;
+    const int vis_w = std::min(stride, pal ? int(kPalWidth) : int(kWidth));
+    const int lines = std::clamp(display_lines_, 1, pal ? int(kPalHeight) : int(kHeight));
+    const int frame_lines = pal ? kPalHeight : kHeight;           // the lines that fill the picture
+    const uint32_t bytes = uint32_t(stride) * uint32_t((lines + 1) / 2) * 4;
+    if (display_addr_ == 0 || display_addr_ >= kRamEnd || display_addr_ > kRamEnd - bytes) { scale_up(-1, kHeight); return frame_.data(); }
+    const uint8_t* src = &mem_.ram[display_addr_];
+    wide_.assign(size_t(vis_w) * frame_lines, 0u);                // lines past the bitmap stay black
+    for (int y = 0; y < lines; ++y) {
+        const int clut_y = std::min(y * kHeight / frame_lines, kHeight - 1);   // the colour table has 240 lines
+        for (int x = 0; x < vis_w; ++x) {
+            uint32_t pix;
+            if (lrform) {
+                const uint32_t word = load_be32(src + (size_t(y >> 1) * stride + x) * 4);
+                pix = (y & 1) ? (word & 0xFFFF) : (word >> 16);
+            } else {
+                const uint8_t* p = src + (size_t(y) * stride + x) * 2;
+                pix = (uint32_t(p[0]) << 8) | p[1];
+            }
+            wide_[size_t(y) * vis_w + x] = display_pixel(pix, clut_y, clut_, bg_);
+        }
+    }
+    if (vis_w == kWidth && frame_lines == kHeight) std::copy(wide_.begin(), wide_.end(), frame_.begin());
+    else area_resize(wide_.data(), vis_w, frame_lines, frame_.data(), kWidth, kHeight);
+    // The hi-res shadows are 320-wide screens only: at scale 2..4 this picture is enlarged.
+    scale_up(-1, kHeight);
     return frame_.data();
 }
 

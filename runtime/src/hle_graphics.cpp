@@ -202,14 +202,42 @@ int32_t Portfolio::display_screen(int32_t s0, int32_t /*s1: odd field, same imag
     // A display list set with SetVDL decides which memory the screen shows.
     shown_screen_ = s0;
     apply_display_clut();
-    if (auto v = screen_vdl_buffer_.find(s0); v != screen_vdl_buffer_.end()) rt.gfx->set_display_buffer(v->second);
-    else if (HleItem* bm = item(scr->children[0])) {
+    // The display reads the screen with its bitmap's line width: a PAL disc's
+    // 384-wide screens (Powers Kingdom's European disc) were read 320 pixels a
+    // line pair and showed as torn stripes. 384-wide screens may have up to
+    // 288 lines (PAL); see Gfx::scan_out_resized. TDORT_OLD_DISPLAY_WIDTH=1:
+    // always 320 wide and at most 240 lines, as before.
+    static const bool old_width = std::getenv("TDORT_OLD_DISPLAY_WIDTH") != nullptr;
+    auto shape = [&](const HleItem* bm, int32_t& w, int32_t& max_lines) {
+        w = bm ? int32_t(r32(bm->addr + bitmap::Width)) : Gfx::kWidth;
+        if (old_width || w <= 0 || w > 1280) w = Gfx::kWidth;
+        const bool pal = w == Gfx::kPalWidth || rt.cfg.refresh_hz == 50;
+        max_lines = (pal && !old_width) ? Gfx::kPalHeight : Gfx::kHeight;
+    };
+    if (auto v = screen_vdl_buffer_.find(s0); v != screen_vdl_buffer_.end()) {
+        // A display list showing a bitmap's memory: that bitmap's line width.
+        // (The width bits of the VDL itself are not decoded.)
+        const HleItem* match = nullptr;
+        if (!old_width)
+            for (const HleItem& it : items_)
+                if (it.kind == ItemKind::Bitmap && it.alive && r32(it.addr + bitmap::Buffer) == v->second) { match = &it; break; }
+        int32_t w = Gfx::kWidth, max_lines = Gfx::kHeight, lines = Gfx::kHeight;
+        if (match) {
+            shape(match, w, max_lines);
+            const int32_t h = int32_t(r32(match->addr + bitmap::Height));
+            if (w != Gfx::kWidth) lines = (h <= 0 || h > max_lines) ? max_lines : h;   // 320 wide: 240 lines as before
+        }
+        rt.gfx->set_display_buffer(v->second, lines, w);
+    } else if (HleItem* bm = item(scr->children[0])) {
         // A screen shows as many lines as its bitmap has; a 200-line screen
         // (Doom) leaves the bottom 40 lines black instead of showing the start
-        // of whatever lies after it in memory (TDORT_FULL_DISPLAY=1: always 240).
+        // of whatever lies after it in memory (TDORT_FULL_DISPLAY=1: always 240,
+        // 288 on a PAL screen).
         static const bool full = std::getenv("TDORT_FULL_DISPLAY") != nullptr;
         const int32_t h = int32_t(r32(bm->addr + bitmap::Height));
-        rt.gfx->set_display_buffer(r32(bm->addr + bitmap::Buffer), (full || h <= 0 || h > Gfx::kHeight) ? Gfx::kHeight : h);
+        int32_t w = Gfx::kWidth, max_lines = Gfx::kHeight;
+        shape(bm, w, max_lines);
+        rt.gfx->set_display_buffer(r32(bm->addr + bitmap::Buffer), (full || h <= 0 || h > max_lines) ? max_lines : h, w);
     }
     if (std::getenv("TDORT_DEBUG_DISPLAY")) {
         HleItem* bm = item(scr->children[0]);

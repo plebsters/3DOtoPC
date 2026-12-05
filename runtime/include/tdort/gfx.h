@@ -24,6 +24,9 @@ class Gfx {
     friend struct StateIO;   // savestate.cpp
 public:
     static constexpr int kWidth = 320, kHeight = 240;
+    // A PAL screen: up to 384 pixels a line and 288 lines, filling the same
+    // 4:3 picture that 320x240 fills on NTSC.
+    static constexpr int kPalWidth = 384, kPalHeight = 288;
 
     explicit Gfx(Memory& mem);
     ~Gfx();
@@ -32,8 +35,16 @@ public:
 
     // lines: how many lines of the screen the display shows (its bitmap's
     // height); the lines below stay black, as on the console.
-    void set_display_buffer(uint32_t addr, int lines = kHeight) { display_addr_ = addr; display_lines_ = lines; }
+    // width: the screen's line width in pixels (its bitmap's width), the
+    // distance from one line pair to the next in memory. A PAL screen
+    // (384 wide, up to 288 lines) is shrunk to the 320x240 picture; a wider
+    // bitmap shows its left part, as the console shows only the first 320
+    // (NTSC) or 384 (PAL) pixels of each line.
+    void set_display_buffer(uint32_t addr, int lines = kHeight, int width = kWidth) {
+        display_addr_ = addr; display_lines_ = lines; display_width_ = width;
+    }
     int display_lines() const { return display_lines_; }
+    int display_width() const { return display_width_; }
     uint32_t display_buffer() const { return display_addr_; }
     // Colour table from the screen's display list (VDL): kHeight lines of
     // 32 entries, each 0x00RRGGBB, giving the 8-bit level of each 5-bit
@@ -116,9 +127,13 @@ private:
     uint16_t fb_read(const CelTarget& t, int x, int y) const;
     void     fb_write(const CelTarget& t, int x, int y, uint16_t v);
 
+    const uint32_t* scan_out_resized();   // a screen not 320 wide or taller than 240 lines
+
     Memory& mem_;
     std::vector<uint32_t> frame_;
+    std::vector<uint32_t> wide_;          // scan_out_resized: the screen at its own size
     int      display_lines_ = kHeight;
+    int      display_width_ = kWidth;
     uint32_t display_addr_ = 0;
     std::vector<uint32_t> clut_;
     uint32_t bg_ = 0;
