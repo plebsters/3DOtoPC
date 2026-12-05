@@ -216,6 +216,32 @@ int32_t Portfolio::display_screen(int32_t s0, int32_t /*s1: odd field, same imag
         rt.log("DisplayScreen(%d): showing %08X (bitmap %d buffer %08X)", s0, rt.gfx->display_buffer(),
                bm ? bm->num : 0, bm ? r32(bm->addr + bitmap::Buffer) : 0);
     }
+    // The console's DisplayScreen only sets the display list the next field
+    // shows and returns; here it ends the frame. Super Street Fighter II Turbo
+    // waits on a 1-field timer, draws, calls DisplayScreen and sends the next
+    // timer request: the extra frame here made every loop take two frames, so
+    // its fights ran at half the console's speed. It carries on instead when
+    // it already waited for this frame on its own timer, as on the console.
+    // Only for that game (recognised by its "CPS" threads) for now: Escape
+    // from Monster Manor has the same loop but runs at 30 frames a second on
+    // the console, because the cel engine's drawing holds up the CPU there
+    // for longer than this runtime's timing counts; the frame ended here is
+    // what keeps it (and likely Madden, Burning Soldier and Jurassic Park
+    // Interactive) at the console's speed. TDORT_OLD_DISPLAY_WAIT=1: always
+    // end the frame.
+    static const bool old_wait = std::getenv("TDORT_OLD_DISPLAY_WAIT") != nullptr;
+    // Its intro (full-screen pictures, about 111,000 pixels a frame) runs at
+    // 30 frames a second on the console and its fights (80,000 to 90,000) at
+    // 60: the cel engine finishes the lighter frames in time. So the frame
+    // ends here unless this frame drew under 100,000 pixels.
+    static uint64_t px_mark = 0;
+    const uint64_t drawn = rt.gfx->pixels_written - px_mark;
+    px_mark = rt.gfx->pixels_written;
+    if (!old_wait && multitasking() && cur().vbl_timer_due == frame_no_ && drawn < 100000) {
+        bool cps = false;
+        for (const HleTask& t : tasks_) if (t.name == "CPS" && t.st != HleTask::St::Dead) { cps = true; break; }
+        if (cps) return 0;
+    }
     rt.request_vblank_wait();
     return 0;
 }

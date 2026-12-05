@@ -1104,18 +1104,28 @@ void Gfx::draw_one(const CelTarget& t, uint32_t src) {
             const uint32_t next = row_addr + (off + 2) * 4;
             uint64_t bit = uint64_t(row_addr) * 8 + (bpp >= 8 ? 16 : 8);
             const uint64_t end = uint64_t(next) * 8;
+            // PRE0's skip count drops the first pixels of every row, packed or
+            // not, and the rest start at the cel's position. Packed cels drew
+            // them all, starting that many pixels to the right: Super Street
+            // Fighter II Turbo's speed menu ("1 2 3", "Slow  Fast", skip 12)
+            // sat 12 pixels right of the console's, so its blinking box was
+            // beside the number instead of behind it.
+            // TDORT_OLD_PACKED_SKIPX=1: packed cels ignore it.
+            static const bool old_pskip = std::getenv("TDORT_OLD_PACKED_SKIPX") != nullptr;
+            const int pskip = old_pskip ? 0 : skipx;
+            auto put = [&](int c, uint32_t raw) { if (c >= pskip) emit(c - pskip, raw); };
             int col = 0;
             while (bit + 2 <= end && col < 2048) {
                 const uint32_t type = bits_at(mem_, bit, 2); bit += 2;
                 if (type == 0) break;                                   // end of line
                 const int count = int(bits_at(mem_, bit, 6)) + 1; bit += 6;
                 if (type == 1) {                                        // literal pixels
-                    for (int i = 0; i < count; ++i, bit += uint64_t(bpp)) emit(col++, bits_at(mem_, bit, bpp));
+                    for (int i = 0; i < count; ++i, bit += uint64_t(bpp)) put(col++, bits_at(mem_, bit, bpp));
                 } else if (type == 2) {                                 // transparent run
                     col += count;
                 } else {                                                // one pixel repeated
                     const uint32_t raw = bits_at(mem_, bit, bpp); bit += uint64_t(bpp);
-                    for (int i = 0; i < count; ++i) emit(col++, raw);
+                    for (int i = 0; i < count; ++i) put(col++, raw);
                 }
             }
             row_addr = next;

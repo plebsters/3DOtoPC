@@ -66,7 +66,8 @@ play-through you record yourself:
    while recording (your saves are moved aside and put back afterwards), as the replays do,
    so the same presses lead to the same game. Pick a recording from the list, use a button
    file of your own, or choose "No buttons".
-3. **Video:** choose the panels (console | 1x | 4x, or two of them) and which part to show,
+3. **Video:** choose the panels (console | 1x | 4x, or two of them, or 3DO to PC on its own:
+   1x | 4x, 1x only or 4x only, which needs no console, BIOS or disc) and which part to show,
    then **Make the video**. It replays your presses on 3DO to PC at 1x and 4x and on the
    console (each console press waits for the screen it belongs to, since the console loads
    more slowly), lines them up and writes `comparisons\<game>\<game> - console vs 3DO to PC
@@ -137,6 +138,9 @@ A button script is one press per line, `start-end:buttons` in the converted game
     900-1500:A     # hold A
 
 On Linux the same thing is `compare.py video --game … --disc … --press @file --layout both --out dir`.
+For 3DO to PC on its own use `--layout pc-1x`, `pc-4x` or `pc-both` (`--disc` is then
+optional). The video starts 2 s before your first press unless you give `--clip`, has only
+the converted game's sound, and is named `<game> - 3DO to PC 1x.mp4` (or `4x`, `1x and 4x`).
 
 ## Reading a report
 

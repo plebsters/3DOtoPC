@@ -134,11 +134,20 @@ public partial class MainWindow
         CmpUpdateButtons();
     }
 
+    // The "3DO to PC on its own" layouts: no console side, so no disc, BIOS,
+    // Opera core or ref_runner is needed, only Python and ffmpeg.
+    private bool CmpPcOnly => CmpLayoutPc1x?.IsChecked == true || CmpLayoutPc4x?.IsChecked == true || CmpLayoutPcBoth?.IsChecked == true;
+
+    private void CmpLayout_Checked(object sender, RoutedEventArgs e)
+    {
+        if (IsLoaded) CmpUpdateButtons();
+    }
+
     private void CmpUpdateButtons()
     {
         bool ready = !_cmpBusy && CmpGame is not null;
         CmpRecordButton.IsEnabled = ready;
-        CmpVideoButton.IsEnabled = ready && CmpDisc is not null;
+        CmpVideoButton.IsEnabled = ready && (CmpDisc is not null || CmpPcOnly);
         CmpCancelButton.IsEnabled = _cmpBusy;
         CmpSetupButton.IsEnabled = !_cmpBusy;
         CmpOpenVideoButton.IsEnabled = !_cmpBusy && _cmpVideo is not null && File.Exists(_cmpVideo);
@@ -423,13 +432,15 @@ public partial class MainWindow
 
     private async void CmpVideo_Click(object sender, RoutedEventArgs e)
     {
-        if (_cmpBusy || CmpGame is null || CmpDisc is null) return;
+        bool pcOnly = CmpPcOnly;
+        if (_cmpBusy || CmpGame is null || (CmpDisc is null && !pcOnly)) return;
         string? refDir = ReferenceDir();
         var missing = CmpMissing();
+        if (pcOnly) missing.RemoveAll(m => !(m == "Python" || m == "ffmpeg" || m.StartsWith("the comparison tools")));
         if (refDir is null || missing.Count > 0)
         {
-            MessageBox.Show(this, "The console side needs " + string.Join(", ", missing) +
-                                  ".\n\nClick Set up… (and Choose BIOS… for the BIOS), then try again.", "3DO to PC");
+            MessageBox.Show(this, (pcOnly ? "The video needs " : "The console side needs ") + string.Join(", ", missing) +
+                                  (pcOnly ? ".\n\nClick Set up…, then try again." : ".\n\nClick Set up… (and Choose BIOS… for the BIOS), then try again."), "3DO to PC");
             return;
         }
         var python = PythonCommand();
@@ -437,10 +448,13 @@ public partial class MainWindow
 
         string title = CmpGameName().Replace('_', ' ').Trim();
         string outDir = System.IO.Path.Combine(ComparisonsDir(), string.Concat(title.Split(System.IO.Path.GetInvalidFileNameChars())));
-        string layout = CmpLayout1x.IsChecked == true ? "1x" : CmpLayout4x.IsChecked == true ? "4x" : "both";
+        string layout = CmpLayout1x.IsChecked == true ? "1x" : CmpLayout4x.IsChecked == true ? "4x"
+                      : CmpLayoutPc1x.IsChecked == true ? "pc-1x" : CmpLayoutPc4x.IsChecked == true ? "pc-4x"
+                      : CmpLayoutPcBoth.IsChecked == true ? "pc-both" : "both";
         var args = new StringBuilder();
         args.Append(python.Value.prefix).Append(Q(System.IO.Path.Combine(refDir, "compare.py"))).Append(" video");
-        args.Append(" --game ").Append(Q(CmpGame)).Append(" --disc ").Append(Q(CmpDisc));
+        args.Append(" --game ").Append(Q(CmpGame));
+        if (CmpDisc is not null) args.Append(" --disc ").Append(Q(CmpDisc));
         args.Append(" --layout ").Append(layout).Append(" --title ").Append(Q(title)).Append(" --out ").Append(Q(outDir));
         if (CmpSelectedRecording is { } rec) args.Append(" --press ").Append(Q("@" + rec));
         else args.Append(" --frames 3600");

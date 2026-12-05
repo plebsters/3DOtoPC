@@ -456,10 +456,14 @@
                                 <StackPanel>
                                     <TextBlock Text="3. Video" Style="{StaticResource CardTitle}" />
                                     <TextBlock Text="Panels" Style="{StaticResource Muted}" Margin="0,14,0,6" />
-                                    <RadioButton x:Name="CmpLayoutBoth" Foreground="#FF6B6B" GroupName="CmpLayout" IsChecked="True"
+                                    <RadioButton x:Name="CmpLayoutBoth" Foreground="#FF6B6B" GroupName="CmpLayout" IsChecked="True" Checked="CmpLayout_Checked"
                                                  Content="Console | 3DO to PC 1x | 3DO to PC 4x" />
-                                    <RadioButton x:Name="CmpLayout1x" Foreground="#FF6B6B" GroupName="CmpLayout" Margin="0,6,0,0" Content="Console | 3DO to PC 1x" />
-                                    <RadioButton x:Name="CmpLayout4x" Foreground="#FF6B6B" GroupName="CmpLayout" Margin="0,6,0,0" Content="Console | 3DO to PC 4x" />
+                                    <RadioButton x:Name="CmpLayout1x" Foreground="#FF6B6B" GroupName="CmpLayout" Margin="0,6,0,0" Checked="CmpLayout_Checked" Content="Console | 3DO to PC 1x" />
+                                    <RadioButton x:Name="CmpLayout4x" Foreground="#FF6B6B" GroupName="CmpLayout" Margin="0,6,0,0" Checked="CmpLayout_Checked" Content="Console | 3DO to PC 4x" />
+                                    <TextBlock Text="3DO to PC on its own (no console, BIOS or disc needed)" Style="{StaticResource Muted}" Margin="0,12,0,6" />
+                                    <RadioButton x:Name="CmpLayoutPcBoth" Foreground="#FF6B6B" GroupName="CmpLayout" Checked="CmpLayout_Checked" Content="3DO to PC 1x | 3DO to PC 4x" />
+                                    <RadioButton x:Name="CmpLayoutPc1x" Foreground="#FF6B6B" GroupName="CmpLayout" Margin="0,6,0,0" Checked="CmpLayout_Checked" Content="3DO to PC 1x only" />
+                                    <RadioButton x:Name="CmpLayoutPc4x" Foreground="#FF6B6B" GroupName="CmpLayout" Margin="0,6,0,0" Checked="CmpLayout_Checked" Content="3DO to PC 4x only" />
                                     <TextBlock Text="Part of the play-through to show" Style="{StaticResource Muted}" Margin="0,14,0,6" />
                                     <RadioButton x:Name="CmpClipAuto" Foreground="#FF6B6B" GroupName="CmpClip" IsChecked="True" Content="Pick the most gameplay automatically" />
                                     <StackPanel Orientation="Horizontal" Margin="0,6,0,0">

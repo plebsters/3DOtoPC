@@ -16,7 +16,8 @@ their sound (or their picture when there's little sound), then reports:
                  [--core opera_libretro.so] [--runner ref_runner] [--system <BIOS dir>]
                  [--bios panafz1.bin] --out <report dir>
   compare.py video --game <converted exe> --disc <image> --press @presses.txt --frames 4800
-                   [--layout 1x|4x|both] [--clip 20-50] --out <dir>
+                   [--layout 1x|4x|both|pc-1x|pc-4x|pc-both] [--clip 20-50] --out <dir>
+                   (pc-*: 3DO to PC on its own, no console; --disc is then optional)
   compare.py analyze <emulator dir> <converted dir> <report dir>
 """
 import argparse
@@ -1063,7 +1064,10 @@ def warp_console(a, src_mp4, dst_mp4, w, h, t, d, fps_ref=59.94):
 
 def compose(a, parts, audio_conv, audio_emu, clip, lag, title, out_path, big, console_start=None):
     """parts: list of (mp4, label, colour, native_scale). Every panel is shown
-    at big x 320x240, scaled up nearest-neighbour when smaller."""
+    at big x 320x240, scaled up nearest-neighbour when smaller. With
+    audio_emu None there is no console: every panel starts at the clip's
+    start and the video has only the converted game's sound."""
+    console = audio_emu is not None
     s0, s1 = clip
     dur = s1 - s0
     pw, ph = 320 * big, 240 * big
@@ -1073,7 +1077,7 @@ def compose(a, parts, audio_conv, audio_emu, clip, lag, title, out_path, big, co
     ff = f"fontfile='{font.replace(chr(92), '/').replace(':', chr(92) + ':')}':" if font else ""
     inputs, chains = [], []
     for k, (mp4, label, colour, scale) in enumerate(parts):
-        start = (s0 + lag if console_start is None else console_start) if k == 0 else s0
+        start = (s0 + lag if console_start is None else console_start) if (k == 0 and console) else s0
         inputs += ["-ss", f"{start:.3f}", "-t", f"{dur:.3f}", "-i", mp4]
         sc = f"scale={pw}:{ph}:flags=neighbor" if scale < big else "null"
         chains.append(f"[{k}:v]fps=60,{sc},pad={pw}:{ph + bar}:0:{bar}:color=0x16191D,"
@@ -1082,20 +1086,25 @@ def compose(a, parts, audio_conv, audio_emu, clip, lag, title, out_path, big, co
     gap = 8 if big > 2 else 8
     layout = "|".join(f"{k * (pw + gap)}_0" for k in range(n))
     na = len(parts)
-    inputs += ["-ss", f"{s0:.3f}", "-t", f"{dur:.3f}", "-i", audio_conv,
-               "-ss", f"{s0 + lag:.3f}", "-t", f"{dur:.3f}", "-i", audio_emu]
+    inputs += ["-ss", f"{s0:.3f}", "-t", f"{dur:.3f}", "-i", audio_conv]
+    if console:
+        inputs += ["-ss", f"{s0 + lag:.3f}", "-t", f"{dur:.3f}", "-i", audio_emu]
     stack = "".join(f"[p{k}]" for k in range(n))
-    chains.append(f"{stack}xstack=inputs={n}:layout={layout}:fill=0x262A31,"
+    stacked = f"{stack}xstack=inputs={n}:layout={layout}:fill=0x262A31," if n > 1 else f"{stack}null,"  # one panel: nothing to stack
+    chains.append(f"{stacked}"
                   f"drawtext={ff}text='{dt_escape(title)}  %{{pts\\:hms}}':fontcolor=white:fontsize={tfs}:"
                   f"x=(w-tw)/2:y=h-{tfs + 16}:box=1:boxcolor=0x000000@0.5[v]")
     script = os.path.join(a.out, "filter.txt")
     with open(script, "w", encoding="utf-8") as f:
         f.write(";\n".join(chains))
+    audio = ["-map", f"{na}:a"] + (["-map", f"{na + 1}:a"] if console else [])
+    meta = ["-metadata:s:a:0", "title=3DO to PC (converted)", "-disposition:a:0", "default"]
+    if console:
+        meta += ["-metadata:s:a:1", "title=Console (emulator)", "-disposition:a:1", "0"]
     cmd = [a.ffmpeg, "-y", "-loglevel", "error"] + inputs + [
-        *filter_script_args(a.ffmpeg, script), "-map", "[v]", "-map", f"{na}:a", "-map", f"{na + 1}:a",
+        *filter_script_args(a.ffmpeg, script), "-map", "[v]", *audio,
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
-        "-metadata:s:a:0", "title=3DO to PC (converted)", "-metadata:s:a:1", "title=Console (emulator)",
-        "-disposition:a:0", "default", "-disposition:a:1", "0", "-movflags", "+faststart", out_path]
+        *meta, "-movflags", "+faststart", out_path]
     subprocess.run(cmd, check=True)
 
 
@@ -1110,8 +1119,62 @@ def filter_script_args(ffmpeg, script):
     return ["-/filter_complex", script] if major >= 7 else ["-filter_complex_script", script]
 
 
+def press_start_s(press):
+    """Seconds into the converted game of the first press, or None."""
+    items = press_items(press) if press else []
+    return min(it[0] for it in items) / 60.0 if items else None
+
+
+def cmd_video_pc_only(a):
+    """3DO to PC on its own (no console): 1x, 4x, or 1x next to 4x. The game is
+    recorded once for its sound and length, then once per panel; it runs the
+    same each time, so the panels match frame for frame."""
+    title = a.title or os.path.splitext(os.path.basename(a.disc or a.game))[0]
+    conv_dir = os.path.join(a.out, "converted")
+    shutil.rmtree(conv_dir, ignore_errors=True)
+    progress(5, "recording 3DO to PC...")
+    run_converted(a.game, conv_dir, a.frames, a.press)
+    conv = Rec(conv_dir)
+    end = conv.duration()
+    if a.clip:
+        c0, _, c1 = a.clip.partition("-")
+        clip = (float(c0), min(float(c1), end))
+    else:
+        # From just before the first button (the gameplay) for up to --max-seconds.
+        first = press_start_s(a.press)
+        s0 = max(0.0, first - 2.0) if first is not None else 0.0
+        clip = (s0, min(end, s0 + a.max_seconds))
+    print(f"clip {clip[0]:.1f}-{clip[1]:.1f} s of the converted game (3DO to PC only, no console)")
+    vids = os.path.join(a.out, "video")
+    os.makedirs(vids, exist_ok=True)
+    cw, ch = frame_size(conv_dir)
+    frames = int((clip[1] + 1) * 60)
+    parts = []
+    if a.layout in ("pc-1x", "pc-both"):
+        progress(30, "recording 3DO to PC at 1x...")
+        m = os.path.join(vids, "converted_1x.mp4")
+        record_video_converted(a, frames, None, m, cw, ch)
+        parts.append((m, "3DO to PC - 1x, 320x240", "0x5B9BFF", 1))
+    if a.layout in ("pc-4x", "pc-both"):
+        progress(55, "recording 3DO to PC at 4x...")
+        m = os.path.join(vids, "converted_4x.mp4")
+        record_video_converted(a, frames, 4, m, cw, ch)
+        parts.append((m, "3DO to PC - 4x, 1280x960", "0xE0AE3F", 4))
+    big = 2 if a.layout == "pc-1x" else 4
+    name = {"pc-1x": "1x", "pc-4x": "4x", "pc-both": "1x and 4x"}[a.layout]
+    out_path = a.video_out or os.path.join(a.out, f"{title} - 3DO to PC {name}.mp4")
+    progress(85, "putting the video together...")
+    compose(a, parts, os.path.join(conv_dir, "sound.wav"), None, clip, 0.0, title, out_path, big)
+    print("video:", out_path, flush=True)
+    progress(100)
+
+
 def cmd_video(a):
     os.makedirs(a.out, exist_ok=True)
+    if a.layout.startswith("pc-"):
+        with SavesAside(a.game):
+            cmd_video_pc_only(a)
+        return
     with SavesAside(a.game):
         ref_dir, conv_dir, ref_press, title = record_pair(a)
         ref, conv = Rec(ref_dir), Rec(conv_dir)
@@ -1210,7 +1273,7 @@ def default_system():
 
 def add_common(r):
     r.add_argument("--game", required=True, help="the converted game's executable")
-    r.add_argument("--disc", required=True, help="the disc image (.iso, .cue, .chd)")
+    r.add_argument("--disc", default="", help="the disc image (.iso, .cue, .chd); not needed for --layout pc-*")
     r.add_argument("--frames", type=int, default=0, help="converted-game frames to record (60 a second); default: to the end of a recording, else 5 s past the last press, else 1800")
     r.add_argument("--press", default="", help="buttons as for TDORT_PRESS, or @file with them")
     r.add_argument("--core", default=default_core())
@@ -1227,8 +1290,9 @@ def main():
     add_common(sub.add_parser("run", help="record both and write report.html"))
     v = sub.add_parser("video", help="record both and make a side-by-side video lined up on gameplay")
     add_common(v)
-    v.add_argument("--layout", choices=["1x", "4x", "both"], default="both",
-                   help="console next to 3DO to PC at 1x, at 4x, or both (three panels)")
+    v.add_argument("--layout", choices=["1x", "4x", "both", "pc-1x", "pc-4x", "pc-both"], default="both",
+                   help="console next to 3DO to PC at 1x, at 4x, or both (three panels); "
+                        "pc-1x, pc-4x, pc-both: 3DO to PC on its own, no console (no BIOS or emulator needed)")
     v.add_argument("--clip", default="", help="START-END in converted-game seconds (default: picked automatically)")
     v.add_argument("--max-seconds", type=float, default=45.0, help="longest clip to pick automatically")
     v.add_argument("--ffmpeg", default=os.environ.get("FFMPEG", "ffmpeg"))
@@ -1258,6 +1322,8 @@ def main():
     if not getattr(a, "frames", 1):
         ends = [int(x) for x in re.findall(r"(?:^|,)\s*(?:\d+-)?(\d+):", getattr(a, "press", ""))]
         a.frames = max(ends) + 300 if ends else 1800
+    if a.cmd in ("run", "video") and not a.disc and not getattr(a, "layout", "").startswith("pc-"):
+        p.error("--disc is needed for the console side (only --layout pc-* works without it)")
     if a.cmd == "run":
         cmd_run(a)
     elif a.cmd == "video":

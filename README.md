@@ -576,6 +576,8 @@ Environment variables:
 | `TDORT_OLD_SETVDL=1` | `SetVDL` returns 0 for a screen that has no custom VDL yet (instead of the item for its own VDL) |
 | `TDORT_OLD_PROGLOAD=1` | LoadProgram finishes at once instead of taking the drive's time (the loader and the new program both wait for the read) |
 | `TDORT_OLD_NVRAM_BLOCKS=1` | NVRAM files are listed with 2048-byte blocks (by ReadDirectory) instead of 1-byte blocks |
+| `TDORT_OLD_PACKED_SKIPX=1` | Packed cels ignore PRE0's skip count (draw every pixel of a row, from the cel's position) |
+| `TDORT_OLD_DISPLAY_WAIT=1` | DisplayScreen always ends the frame (Super Street Fighter II Turbo's fights run at half speed again) |
 | `TDORT_OLD_FREE_ZERO=1` | FreeMemToMemList(s) with a size of 0 frees the block even when it is a running thread's stack |
 | `TDORT_OLD_SYSTEM_ALIASES=1` | `$audio`, `$folios`, `$devices`, `$drivers`, `$tasks` and `$scripts` are not defined unless a boot script defines them |
 | `TDORT_OLD_SENDMSG_RESULT=1` | SendMsg leaves the message's result field as it was instead of clearing it |
@@ -872,6 +874,26 @@ Fixes found by running games (each a difference from the real OS):
   console (`tools/reference/compare.py`): Killing Time had 92 such samples in 90 seconds and
   Pebble Beach 40 in a minute; both now have none. The linked buffer now starts in the same
   sample, as on the DSP (`TDORT_OLD_LINK_GAP=1`: the gap).
+* Super Street Fighter II Turbo's speed menu: the blinking box sat beside the "1" instead
+  of behind it, as on the console. The menu text is a packed cel whose preamble says to
+  skip the first 12 pixels of every row; unpacked cels did that, but packed cels drew the
+  whole row, so the text landed 12 pixels right of the console's. Packed cels now skip
+  them too; measured against the console, the box, digits and labels now line up to the
+  pixel. `TDORT_OLD_PACKED_SKIPX=1`: packed cels ignore the skip count.
+* Super Street Fighter II Turbo's fights ran at half the console's speed (the round timer
+  dropped 3 every 4 seconds instead of every 2). Its main loop waits on a 1-field timer,
+  draws, calls DisplayScreen and sends the next timer request. The console's DisplayScreen
+  only sets what the next field shows and returns; here it ended the frame, so every loop
+  took two. For this game (recognised by its "CPS" threads), DisplayScreen no longer ends
+  the frame when the game's own timer already woke it this frame and the frame drew under
+  100,000 pixels: its fights (80,000 to 90,000 a frame) now run at 60 frames a second like
+  the console's, and the heavier full-screen intro pictures stay at 30. Measured against
+  the console (`tools/reference/compare.py`): the round timer now drops 1.5 a second on
+  both. The intro is not exact yet (one part runs about 5 s quicker than on the console);
+  that needs the cel engine's drawing time modelled, which would also be the general fix.
+  Not done for every game: Escape from Monster Manor has the same loop but runs at 30 on
+  the console, where its 3D drawing holds up the CPU for longer than this runtime counts.
+  `TDORT_OLD_DISPLAY_WAIT=1`: DisplayScreen always ends the frame.
 * Pro Yakyuu Virtual Stadium crashed right after its first save (its timer thread jumped
   into garbage). The game finds the size of its save by listing `/nvram` and reads the
   entry's block count, which for NVRAM is the size in bytes: NVRAM files use 1-byte blocks.
