@@ -474,6 +474,14 @@
                                         <TextBox x:Name="CmpMaxSeconds" Width="56" Margin="8,0,0,0" Text="45" />
                                         <TextBlock Text="seconds" Margin="8,0,0,0" VerticalAlignment="Center" Style="{StaticResource Muted}" />
                                     </StackPanel>
+                                    <TextBlock Text="Keeping the console in step" Style="{StaticResource Muted}" Margin="0,14,0,6" />
+                                    <CheckBox x:Name="CmpKeepInStep" Foreground="#FF6B6B" IsChecked="True"
+                                              Content="Re-sync the console every second (gameplay drifts apart otherwise)" />
+                                    <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                        <TextBlock Text="Console offset" Style="{StaticResource Muted}" VerticalAlignment="Center" />
+                                        <TextBox x:Name="CmpNudge" Width="56" Margin="8,0,0,0" Text="0" />
+                                        <TextBlock Text="frames (+ later, - earlier; 60 = 1 second)" Margin="8,0,0,0" VerticalAlignment="Center" Style="{StaticResource Muted}" />
+                                    </StackPanel>
                                 </StackPanel>
                             </Border>
                         </StackPanel>

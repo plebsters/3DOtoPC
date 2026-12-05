@@ -691,22 +691,63 @@ def scene_cuts(rec):
     return [c for c in out if lum[min(rec.n - 1, c + 10)] >= 10]
 
 
-def match_scene(conv, ref, j0, predicted_i, before_s=3.0, after_s=15.0, length=40):
+def match_scene(conv, ref, j0, predicted_i, before_s=3.0, after_s=30.0, length=40):
     """The console frame where the screen that starts at converted frame j0
-    starts too, searched around predicted_i. None when nothing matches well."""
+    starts too, searched around predicted_i. None when nothing matches well.
+    Looks up to 30 s ahead: Captain Quazar's console takes about 12 s longer
+    to load a level. When the first 40 frames differ (the two games already
+    play differently right after the change), the first 12 frames decide,
+    if they match clearly better there than anywhere else."""
     seq = conv.thumbs[j0:j0 + length]
     if len(seq) < 10:
         return None
     lo = max(0, int(predicted_i - before_s * ref.fps))
     hi = min(ref.n - len(seq), int(predicted_i + after_s * ref.fps))
+    if hi <= lo:
+        return None
     best = (None, None)
     for i in range(lo, hi):
         dist = float(np.abs(ref.thumbs[i:i + len(seq)] - seq).mean())
         if best[0] is None or dist < best[0]:
             best = (dist, i)
-    if best[0] is None or best[0] > 16:
+    if best[0] is not None and best[0] <= 16:
+        return best[1]
+    short = conv.thumbs[j0:j0 + 12]
+    d = np.array([float(np.abs(ref.thumbs[i:i + len(short)] - short).mean()) for i in range(lo, hi)])
+    k = int(np.argmin(d))
+    far = np.abs(np.arange(len(d)) - k) > ref.fps / 2
+    if d[k] <= 10 and (not far.any() or d[k] < 0.6 * d[far].min()):
+        return lo + k
+    return None
+
+
+def first_picture_lag(ref, conv, length_s=3.0, max_s=30.0, pre=30):
+    """The console's head start from the game's first picture: the converted
+    game's first lit frames (with the half second of black before them, which
+    pins down the moment the picture appears) found in the console's run, past
+    its BIOS logo. Returns (lag_s, distance, best distance elsewhere) or None.
+    Captain Quazar opens on a dim, slow starfield; matching by sound put the
+    console 5.2 s behind instead of 8.3, its first buttons landed while it was
+    still booting, and nothing afterwards lined up."""
+    lum = conv.gray.mean(axis=1)
+    lit = np.nonzero(lum >= 3)[0]
+    if not len(lit):
         return None
-    return best[1]
+    j0 = int(lit[0])
+    js = max(0, j0 - pre)
+    n = int(length_s * 60) + (j0 - js)
+    seq = conv.thumbs[js:js + n]
+    if len(seq) < n:
+        return None
+    idx = np.round(np.arange(n) * ref.fps / 60).astype(int)
+    hi = min(ref.n - idx[-1] - 1, int(max_s * ref.fps))
+    if hi <= 0:
+        return None
+    dists = np.array([float(np.abs(ref.thumbs[i + idx] - seq).mean()) for i in range(hi)])
+    i0 = int(np.argmin(dists))
+    far = np.abs(np.arange(hi) - i0) > ref.fps / 2
+    other = float(dists[far].min()) if far.any() else None
+    return i0 / ref.fps - js / 60.0, float(dists[i0]), other
 
 
 def press_items(press):
@@ -808,7 +849,13 @@ def record_pair(a):
     run_emulator(a, ref_dir, emu_frames)   # no buttons yet
     base = align(Rec(ref_dir), Rec(probe_dir))
     current_lag = base[1]
-    print(f"  console head start without buttons: {current_lag:.2f} s")
+    fp = first_picture_lag(Rec(ref_dir), Rec(probe_dir))
+    if fp and fp[2] is not None and fp[1] < 0.5 * fp[2] and abs(fp[0] - current_lag) > 0.25:
+        print(f"  console head start: {fp[0]:.2f} s from the game's first picture "
+              f"(by {base[0]} it looked like {current_lag:.2f} s)")
+        current_lag = fp[0]
+    else:
+        print(f"  console head start without buttons: {current_lag:.2f} s")
     for g, (anc, group) in enumerate(groups):
         progress(15 + 50 * g / max(1, len(groups)))
         ref = Rec(ref_dir)
@@ -881,6 +928,21 @@ def pick_clip(ref, conv, local, lag, max_s=45.0, min_s=8.0):
     return round(s0, 2), round(s1, 2)
 
 
+def wide_lag(ref, conv, lag, t0, t1, span=30.0):
+    """The best console delay for the clip within +-span seconds of `lag`, from
+    the picture. A button the console took a moment early or late can skip one
+    scene less (or more) there, so its gameplay starts seconds away from the
+    last matched screen's delay; a near search never finds that. Captain Quazar,
+    with its intro and menus skipped by early presses, started its gameplay
+    behind on the console side for good."""
+    best = (None, lag)
+    for d in np.arange(-span, span + 1e-9, 4.0 / 60):
+        dist = picture_distance(ref, conv, lag + d, step=4, t0=t0, t1=t1)
+        if dist is not None and (best[0] is None or dist < best[0]):
+            best = (dist, lag + d)
+    return float(best[1]), best[0]
+
+
 def fine_lag(ref, conv, lag, t0, t1, span=0.6):
     best = (None, lag)
     for d in np.arange(-span, span + 1e-9, 1.0 / 60):
@@ -939,7 +1001,67 @@ def dt_escape(text):
     return text.replace("\\", "/").replace("'", "\u2019").replace(":", "\\:").replace("%", "\\%")
 
 
-def compose(a, parts, audio_conv, audio_emu, clip, lag, title, out_path, big):
+def sync_curve(ref, conv, clip, lag, nudge_s=0.0, step=1.0 / 60):
+    """The console's delay at each output frame of the clip, re-measured every
+    second from the picture (short windows, as the report's drift does), so
+    the console panel stays in step through gameplay where loading and frame
+    pacing make the two drift apart. Windows that cannot be placed (a still
+    or looping picture) keep the neighbours' delay; the clip's overall delay
+    is the fallback. Returns (times, delays) in converted-game seconds."""
+    s0, s1 = clip
+    local = [x for x in local_lags(ref, conv, None, None, lag, "picture", win=3.0, hop=1.0, search=1.0)
+             if s0 - 3.0 <= x[0] <= s1 + 3.0]
+    t = np.arange(s0, s1, step)
+    if len(local) >= 2:
+        d = lag_at(local, lag, t)
+    elif len(local) == 1:
+        d = np.full_like(t, local[0][1])
+    else:
+        d = np.full_like(t, lag)
+    # Change gently: at most a quarter of a frame per frame (no visible jumps).
+    lim = 0.25 * step
+    for k in range(1, len(d)):
+        d[k] = min(max(d[k], d[k - 1] - lim), d[k - 1] + lim)
+    return t, d + nudge_s
+
+
+def warp_console(a, src_mp4, dst_mp4, w, h, t, d, fps_ref=59.94):
+    """Writes the console panel re-timed by the sync curve: output frame k shows
+    the console's frame at (t[k] + d[k]), repeating or skipping a frame where
+    the delay changes. The shift is printed in the corner."""
+    want = np.round((t + d) * fps_ref).astype(int)
+    want = np.maximum.accumulate(np.maximum(want, 0))       # never backwards
+    dec = subprocess.Popen([a.ffmpeg, "-loglevel", "error", "-i", src_mp4, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    enc = subprocess.Popen(ffmpeg_encode_cmd(a.ffmpeg, w, h, 60, dst_mp4), stdin=subprocess.PIPE)
+    size = w * h * 3
+    try:
+        from PIL import Image, ImageDraw
+    except ImportError:
+        Image = None
+    cur_i, cur = -1, bytes(size)
+    for k, i in enumerate(want):
+        while cur_i < i:
+            buf = dec.stdout.read(size)
+            if len(buf) < size:
+                break
+            cur, cur_i = buf, cur_i + 1
+        frame = cur
+        if Image is not None:
+            im = Image.frombytes("RGB", (w, h), frame)
+            dr = ImageDraw.Draw(im)
+            txt = f"sync {d[k]:+.2f} s"
+            dr.rectangle([2, h - 13, 6 + 6 * len(txt), h - 2], fill=(0, 0, 0))
+            dr.text((4, h - 13), txt, fill=(169, 175, 184))
+            frame = im.tobytes()
+        enc.stdin.write(frame)
+    enc.stdin.close()
+    dec.stdout.close()
+    dec.kill()
+    enc.wait()
+
+
+def compose(a, parts, audio_conv, audio_emu, clip, lag, title, out_path, big, console_start=None):
     """parts: list of (mp4, label, colour, native_scale). Every panel is shown
     at big x 320x240, scaled up nearest-neighbour when smaller."""
     s0, s1 = clip
@@ -951,7 +1073,7 @@ def compose(a, parts, audio_conv, audio_emu, clip, lag, title, out_path, big):
     ff = f"fontfile='{font.replace(chr(92), '/').replace(':', chr(92) + ':')}':" if font else ""
     inputs, chains = [], []
     for k, (mp4, label, colour, scale) in enumerate(parts):
-        start = s0 + lag if k == 0 else s0
+        start = (s0 + lag if console_start is None else console_start) if k == 0 else s0
         inputs += ["-ss", f"{start:.3f}", "-t", f"{dur:.3f}", "-i", mp4]
         sc = f"scale={pw}:{ph}:flags=neighbor" if scale < big else "null"
         chains.append(f"[{k}:v]fps=60,{sc},pad={pw}:{ph + bar}:0:{bar}:color=0x16191D,"
@@ -1007,6 +1129,11 @@ def cmd_video(a):
         else:
             clip = pick_clip(ref, conv, [], lag, a.max_seconds)
         clip_lag, dist = fine_lag(ref, conv, lag, clip[0], clip[1], span=0.5)
+        far, far_dist = wide_lag(ref, conv, clip_lag, clip[0], clip[1])
+        if far_dist is not None and (dist is None or far_dist < 0.7 * dist) and abs(far - clip_lag) > 0.5:
+            near = clip_lag
+            clip_lag, dist = fine_lag(ref, conv, far, clip[0], clip[1], span=0.2)
+            print(f"the console's gameplay is {clip_lag - near:+.2f} s away from the last matched screen's delay; using that")
         print(f"clip {clip[0]:.1f}-{clip[1]:.1f} s of the converted game; console {clip_lag:.2f} s later "
               f"(picture difference {dist if dist is None else round(dist, 1)})")
         vids = os.path.join(a.out, "video")
@@ -1014,11 +1141,28 @@ def cmd_video(a):
         cw, ch = frame_size(conv_dir)
         ew, eh = frame_size(ref_dir)
         conv_frames = int((clip[1] + 1) * 60)
-        emu_frames = int((clip[1] + clip_lag + 1) * 59.94)
+        nudge_s = a.nudge / 59.94
+        if a.no_sync:
+            sync = None
+            print(f"one delay for the whole clip (--no-sync), nudged {a.nudge:+d} frames")
+        else:
+            sync = sync_curve(ref, conv, clip, clip_lag, nudge_s)
+            print(f"console delay through the clip: {sync[1].min():.2f} to {sync[1].max():.2f} s "
+                  f"(re-measured every second{f', nudged {a.nudge:+d} frames' if a.nudge else ''})")
+        last = (sync[0][-1] + sync[1][-1]) if sync else clip[1] + clip_lag + nudge_s
+        emu_frames = int((max(clip[1] + clip_lag, last) + 1) * 59.94)
         parts = []
         progress(70, "recording the console for the video...")
         emu_mp4 = os.path.join(vids, "console.mp4")
         record_video_emulator(a, emu_frames, ref_press, emu_mp4, ew, eh, os.path.join(vids, "console_rec"))
+        console_start = None
+        if sync:
+            progress(76, "keeping the console in step...")
+            synced = os.path.join(vids, "console_synced.mp4")
+            warp_console(a, emu_mp4, synced, ew, eh, sync[0], sync[1])
+            emu_mp4, console_start = synced, 0.0
+        elif a.nudge:
+            console_start = clip[0] + clip_lag + nudge_s
         parts.append((emu_mp4, "3DO console (Opera emulator, FZ-1 BIOS) - 320x240", "0xA9AFB8", 1))
         if a.layout in ("1x", "both"):
             progress(78, "recording 3DO to PC at 1x...")
@@ -1034,7 +1178,7 @@ def cmd_video(a):
         out_path = a.video_out or os.path.join(a.out, f"{title} - console vs 3DO to PC {a.layout}.mp4")
         progress(93, "putting the video together...")
         compose(a, parts, os.path.join(conv_dir, "sound.wav"), os.path.join(ref_dir, "sound.wav"),
-                clip, clip_lag, title, out_path, big)
+                clip, clip_lag + nudge_s, title, out_path, big, console_start)
         print("video:", out_path, flush=True)
         progress(100)
 
@@ -1089,6 +1233,10 @@ def main():
     v.add_argument("--max-seconds", type=float, default=45.0, help="longest clip to pick automatically")
     v.add_argument("--ffmpeg", default=os.environ.get("FFMPEG", "ffmpeg"))
     v.add_argument("--video-out", default="", help="the .mp4 to write")
+    v.add_argument("--nudge", type=int, default=0,
+                   help="shift the console side by N frames (+ shows it later in its run, - earlier)")
+    v.add_argument("--no-sync", action="store_true",
+                   help="one delay for the whole clip instead of re-measuring it every second")
     an = sub.add_parser("analyze")
     an.add_argument("emulator")
     an.add_argument("converted")

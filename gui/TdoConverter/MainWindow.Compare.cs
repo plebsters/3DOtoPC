@@ -457,6 +457,17 @@ public partial class MainWindow
         else if (double.TryParse(CmpMaxSeconds.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double max) && max > 0)
             args.Append(" --max-seconds ").Append(max.ToString(CultureInfo.InvariantCulture));
 
+        // Keeping the console in step: re-measured every second unless turned off,
+        // and a hand-set shift in frames for fine tuning by eye.
+        if (CmpKeepInStep.IsChecked != true) args.Append(" --no-sync");
+        if (!int.TryParse(CmpNudge.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int nudge) ||
+            Math.Abs(nudge) > 600)
+        {
+            MessageBox.Show(this, "Give the console offset as a whole number of frames between -600 and 600 (60 frames = 1 second).", "3DO to PC");
+            return;
+        }
+        if (nudge != 0) args.Append(" --nudge ").Append(nudge.ToString(CultureInfo.InvariantCulture));
+
         var psi = new ProcessStartInfo(python.Value.exe, args.ToString())
         {
             UseShellExecute = false,
@@ -492,6 +503,21 @@ public partial class MainWindow
         catch (Exception ex) { CmpLog.AppendText("compare.py did not start: " + ex.Message + "\n"); }
         _cmpProc = null;
         _cmpBusy = false;
+
+        // Keep the messages next to the video as "compare log.txt", so a run that
+        // lines up badly can be looked at (or sent) without copying them by hand.
+        // Lines still waiting to be shown are let through first.
+        await Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.Background);
+        try
+        {
+            Directory.CreateDirectory(outDir);
+            string logFile = System.IO.Path.Combine(outDir, "compare log.txt");
+            File.WriteAllText(logFile, CmpLog.Text, new UTF8Encoding(false));
+            CmpLog.AppendText("These messages are saved in " + logFile + "\n");
+            CmpLog.ScrollToEnd();
+        }
+        catch (Exception ex) { CmpLog.AppendText("Could not save these messages: " + ex.Message + "\n"); }
+
         if (rc == 0 && _cmpVideo is not null && File.Exists(_cmpVideo))
         {
             CmpProgress.Value = 100;

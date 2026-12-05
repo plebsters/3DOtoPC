@@ -74,6 +74,21 @@ Replays are frame-exact on 3DO to PC. On the console they line up well for menus
 and the first minute or two of play; after that, random events or a load finishing a frame
 later can make the two drift apart, so keep recordings short.
 
+In the video the console side is kept in step: its delay is measured again every second
+from the picture, and the console panel repeats or skips the odd frame to follow it (never
+by more than a quarter of a frame per frame, so it stays smooth). The shift being applied
+shows in the panel's corner, e.g. `sync +14.85 s`. To fine-tune by eye, set **Console
+offset** on the Compare tab (`--nudge N` for `compare.py video`): N frames, + shows the
+console later in its run, - earlier; 60 frames is a second. Untick **Re-sync the console
+every second** (`--no-sync`) for the old behaviour, one delay for the whole clip. Re-sync
+keeps the two in step in time; if the games really diverge (an enemy appears elsewhere),
+they are no longer showing the same moment, and no shift can change that.
+
+The console's head start is measured from the game's first picture when that is clearer
+than the sound, and each step's presses wait for the matching screen even when the console
+loads a level many seconds slower (Captain Quazar: about 12 s). The Compare tab saves its
+messages as `compare log.txt` next to the video; send that file if a run lines up badly.
+
 Recordings are plain text, one press a line (`600-605:P` holds Play on frames 600 to 605),
 so they also work with `Make-Comparison.bat`, `compare.py --press @file` and
 `TDORT_PRESS=@file`.
