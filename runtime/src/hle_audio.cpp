@@ -358,6 +358,26 @@ int32_t Portfolio::create_audio_item(uint8_t type, uint32_t tags, const std::str
     case kAuCue: {
         const int32_t q = audio_new(kAuCue, name);
         cue_owner_[q] = cur().item;
+        // As the folio does (internalCreateAudioCue): a cue gets its signal
+        // when it is made, the creating task's lowest free bit. Here it used
+        // to get one the first time it fired, from the top bit down, so a
+        // task's first cue had 0x40000000 where the console gives 0x100.
+        // Cannon Fodder's music thread waits on 0x100 and its front end
+        // signals it there. TDORT_OLD_CUE_ALLOC=1: the old way.
+        static const bool old_alloc = std::getenv("TDORT_OLD_CUE_ALLOC") != nullptr;
+        if (!old_alloc && !tasks_.empty()) {
+            HleTask& t = cur();
+            uint32_t sig = 0;
+            for (uint32_t b = kSigFirstUser; b < 31; ++b) if (!(t.allocated & (1u << b))) { sig = 1u << b; break; }
+            if (sig) {
+                t.allocated |= sig;
+                t.pending &= ~sig;
+                w32(t.addr + task::AllocatedSigs, t.allocated);
+                w32(t.addr + task::SigBits, t.pending);
+                cue_signals_[q] = sig;
+                cue_signal_task_[q] = t.item;
+            }
+        }
         return q;
     }
     case kAuEnvelope: {
@@ -434,6 +454,12 @@ void Portfolio::install_audio(std::map<int32_t, HleFn>& av) {
         }
         if (rt.cfg.trace) rt.log("audio cue %d -> task %d signal %08X", cue, task, sig);
         raise_signal(task, sig);
+    };
+
+    // GetCueSignal(cue): the cue's signal bit (0 for anything else).
+    av[-18] = [this](Cpu*) {
+        auto s = cue_signals_.find(int32_t(arg(0)));
+        c.r[0] = s != cue_signals_.end() ? s->second : 0;
     };
 
     // ---- instruments

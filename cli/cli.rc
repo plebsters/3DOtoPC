@@ -1,2 +1,37 @@
-// Icon for "3DO to PC CLI.exe"
+// Icon and version information for "3DO to PC CLI.exe". The version block
+// makes the program present as a named app (product, company, description)
+// rather than an anonymous one, which antivirus reputation checks weigh a
+// little: Windows Defender quarantined the unsigned converter in the middle
+// of a batch run.
+#include <winver.h>
+
 1 ICON "../assets/3do2pc.ico"
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION     1,6,0,0
+ PRODUCTVERSION  1,6,0,0
+ FILEFLAGSMASK   VS_FFI_FILEFLAGSMASK
+ FILEFLAGS       0
+ FILEOS          VOS_NT_WINDOWS32
+ FILETYPE        VFT_APP
+ FILESUBTYPE     VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName",      "3DO to PC project"
+            VALUE "FileDescription",  "3DO to PC converter (command line): turns a 3DO disc into a Windows game"
+            VALUE "FileVersion",      "1.6.0.0"
+            VALUE "InternalName",     "3DO to PC CLI"
+            VALUE "OriginalFilename", "3DO to PC CLI.exe"
+            VALUE "ProductName",      "3DO to PC"
+            VALUE "ProductVersion",   "1.6.0.0"
+            VALUE "LegalCopyright",   "Open source; see the project on GitHub"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

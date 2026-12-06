@@ -240,7 +240,12 @@ foreach ($job in $jobs) {
     $name = $job.Name
     $resDir = Join-Path $results $name
     $resFile = Join-Path $resDir 'result.json'
-    if ((Test-Path $resFile) -and -not $Rerun) { Write-Host "[$n/$($jobs.Count)] $name - already tested, skipping"; continue }
+    # A game that couldn't be converted or wasn't tested is tried again on the
+    # next run; one that ran is kept (use -Rerun to test everything again).
+    if ((Test-Path $resFile) -and -not $Rerun) {
+        $prev = (Get-Content -LiteralPath $resFile -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json -ErrorAction SilentlyContinue).Status
+        if ($prev -ne 'Conversion failed' -and $prev -ne 'Not tested') { Write-Host "[$n/$($jobs.Count)] $name - already tested, skipping"; continue }
+    }
     New-Item -ItemType Directory -Force -Path $resDir | Out-Null
     Get-ChildItem -LiteralPath $resDir -File -ErrorAction SilentlyContinue | Remove-Item -Force
 
@@ -250,8 +255,29 @@ foreach ($job in $jobs) {
                        ScreenChanges = ''; Minutes = 0; Diagnosis = ''; Problems = @() }
 
     Step "[$n/$($jobs.Count)] $name  ($($job.Item.Name))"
+    # A converted game takes a few hundred MB (its build and the disc's files).
+    # With the drive nearly full the converter fails at once and writes nothing,
+    # so say so instead of reporting a failed conversion (the Dec 6 batch lost
+    # 302 games that way).
+    $drive = [System.IO.Path]::GetPathRoot([System.IO.Path]::GetFullPath($gamesDir))
+    $freeGB = [Math]::Round(([System.IO.DriveInfo]::new($drive)).AvailableFreeSpace / 1GB, 1)
+    if ($freeGB -lt 3) {
+        $res.Status = 'Not tested'
+        $res.Detail = "Only $freeGB GB free on $drive - free some space (old games folders can go) and run the batch again; it picks up the games not tested"
+        Write-Host "$($res.Status): $($res.Detail)" -ForegroundColor Red
+        ($res | ConvertTo-Json -Depth 4) | Set-Content -LiteralPath $resFile -Encoding UTF8
+        continue
+    }
     $out = Join-Path $gamesDir $name
     New-Item -ItemType Directory -Force -Path $out | Out-Null
+    # Windows Defender can quarantine the unsigned converter in the middle of a
+    # run (it starts hundreds of compilers and writes hundreds of programs);
+    # every conversion after that failed at once without a word. Stop instead.
+    if (-not (Test-Path -LiteralPath $converter)) {
+        Remove-Item -LiteralPath $resDir -Recurse -Force -ErrorAction SilentlyContinue
+        Fail "The converter ($converter) is gone: most likely your antivirus quarantined it. Restore it (Windows Security > Protection history), add the '3DO to PC' folder to the antivirus exclusions, and run the batch again: it carries on from $name."
+        break
+    }
     $convArgs = @('convert', $job.Item.FullName, $out, '--name', $name, '--runtime', (Join-Path $Root 'runtime'))
     foreach ($d in $job.Extra) { $convArgs += @('--disc', $d.FullName) }
     if ($job.Extra.Count) { Write-Host "$($job.Extra.Count + 1) discs" }
@@ -286,6 +312,13 @@ foreach ($job in $jobs) {
         $res.Status = 'Conversion failed'
         $res.Detail = ((Get-Content -LiteralPath $convLog -ErrorAction SilentlyContinue |
                         Where-Object { $_ -match 'error|fail' } | Select-Object -First 1) -as [string])
+        if (-not $res.Detail) {
+            $drive = [System.IO.Path]::GetPathRoot([System.IO.Path]::GetFullPath($out))
+            $freeGB = [Math]::Round(([System.IO.DriveInfo]::new($drive)).AvailableFreeSpace / 1GB, 1)
+            $last = (Get-Content -LiteralPath $convLog -ErrorAction SilentlyContinue | Select-Object -Last 1) -as [string]
+            $res.Detail = if ($last) { "Converter exit code $convCode; last line: $last; $freeGB GB free on $drive" }
+                          else { "The converter stopped at once (exit code $convCode) without writing anything; $freeGB GB free on $drive" }
+        }
         Copy-Item -LiteralPath $convLog -Destination $resDir -ErrorAction SilentlyContinue
     } else {
         Write-Host "Running for $Frames frames without a window..."

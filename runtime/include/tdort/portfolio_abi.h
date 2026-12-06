@@ -7,6 +7,7 @@
 // SDK's cstartup object. Only the numbers are recorded, under our own names.
 #pragma once
 #include <cstdint>
+#include <cstdlib>
 
 namespace tdort::abi {
 
@@ -193,14 +194,33 @@ constexpr uint32_t ByteCount = 0, SystemID = 4, TimeStamp = 8, Submitter = 12, E
                    PodPosition = 18, GenericPosition = 19, Trigger = 20, EventData = 28, PadFrameSize = 32;
 }
 
-// Errors are negative. Our HLE uses one generic code per class.
-constexpr int32_t kErrBadItem = int32_t(0x81010101), kErrNoMem = int32_t(0x81010102),
-                  kErrNotFound = int32_t(0x81010103),
-                  // the file folio's "no such file" (MakeFErr(..., ER_Fs_NoFile)); games compare with it
-                  kErrFsNoFile = int32_t(0xD556F101), kErrGrafBadClip = int32_t(0xD55B9115), kErrGrafIndexRange = int32_t(0xD55B9117), kErrBadPtr = int32_t(0x81010104),
-                  kErrNotSupported = int32_t(0x81010105), kErrBadCommand = int32_t(0x81010106),
-                  kErrNoSignals = int32_t(0x81010107), kErrEof = int32_t(0x81010108),
-                  kErrBadPriv = int32_t(0x81010109),   // not the item's owner
-                  kErrIllegalSignal = int32_t(0x8101010A);   // a signal the task didn't allocate
+// Errors are negative. Kernel errors are the console's own codes
+// (MakeKErr: object 'F', id "Kr", severity 2, then the standard or
+// non-standard error number), so a game that compares a result with
+// NOTOWNER or BADITEM sees the value it expects. Before this the runtime used
+// one generic code per class (0x810101xx); TDORT_OLD_ERROR_CODES=1 brings
+// those back.
+inline bool old_error_codes() { static const bool v = std::getenv("TDORT_OLD_ERROR_CODES") != nullptr; return v; }
+inline int32_t kerr(uint32_t console, uint32_t old) { return int32_t(old_error_codes() ? old : console); }
+inline const int32_t kErrBadItem = kerr(0xD57B9001, 0x81010101),      // BADITEM
+                     kErrNoMem = kerr(0xD57B9006, 0x81010102),        // NOMEM
+                     kErrNotFound = kerr(0xD57B9005, 0x81010103),     // ER_NotFound
+                     kErrBadPtr = kerr(0xD57B9009, 0x81010104),       // BADPTR
+                     kErrNotSupported = kerr(0xD57B9010, 0x81010105), // NOSUPPORT
+                     kErrBadCommand = kerr(0xD57B900C, 0x81010106),   // BADCOMMAND
+                     kErrNoSignals = kerr(0xD57B9108, 0x81010107),    // ER_Kr_NoSigs
+                     kErrBadPriv = kerr(0xD57B9004, 0x81010109),      // BADPRIV: not the item's owner
+                     kErrIllegalSignal = kerr(0xD57B9116, 0x8101010A),// ILLEGALSIGNAL: a signal the task didn't allocate
+                     kErrNotOwner = kerr(0xD57B9012, 0x81010109),     // NOTOWNER (was BADPRIV's code)
+                     kErrAborted = kerr(0xD57B900A, 0x8101010A),      // ABORTED
+                     kErrMsgSent = kerr(0xD57B9109, 0x81010109),      // ER_Kr_MsgSent: message already on a port
+                     kErrIONotDone = kerr(0xD57B900F, 0x81010109),    // ER_IONotDone: request still in progress
+                     kErrBadIOArg = kerr(0xD57B900D, 0x81010106),     // BADIOARG
+                     kErrBadSubType = kerr(0xD57B9007, 0x81010105),   // ER_BadSubType
+                     kErrBadLockArg = kerr(0xD57B9117, 0x81010106),   // ER_Kr_BadLockArg
+                     kErrReplyPortNeeded = kerr(0xD57B9115, 0x81010101); // ER_Kr_ReplyPortNeeded
+constexpr int32_t kErrFsNoFile = int32_t(0xD556F101),   // the file folio's "no such file" (MakeFErr(..., ER_Fs_NoFile)); games compare with it
+                  kErrGrafBadClip = int32_t(0xD55B9115), kErrGrafIndexRange = int32_t(0xD55B9117),
+                  kErrEof = int32_t(0x81010108);        // a read past the end of a file (the console's code is not known)
 
 } // namespace tdort::abi

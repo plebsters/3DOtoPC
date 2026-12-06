@@ -584,7 +584,9 @@ void Portfolio::install_file() {
         auto it = dirs_.find(arg(0));
         if (it == dirs_.end()) { c.r[0] = uint32_t(kErrBadPtr); return; }
         auto& d = it->second;
-        if (d.next >= d.entries.size()) { c.r[0] = uint32_t(kErrEof); return; }
+        // The end of a directory is the file folio's "no such file", as on the
+        // console (with TDORT_OLD_ERROR_CODES, the generic end-of-file code).
+        if (d.next >= d.entries.size()) { c.r[0] = uint32_t(old_error_codes() ? kErrEof : kErrFsNoFile); return; }
         uint8_t e[direntry::Size];
         fill_dir_entry(d.entries[d.next], uint32_t(d.next + 1), e);
         ++d.next;
@@ -904,7 +906,7 @@ void Portfolio::file_io(HleItem& ior, HleItem& f, uint32_t info) {
         std::error_code ec;
         for (auto& de : fs::directory_iterator(fs::u8path(f.host_path), ec)) ents.push_back(de);
         std::sort(ents.begin(), ents.end(), [](auto& a, auto& b) { return a.path().filename() < b.path().filename(); });
-        if (offset == 0 || offset > ents.size()) { complete_io(ior, kErrEof, 0); return; }
+        if (offset == 0 || offset > ents.size()) { complete_io(ior, old_error_codes() ? kErrEof : kErrFsNoFile, 0); return; }
         uint8_t e[direntry::Size];
         fill_dir_entry(ents[offset - 1].path().u8string(), offset, e);
         uint32_t n = std::min<uint32_t>(rlen, direntry::Size);

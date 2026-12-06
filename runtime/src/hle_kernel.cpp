@@ -239,6 +239,34 @@ int32_t Portfolio::delete_item(int32_t num) {
         }
         it->signal_allocated = false;
     }
+    // A deleted message leaves the port it was waiting on; a deleted port
+    // sends each message that was sent to it back to its reply port with
+    // BADITEM, and lets go of replies that were waiting there, as the kernel
+    // does. Before, a deleted message stayed queued (GetMsg could return it)
+    // and senders waited forever for messages lost with a port.
+    // TDORT_OLD_MSG_RULES=1: nothing is done.
+    if (!old_msg_rules() && it->kind == ItemKind::Message && it->in_port > 0) {
+        if (HleItem* p = item(it->in_port)) p->queue.erase(std::remove(p->queue.begin(), p->queue.end(), num), p->queue.end());
+        it = item(num);
+        it->in_port = 0;
+    }
+    if (!old_msg_rules() && it->kind == ItemKind::MsgPort && !it->queue.empty()) {
+        const std::deque<int32_t> q = it->queue;
+        it->queue.clear();
+        for (int32_t m : q) {
+            HleItem* msg = item(m);
+            if (!msg) continue;
+            msg->in_port = 0;
+            if (msg->reply_port == num || msg->reply_port <= 0) continue;   // a reply: free floating
+            HleItem* rp = item(msg->reply_port);
+            if (!rp || rp->kind != ItemKind::MsgPort) continue;
+            w32(msg->addr + message::Result, uint32_t(kErrBadItem));
+            if (!msg->msg_buffer) { w32(msg->addr + message::DataPtr, 0); w32(msg->addr + message::DataSize, 0); }
+            else w32(msg->addr + message::DataSize, 0);
+            send_message(*rp, *msg);
+        }
+        it = item(num);
+    }
     if (it->subsys == kSubsysAudio) audio_deleted(*it);
     if (it->heap_owned) free_mem(it->addr);
     it->alive = false;
@@ -1124,6 +1152,8 @@ void Portfolio::install_kernel_swis() {
     K(kLockItem, "LockSemaphore", [this](Cpu*) {
         HleItem* s = item(int32_t(arg(0)));
         if (!s || s->kind != ItemKind::Semaphore) { c.r[0] = uint32_t(kErrBadItem); return; }
+        // Only 0 or SEM_WAIT (1) may be asked, as in the kernel (ER_Kr_BadLockArg).
+        if (!old_item_rules() && (arg(1) & ~1u)) { refused("LockSemaphore", "bad wait argument"); c.r[0] = uint32_t(kErrBadLockArg); return; }
         static const bool old_sem = std::getenv("TDORT_OLD_SEMAPHORE") != nullptr;
         const int32_t me = cur().item;
         if (!old_sem && s->sem_handoff == me && s->sem_owner == me) {   // handed over by UnlockSemaphore
@@ -1150,6 +1180,13 @@ void Portfolio::install_kernel_swis() {
     K(kUnlockItem, "UnlockSemaphore", [this](Cpu*) {
         HleItem* s = item(int32_t(arg(0)));
         static const bool old_sem = std::getenv("TDORT_OLD_SEMAPHORE") != nullptr;
+        // As the kernel does: not a semaphore is BADITEM, and only the task
+        // holding it may unlock it (NOTOWNER); both used to return 0.
+        // TDORT_OLD_ITEM_RULES=1: 0 for both.
+        if (!old_item_rules() && !tasks_.empty()) {
+            if (!s || s->kind != ItemKind::Semaphore) { refused("UnlockSemaphore", "not a semaphore"); c.r[0] = uint32_t(kErrBadItem); return; }
+            if (s->sem_owner != cur().item) { refused("UnlockSemaphore", "not holding it"); c.r[0] = uint32_t(kErrNotOwner); return; }
+        }
         if (s && s->kind == ItemKind::Semaphore && s->sem_owner == cur().item && s->sem_count && --s->sem_count == 0) {
             s->sem_owner = 0;
             s->sem_handoff = 0;
@@ -1165,9 +1202,20 @@ void Portfolio::install_kernel_swis() {
         }
         c.r[0] = 0;
     });
-    K(kSetItemPri, "SetItemPri", [this](Cpu*) {
+    // SetItemPri and SetItemOwner, as the kernel does: only the item's owner
+    // (or a task acting on itself) may (BADPRIV). Of the kernel's own items
+    // only a task has a priority (ER_BadSubType otherwise), and only tasks,
+    // I/O requests, semaphores and devices change owner: a message port or a
+    // message stays with its owner (NOSUPPORT). TDORT_OLD_ITEM_RULES=1:
+    // anyone may change anything.
+    auto item_priv_ok = [this](const HleItem& it) {
+        return old_item_rules() || tasks_.empty() || !it.owner_task || it.owner_task == cur().item || it.num == cur().item;
+    };
+    K(kSetItemPri, "SetItemPri", [this, item_priv_ok](Cpu*) {
         HleItem* it = item(int32_t(arg(0)));
         if (!it) { c.r[0] = uint32_t(kErrBadItem); return; }
+        if (!item_priv_ok(*it)) { refused("SetItemPri", "not its owner"); c.r[0] = uint32_t(kErrBadPriv); return; }
+        if (!old_item_rules() && it->subsys == kSubsysKernel && it->kind != ItemKind::Task) { refused("SetItemPri", "kernel item other than a task"); c.r[0] = uint32_t(kErrBadSubType); return; }
         uint8_t old = r8(it->addr + node::Priority);
         w8(it->addr + node::Priority, uint8_t(arg(1)));
         // A task's priority is also the scheduler's: Need for Speed lowers its
@@ -1181,9 +1229,16 @@ void Portfolio::install_kernel_swis() {
     });
     // SetItemOwner(item, task): the item now belongs to that task, so it is
     // not deleted when the old owner ends (and a port signals its new owner).
-    K(kSetItemOwner, "SetItemOwner", [this](Cpu*) {
+    K(kSetItemOwner, "SetItemOwner", [this, item_priv_ok](Cpu*) {
         HleItem* it = item(int32_t(arg(0)));
         if (!it || !task_by_item(int32_t(arg(1)))) { c.r[0] = uint32_t(kErrBadItem); return; }
+        if (!item_priv_ok(*it)) { refused("SetItemOwner", "not its owner"); c.r[0] = uint32_t(kErrBadPriv); return; }
+        if (!old_item_rules() && it->subsys == kSubsysKernel && it->kind != ItemKind::Task && it->kind != ItemKind::IOReq &&
+            it->kind != ItemKind::Semaphore && it->kind != ItemKind::Device && it->kind != ItemKind::File) {
+            refused("SetItemOwner", "a port, message or other kernel item can't change owner");
+            c.r[0] = uint32_t(kErrNotSupported);
+            return;
+        }
         it->owner_task = int32_t(arg(1));
         c.r[0] = 0;
     });
@@ -1191,24 +1246,63 @@ void Portfolio::install_kernel_swis() {
     // --- signals. There is one task, so a wait can only be satisfied by
     // something the HLE itself raises (IO completion, timers) - or by time
     // passing. Waiting ends the current frame so the host stays responsive.
+    // As the kernel does: AllocSignal(0) gives the lowest free bit, or 0 when
+    // none is left; asking for system bits (0-7) or bit 31 is ILLEGALSIGNAL;
+    // a bit given out starts with nothing pending (a freed bit could still
+    // have been raised, and would wake its next user at once). FreeSignal of
+    // a bit the task doesn't have is ILLEGALSIGNAL; a freed bit's pending
+    // signal is dropped. TDORT_OLD_SIGNAL_RULES=1: an error code when none is
+    // free, any bit given, nothing cleared.
     K(kAllocSignal, "AllocSignal", [this](Cpu*) {
+        const bool old = old_signal_rules();
         uint32_t want = arg(0);
         if (want == 0) {
             for (uint32_t b = kSigFirstUser; b < 31; ++b)
                 if (!(cur().allocated & (1u << b))) { want = 1u << b; break; }
-            if (!want) { c.r[0] = uint32_t(kErrNoSignals); return; }
-        } else if (cur().allocated & want) { c.r[0] = 0; return; }
+            if (!want) { if (!old) refused("AllocSignal", "no signal left"); c.r[0] = old ? uint32_t(kErrNoSignals) : 0; return; }
+        } else if (!old && (want & 0x800000FFu)) { refused("AllocSignal", "system bit asked for"); c.r[0] = uint32_t(kErrIllegalSignal); return; }
+        else if (cur().allocated & want) { c.r[0] = 0; return; }
         cur().allocated |= want;
         w32(cur().addr + task::AllocatedSigs, cur().allocated);
+        if (!old) { cur().pending &= ~want; w32(cur().addr + task::SigBits, cur().pending); }
         c.r[0] = want;
     });
     K(kFreeSignal, "FreeSignal", [this](Cpu*) {
-        cur().allocated &= ~(arg(0) & ~0xFFu);
+        const uint32_t bits = arg(0);
+        if (!old_signal_rules()) {
+            if ((bits & 0x800000FFu) || (bits & ~cur().allocated)) { refused("FreeSignal", "bit not allocated"); c.r[0] = uint32_t(kErrIllegalSignal); return; }
+            cur().allocated &= ~bits;
+            cur().pending &= ~bits;
+            w32(cur().addr + task::AllocatedSigs, cur().allocated);
+            w32(cur().addr + task::SigBits, cur().pending);
+            c.r[0] = 0;
+            return;
+        }
+        cur().allocated &= ~(bits & ~0xFFu);
         w32(cur().addr + task::AllocatedSigs, cur().allocated);
         c.r[0] = 0;
     });
     K(kSendSignal, "SendSignal", [this](Cpu*) {
         int32_t target = int32_t(arg(0));
+        // As the kernel does: task 0 is the caller itself; system bits (0-7)
+        // from a game are BADPRIV and bit 31 ILLEGALSIGNAL; bits the target
+        // hasn't allocated are ILLEGALSIGNAL and nothing is sent.
+        // TDORT_OLD_SIGNAL_RULES=1: any bits to any task, 0 not allowed.
+        if (!old_signal_rules() && !tasks_.empty()) {
+            if (target == 0) target = cur().item;
+            const uint32_t bits = arg(1);
+            if (HleTask* t = task_by_item(target)) {
+                if (bits & 0xFFu) { refused("SendSignal", "system bit"); c.r[0] = uint32_t(kErrBadPriv); return; }
+                if (bits & 0x80000000u) { c.r[0] = uint32_t(kErrIllegalSignal); return; }
+                if (bits & ~t->allocated) {
+                    if (stub_counts_["sendsig_unalloc"]++ < 3)
+                        rt.log("SendSignal(%d, %08X) by %s: not allocated by %s (%08X), not sent", target, bits,
+                               cur().name.c_str(), t->name.c_str(), t->allocated);
+                    c.r[0] = uint32_t(kErrIllegalSignal);
+                    return;
+                }
+            }
+        }
         if (!task_by_item(target)) {
             if (stub_counts_["badsignal"]++ < 3)
                 rt.log("SendSignal(%08X, %08X): not a task (caller lr=%08X r8=%08X)", target, arg(1), c.r[14], c.r[8]);
@@ -1232,9 +1326,11 @@ void Portfolio::install_kernel_swis() {
         // console takes the lowest free ones when the cue is made; a task's
         // first cues therefore own bits 8, 9, ... on the console, and code may
         // wait on those directly (Cannon Fodder's music thread waits on 0x100).
-        // Count that many low free bits as allocated too.
+        // Count that many low free bits as allocated too. (Only with
+        // TDORT_OLD_CUE_ALLOC: cues now get the console's bits when made.)
         uint32_t owned = cur().allocated;
-        if (!old_wait && (mask & ~owned)) {
+        static const bool old_cue_alloc = std::getenv("TDORT_OLD_CUE_ALLOC") != nullptr;
+        if (!old_wait && old_cue_alloc && (mask & ~owned)) {
             int cues = 0;
             for (const auto& [cue, task] : cue_signal_task_) if (task == cur().item) ++cues;
             for (uint32_t b = kSigFirstUser; b < 31 && cues > 0; ++b)
@@ -1375,6 +1471,15 @@ void Portfolio::install_kernel_swis() {
         HleItem* port = item(int32_t(arg(0)));
         HleItem* msg = item(int32_t(arg(1)));
         if (!port || !msg || port->kind != ItemKind::MsgPort) { c.r[0] = uint32_t(kErrBadItem); return; }
+        // As the kernel does (PutMsg): only the task holding the message (its
+        // creator, or whoever last took it off a port) may send it, and a
+        // message still on a port (sent, or replied and not yet taken back)
+        // can't be sent again; it stays where it is. Sent twice here, it sat
+        // on two ports at once. TDORT_OLD_MSG_RULES=1: no checks.
+        if (!old_msg_rules() && !tasks_.empty()) {
+            if (msg->in_port > 0) { refused("SendMsg", "message still on a port"); c.r[0] = uint32_t(kErrMsgSent); return; }
+            if (msg->msg_holder && msg->msg_holder != cur().item) { refused("SendMsg", "message held by another task"); c.r[0] = uint32_t(kErrNotOwner); return; }
+        }
         static const bool log_data = std::getenv("TDORT_LOG_MSGDATA") != nullptr;   // debugging aid
         if (log_data && arg(2) && arg(3) >= 8 && arg(3) <= 64 && arg(2) + arg(3) <= kRamEnd)
             rt.log("SendMsg port %d msg %d from %s (frame %u): %08X %08X %08X %08X %08X %08X", port->num, msg->num,
@@ -1399,6 +1504,12 @@ void Portfolio::install_kernel_swis() {
     });
     K(kGetMsg, "GetMsg", [this](Cpu*) {
         HleItem* port = item(int32_t(arg(0)));
+        // As the kernel does: not a port is BADITEM, and only the port's owner
+        // may take its messages (NOTOWNER). TDORT_OLD_MSG_RULES=1: 0 for both.
+        if (!old_msg_rules() && !tasks_.empty()) {
+            if (!port || port->kind != ItemKind::MsgPort) { refused("GetMsg", "not a port"); c.r[0] = uint32_t(kErrBadItem); return; }
+            if (port->owner_task && port->owner_task != cur().item) { refused("GetMsg", "port owned by another task"); c.r[0] = uint32_t(kErrNotOwner); return; }
+        }
         if (!port || port->queue.empty()) { c.r[0] = 0; return; }
         int32_t m = port->queue.front(); port->queue.pop_front();
         if (HleItem* msg = item(m)) unqueue(*msg);
@@ -1407,6 +1518,16 @@ void Portfolio::install_kernel_swis() {
     K(kGetThisMsg, "GetThisMsg", [this](Cpu*) {
         HleItem* msg = item(int32_t(arg(0)));
         if (!msg) { c.r[0] = uint32_t(kErrBadItem); return; }
+        // As the kernel does: the message's owner, or the owner of the port it
+        // is on, may take it (BADPRIV otherwise), and a message on no port
+        // gives -1. TDORT_OLD_MSG_RULES=1: anyone gets it, on a port or not.
+        if (!old_msg_rules() && !tasks_.empty()) {
+            const HleItem* on = msg->in_port > 0 ? item(msg->in_port) : nullptr;
+            const bool ok = !msg->owner_task || msg->owner_task == cur().item ||
+                            (on && (!on->owner_task || on->owner_task == cur().item));
+            if (!ok) { refused("GetThisMsg", "not its owner or its port's"); c.r[0] = uint32_t(kErrBadPriv); return; }
+            if (!on) { refused("GetThisMsg", "message on no port"); c.r[0] = 0xFFFFFFFFu; return; }
+        }
         if (HleItem* port = item(msg->in_port)) {
             auto& q = port->queue;
             q.erase(std::remove(q.begin(), q.end(), msg->num), q.end());
@@ -1462,6 +1583,12 @@ void Portfolio::install_kernel_swis() {
         if (!ior || ior->kind != ItemKind::IOReq) { c.r[0] = uint32_t(kErrBadItem); return; }
         if (old_io()) { c.r[0] = r32(ior->addr + ioreq::Error); return; }
         const uint32_t flags = r32(ior->addr + ioreq::Flags);
+        // Only the owner may wait on a request that wasn't quick (NOTOWNER),
+        // as in the kernel; see do_io. TDORT_OLD_IO_OWNER=1: anyone.
+        static const bool old_owner = std::getenv("TDORT_OLD_IO_OWNER") != nullptr;
+        if (!old_owner && !(flags & kIoQuick) && ior->owner_task && !tasks_.empty() && ior->owner_task != cur().item) {
+            refused("WaitIO", "request owned by another task"); wait_done(); c.r[0] = uint32_t(kErrNotOwner); return;
+        }
         if (!(flags & kIoQuick) && !(flags & kIoDone)) { block_retry(); return; }
         if (!(flags & kIoQuick)) {
             if (HleItem* port = item(ior->reply_port)) {
@@ -1481,6 +1608,9 @@ void Portfolio::install_kernel_swis() {
     K(kAbortIO, "AbortIO", [this](Cpu*) {
         HleItem* ior = item(int32_t(arg(0)));
         if (!ior || ior->kind != ItemKind::IOReq) { c.r[0] = uint32_t(kErrBadItem); return; }
+        // Only the owner may abort it (NOTOWNER), as in the kernel; see do_io.
+        static const bool old_owner = std::getenv("TDORT_OLD_IO_OWNER") != nullptr;
+        if (!old_owner && ior->owner_task && !tasks_.empty() && ior->owner_task != cur().item) { refused("AbortIO", "request owned by another task"); c.r[0] = uint32_t(kErrNotOwner); return; }
         if (std::getenv("TDORT_DEBUG_IO")) { std::string l; for (auto& v : vbl_io_) l += " " + std::to_string(v.ior) + "@" + std::to_string(v.due_frame); rt.log("AbortIO %d at frame %u: pending%s", ior->num, frame_no_, l.c_str()); }
         for (size_t i = 0; i < vbl_io_.size(); ++i) {
             if (vbl_io_[i].ior != ior->num) continue;
@@ -1488,7 +1618,7 @@ void Portfolio::install_kernel_swis() {
             vbl_io_.erase(vbl_io_.begin() + long(i));
             const bool q = io_quick_;
             io_quick_ = false;
-            complete_io(*ior, int32_t(0x8101010A) /* ER_Aborted */, 0, task);
+            complete_io(*ior, kErrAborted, 0, task);
             io_quick_ = q;
             break;
         }
@@ -1552,7 +1682,14 @@ void Portfolio::install_kernel_swis() {
 // is, and games (WaitIO in the 1.x libraries) compare it with the reply port.
 void Portfolio::unqueue(HleItem& msg) {
     msg.in_port = 0;
-    w32(msg.addr + message::MsgPort, 0);
+    // Whoever takes a message off a port holds it now; the kernel records
+    // that task in msg_MsgPort, and only it may send the message again.
+    if (!old_msg_rules() && !tasks_.empty()) {
+        msg.msg_holder = cur().item;
+        w32(msg.addr + message::MsgPort, uint32_t(cur().item));
+    } else {
+        w32(msg.addr + message::MsgPort, 0);
+    }
 }
 
 // WaitPort(port, msg): wait for msg (or any message if msg <= 0) on port.
@@ -1586,6 +1723,15 @@ void Portfolio::wait_port(int32_t port_num, int32_t want) {
     }
     HleItem* port = item(port_num);
     if (!port) { c.r[0] = uint32_t(kErrBadItem); return; }
+    // As the kernel does: only the port's owner may wait on it (NOTOWNER),
+    // and a message waited for that is deleted ends the wait with BADITEM.
+    // TDORT_OLD_MSG_RULES=1: anyone waits, and a deleted message is waited
+    // for forever.
+    if (!old_msg_rules() && !tasks_.empty()) {
+        if (port->kind != ItemKind::MsgPort) { wait_done(); c.r[0] = uint32_t(kErrBadItem); return; }
+        if (port->owner_task && port->owner_task != cur().item) { refused("WaitPort", "port owned by another task"); wait_done(); c.r[0] = uint32_t(kErrNotOwner); return; }
+        if (want > 0 && !item(want)) { refused("WaitPort", "message deleted"); wait_done(); c.r[0] = uint32_t(kErrBadItem); return; }
+    }
     auto& q = port->queue;
     auto it = want > 0 ? std::find(q.begin(), q.end(), want) : q.begin();
     if (it == q.end()) {
@@ -1690,8 +1836,20 @@ int32_t Portfolio::create_item(uint32_t ctype, uint32_t tags, uint32_t size) {
             // into it, and replies such as the event broker's pod list land there.
             tag_value(tags, kTagMsgDataSize, data_size);
             if (data_size > 0x100000) data_size = 0;
+            // As the kernel does (CreateMsg): a message needs a reply port, and
+            // the port must be the creator's. TDORT_OLD_MSG_RULES=1: anything goes.
+            if (!old_msg_rules() && !tasks_.empty()) {
+                if (!reply) { refused("CreateMsg", "no reply port"); return kErrReplyPortNeeded; }
+                HleItem* rp = item(int32_t(reply));
+                if (!rp || rp->kind != ItemKind::MsgPort) { refused("CreateMsg", "reply port not a port"); return kErrBadItem; }
+                if (rp->owner_task && rp->owner_task != cur().item) { refused("CreateMsg", "reply port owned by another task"); return kErrNotOwner; }
+            }
             HleItem& m = new_item(ItemKind::Message, kSubsysKernel, kNodeMessage, std::max(size, message::Size) + data_size, name);
             m.reply_port = int32_t(reply);
+            if (!tasks_.empty()) {
+                m.msg_holder = cur().item;                       // the creator holds a new message
+                if (!old_msg_rules()) w32(m.addr + message::MsgPort, uint32_t(cur().item));
+            }
             w32(m.addr + message::ReplyPort, reply);
             if (data_size && std::getenv("TDORT_DEBUG_MSG"))
                 each_tag(tags, [&](uint32_t t, uint32_t a) { rt.log("  message %d tag %u = %08X", m.num, t, a); });
@@ -1858,7 +2016,19 @@ int32_t Portfolio::do_io(int32_t ior_num, uint32_t info, bool* quick) {
     if (!old_owner && ior->owner_task != 0 && !tasks_.empty() && ior->owner_task != cur().item) {
         if (std::getenv("TDORT_LOG_IO_OWNER"))
             rt.log("SendIO/DoIO of IOReq %d (owner %d) by task %s: NOTOWNER", ior_num, ior->owner_task, cur().name.c_str());
-        return kErrBadPriv;
+        return kErrNotOwner;
+    }
+    // As the kernel does (StartIO): a request still in progress can't be sent
+    // again (ER_IONotDone; the one under way goes on), and ioi_Flags may only
+    // hold IO_QUICK and ioi_Flags2 must be 0 (BADIOARG). Here a request sent
+    // again mid-flight was restarted. TDORT_OLD_IO_RULES=1: no checks.
+    static const bool old_rules = std::getenv("TDORT_OLD_IO_RULES") != nullptr;
+    if (!old_rules) {
+        if (!(r32(ior->addr + ioreq::Flags) & kIoDone)) {
+            refused("SendIO/DoIO", "request still in progress");
+            return kErrIONotDone;
+        }
+        if ((r8(info + ioinfo::Flags) & ~kIoQuick) || r8(info + ioinfo::Flags2)) { refused("SendIO", "unknown ioi_Flags"); return kErrBadIOArg; }
     }
     HleItem* dev = item(ior->device);
     if (!dev) return kErrBadItem;
@@ -1951,6 +2121,13 @@ void Portfolio::sport_io(HleItem& ior, uint32_t info) {
 // TDORT_OLD_IO=1: timer SendIO sleeps the caller and WaitIO returns at once,
 // as before November 2026 (a fallback if a game does worse with the change).
 bool Portfolio::old_io() { static const bool v = std::getenv("TDORT_OLD_IO") != nullptr; return v; }
+bool Portfolio::old_msg_rules() { static const bool v = std::getenv("TDORT_OLD_MSG_RULES") != nullptr; return v; }
+bool Portfolio::old_signal_rules() { static const bool v = std::getenv("TDORT_OLD_SIGNAL_RULES") != nullptr; return v; }
+void Portfolio::refused(const char* call, const char* why) {
+    std::string key = std::string(call) + ":" + why;
+    if (stub_counts_[key]++ < 3) rt.log("%s by %s refused as on the console: %s", call, cur().name.c_str(), why);
+}
+bool Portfolio::old_item_rules() { static const bool v = std::getenv("TDORT_OLD_ITEM_RULES") != nullptr; return v; }
 
 void Portfolio::defer_io(HleItem& ior, uint32_t frames) {
     w32(ior.addr + ioreq::Flags, r32(ior.addr + ioreq::Flags) & ~kIoDone);

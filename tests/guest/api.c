@@ -240,7 +240,7 @@ int main(void) {
     s32 w20 = WaitIOSWI(ior);
     s32 s20b = SendIOSWI(ior, &d);
     s32 w20b = WaitIOSWI(ior);
-    CHECK(20, s20 == 0 && w20 == (s32)0x8101010A && s20b == 0 && w20b == 0);
+    CHECK(20, s20 == 0 && w20 == (s32)0xD57B900A /* ABORTED */ && s20b == 0 && w20b == 0);
 
     /* 21: a pass-by-value message (CREATEMSG_TAG_DATA_SIZE) gets a copy of
        the data in its own area; ReplyMsg copies the reply there too */

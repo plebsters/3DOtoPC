@@ -185,9 +185,10 @@ to the end: a menu or title screen), **Stalled**, **Deadlock**, **Exited**, **Cr
 a verdict, the last two screenshots decide: **Screen stuck** when they are identical. Also
 **Timed out**, **Conversion failed**,
 **Conversion timed out** (still converting after 60 minutes; `-ConvertTimeoutMinutes 90`
-allows longer).
+allows longer), **Not tested** (under 3 GB free on the games drive).
 
-Games already tested are skipped, so you can close the window and start again later.
+Games already tested are skipped, so you can close the window and start again later; games
+that failed to convert or weren't tested are tried again.
 Options (from a PowerShell prompt): `tools\batch-test.ps1 <folder> -Rerun` tests everything
 again, `-Only "Gex*"` picks games by name, `-Frames 9000` runs longer, `-TimeoutMinutes 20`.
 
@@ -592,6 +593,12 @@ Environment variables:
 | `TDORT_OLD_SCREEN_VDL=1` | CreateScreenGroup gives screens no VDL item (one is made when SetVDL asks) |
 | `TDORT_OLD_IO_OWNER=1` | any task may send any IOReq (the console refuses one the task doesn't own, NOTOWNER) |
 | `TDORT_OLD_REPLY_QUEUED=1` | ReplyMsg replies to a message still waiting on a port (the console refuses it, BADPRIV, and leaves it untouched) |
+| `TDORT_OLD_ERROR_CODES=1` | kernel errors are the runtime's old generic codes (0x810101xx) instead of the console's (BADITEM 0xD57B9001, NOTOWNER 0xD57B9012, ...) |
+| `TDORT_OLD_MSG_RULES=1` | message calls skip the console's checks: sending a message another task holds or one still on a port, GetMsg/WaitPort on another task's port, GetThisMsg rules, CreateMsg's reply port; deleting a message or port no longer cleans up |
+| `TDORT_OLD_SIGNAL_RULES=1` | AllocSignal returns an error when none is left and gives out any bit; FreeSignal and SendSignal accept any bits; SendSignal(0) is not the caller |
+| `TDORT_OLD_IO_RULES=1` | SendIO/DoIO restart a request still in progress and accept unknown ioi_Flags (the console refuses both) |
+| `TDORT_OLD_ITEM_RULES=1` | any task may change any item's owner or priority; UnlockSemaphore by a task not holding it returns 0; LockSemaphore takes any wait argument |
+| `TDORT_OLD_CUE_ALLOC=1` | an audio cue gets its signal the first time it fires, from the top bit down (the console gives the creating task's lowest free bit when the cue is made) |
 | `TDORT_OLD_DISPLAY_WIDTH=1` | the display reads screens 320 pixels wide, whatever their bitmap's width |
 | `TDORT_OLD_DISPLAY_WAIT=1` | DisplayScreen ends the frame, as before (Super Street Fighter II Turbo's fights run at half speed again) |
 | `TDORT_OLD_CEL_TIMING=1` | the cel engine costs half a clock per pixel written plus 40 per cel (with `TDORT_CEL_CYCLES`), as before |
@@ -924,6 +931,24 @@ Fixes found by running games (each a difference from the real OS):
   1.x SDKs' WaitPort vector (kernel -24) is now named WaitPort there, so its port isn't
   shown as a signal mask. Pressing Play/Pause again carries on into the sewers. Report only;
   the game itself is unchanged.
+* Kernel calls checked against the console's OS, call by call (messages, signals, I/O,
+  semaphores, items), and changed where they differed. Errors are the console's own codes
+  (`TDORT_OLD_ERROR_CODES`). Message calls refuse what the console refuses: sending a
+  message another task holds or one still on a port, taking messages from another task's
+  port, a message without a reply port of the creator's; deleting a message takes it off
+  its port, and deleting a port sends its messages back to their senders with BADITEM
+  (`TDORT_OLD_MSG_RULES`). AllocSignal returns 0 when no signal is left and clears a signal
+  still pending on the bit it gives; FreeSignal and SendSignal refuse bits that aren't
+  allocated (SendSignal(0) signals the caller) (`TDORT_OLD_SIGNAL_RULES`). A request still
+  in progress can't be sent again (Gex sends one twice), and only a request's owner may
+  wait for or abort it (`TDORT_OLD_IO_RULES`, `TDORT_OLD_IO_OWNER`). Only an item's owner
+  may change its owner or priority, message ports and messages keep their owner, and
+  UnlockSemaphore by a task not holding it is NOTOWNER (`TDORT_OLD_ITEM_RULES`). Each
+  refusal is logged ("refused as on the console") the first few times.
+* An audio cue gets its signal when it's made, the creating task's lowest free bit, as the
+  audio folio does; it used to get one the first time it fired, from the top bit down.
+  Cannon Fodder's music thread waits on 0x100, the bit its first cue has on the console,
+  and its front end signals it there. GetCueSignal now answers too. `TDORT_OLD_CUE_ALLOC=1`.
 * Oyaji Hunter Mahjong went black after its first movie. Its launcher sends the movie
   program one message twice; the second carries where to write the next scene's number.
   When the movie ends, the program replies to that message (still waiting on its port) and

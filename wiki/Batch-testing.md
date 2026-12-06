@@ -35,7 +35,8 @@ convert only converts, while the batch tester also runs each game and records ho
 | **Exited** | The game ended itself |
 | **Crashed** | See its `tdort_report.txt` |
 | **Timed out** | Ran past the time limit |
-| **Conversion failed** | The converter or the compiler stopped with an error |
+| **Conversion failed** | The converter or the compiler stopped with an error (when it wrote nothing, the detail gives its exit code and the free disk space) |
+| **Not tested** | Less than 3 GB was free on the games drive, so the game was skipped; free some space and run the batch again, which tests these and any failed conversions again |
 | **Conversion timed out** | Still converting after 60 minutes |
 
 The status follows the runtime's diagnosis (`tdort_report.txt`), so the Status and Diagnosis
@@ -63,3 +64,12 @@ PowerShell prompt:
 | `-Frames 9000` | Runs each game longer (60 frames = 1 second) |
 | `-TimeoutMinutes 20` | Time limit per game |
 | `-ConvertTimeoutMinutes 90` | Time limit per conversion |
+
+## Antivirus
+
+Windows Defender may quarantine the converter partway through a batch: it is unsigned, freshly
+built on your PC, starts hundreds of compiler processes and writes hundreds of new programs,
+which its behaviour checks can mistake for malware. The batch then stops with a message saying
+the converter is gone. Restore it (Windows Security > Virus & threat protection > Protection
+history > Actions > Restore), add the whole `3DO to PC` folder under Exclusions, and run the
+batch again: games already tested are skipped.

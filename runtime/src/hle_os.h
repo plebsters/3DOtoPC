@@ -46,6 +46,7 @@ struct HleItem {
     bool     signal_allocated = false;   // a message port that allocated its own signal (freed with it)
     // Message
     int32_t  in_port = 0;
+    int32_t  msg_holder = 0;       // task holding it (its creator, or who last took it off a port); 0 = anyone's
     // Screen group / screen / bitmap
     std::vector<int32_t> children;
     uint32_t buffer = 0;
@@ -274,6 +275,10 @@ private:
     std::vector<VblIo> vbl_io_;                       // requests that finish later: SPORT at the next vertical blank, timers when due
     void    defer_io(HleItem& ior, uint32_t frames);
     static bool old_io();
+    static bool old_msg_rules();    // TDORT_OLD_MSG_RULES: message calls without the console's checks
+    static bool old_signal_rules(); // TDORT_OLD_SIGNAL_RULES
+    static bool old_item_rules();   // TDORT_OLD_ITEM_RULES
+    void refused(const char* call, const char* why);   // log a console-rule refusal (first few of each)
     void    send_message(HleItem& port, HleItem& msg);
     void    wait_port(int32_t port, int32_t msg);
     void    unqueue(HleItem& msg);
