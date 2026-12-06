@@ -119,6 +119,7 @@ public:
     HleItem* item(int32_t num);
     HleItem* find_item(uint32_t ctype, const std::string& name);
     int32_t  delete_item(int32_t num);
+    bool     cascade_screens_ = false;   // inside DeleteScreenGroup: a deleted group or screen takes its children
     int32_t  game_delete_item(int32_t num);   // DeleteItem from the game: only the owner may
 
     // ---- game heap

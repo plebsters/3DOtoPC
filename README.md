@@ -179,8 +179,11 @@ an earlier extract) count as one disc: the batch tester keeps the best copy (`.c
 `.iso`, then a folder, then `.bin`) and lists the skipped ones. Only a different disc
 number (`(Disc 2 of 2)`) makes another disc.
 
-Results: **Running** (still going and drawing at the end), **Screen stuck** (last two
-screenshots identical), **Exited**, **Crashed**, **Timed out**, **Conversion failed**,
+Results come from the runtime's own verdict on the whole run: **Running** (still going and
+drawing at the end), **Waiting for input** (a still picture, but the game read the controller
+to the end: a menu or title screen), **Stalled**, **Deadlock**, **Exited**, **Crashed**. Without
+a verdict, the last two screenshots decide: **Screen stuck** when they are identical. Also
+**Timed out**, **Conversion failed**,
 **Conversion timed out** (still converting after 60 minutes; `-ConvertTimeoutMinutes 90`
 allows longer).
 
@@ -512,7 +515,7 @@ closed, frame limit, exit or crash). Its first line is a **VERDICT**:
 | `RUNNING` | the picture was still changing at the end |
 | `WAITING FOR INPUT?` | the picture stopped changing but the game is still reading the controller (usually a menu) |
 | `STALLED` | the picture stopped changing; names the main thread that is stuck and what it waits for, or, if none is, what each long-waiting thread waits for |
-| `DEADLOCK` | every thread is waiting and nothing can wake them |
+| `DEADLOCK` | every thread is waiting and nothing can wake them (a thread waiting on a controller port counts as wakeable: a button press wakes it) |
 | `CRASH` | the reason, address and thread |
 | `EXITED` | the game ended itself |
 
@@ -585,6 +588,11 @@ Environment variables:
 | `TDORT_OLD_PROGLOAD=1` | LoadProgram finishes at once instead of taking the drive's time (the loader and the new program both wait for the read) |
 | `TDORT_OLD_NVRAM_BLOCKS=1` | NVRAM files are listed with 2048-byte blocks (by ReadDirectory) instead of 1-byte blocks |
 | `TDORT_OLD_PACKED_SKIPX=1` | Packed cels ignore PRE0's skip count (draw every pixel of a row, from the cel's position) |
+| `TDORT_OLD_SCREEN_ITEM_DELETE=1` | DeleteItem of a screen group or screen also deletes its screens and bitmaps (the console does that only in DeleteScreenGroup) |
+| `TDORT_OLD_SCREEN_VDL=1` | CreateScreenGroup gives screens no VDL item (one is made when SetVDL asks) |
+| `TDORT_OLD_IO_OWNER=1` | any task may send any IOReq (the console refuses one the task doesn't own, NOTOWNER) |
+| `TDORT_OLD_REPLY_QUEUED=1` | ReplyMsg replies to a message still waiting on a port (the console refuses it, BADPRIV, and leaves it untouched) |
+| `TDORT_OLD_DISPLAY_WIDTH=1` | the display reads screens 320 pixels wide, whatever their bitmap's width |
 | `TDORT_OLD_DISPLAY_WAIT=1` | DisplayScreen ends the frame, as before (Super Street Fighter II Turbo's fights run at half speed again) |
 | `TDORT_OLD_CEL_TIMING=1` | the cel engine costs half a clock per pixel written plus 40 per cel (with `TDORT_CEL_CYCLES`), as before |
 | `TDORT_OLD_FRAME_BUDGET=1` | every frame gets a full CPU budget; time a frame runs over is lost |
@@ -893,6 +901,39 @@ Fixes found by running games (each a difference from the real OS):
   whole row, so the text landed 12 pixels right of the console's. Packed cels now skip
   them too; measured against the console, the box, digits and labels now line up to the
   pixel. `TDORT_OLD_PACKED_SKIPX=1`: packed cels ignore the skip count.
+* Waialae Country Club and Pebble Beach Golf Links printed "Delete failed" for screens,
+  bitmaps and VDLs (10 to 30 times a run) when they left a scene. On the console a plain
+  DeleteItem of a screen group or screen only unhooks it (the folio's screen deletion there
+  is commented out); only DeleteScreenGroup takes the screens, their VDLs and the bitmaps it
+  made. Here DeleteItem took them too, so the games' own deletes that followed found them
+  gone. And CreateScreenGroup now gives each screen its VDL item (scr_VDLItem), which the
+  games delete themselves; it is also the default SetVDL hands back. Snow Job, which the
+  cascade was added for, calls DeleteScreenGroup, so it keeps it. Both games now delete
+  everything without an error. `TDORT_OLD_SCREEN_ITEM_DELETE=1`, `TDORT_OLD_SCREEN_VDL=1`.
+* Crayon Shin-chan - Puzzle Daimaou no Nazo stalled on a black screen. Its music thread waits
+  for the vertical blank with the main program's timer request. On the console, SendIO and
+  DoIO of a request the task doesn't own fail with NOTOWNER and send nothing; the request
+  still reads done, so the thread's WaitIO returns at once. Here the request was sent, and
+  its completion signalled its owner, so the music thread waited forever. They now refuse
+  it as the console does, and the game plays on into its puzzles. `TDORT_OLD_IO_OWNER=1`:
+  anyone may send any request (`TDORT_LOG_IO_OWNER=1` logs each refusal).
+* Sewer Shark was reported as a DEADLOCK in the batch. It was paused: the batch presses
+  Play/Pause at frame 4500, and the game pauses as on the console (its stream threads wait
+  on their ports, LaunchMe on the controller's event port) until the next press. The report
+  no longer calls threads deadlocked when one of them waits on a controller port, and the
+  1.x SDKs' WaitPort vector (kernel -24) is now named WaitPort there, so its port isn't
+  shown as a signal mask. Pressing Play/Pause again carries on into the sewers. Report only;
+  the game itself is unchanged.
+* Oyaji Hunter Mahjong went black after its first movie. Its launcher sends the movie
+  program one message twice; the second carries where to write the next scene's number.
+  When the movie ends, the program replies to that message (still waiting on its port) and
+  then reads it. On the console that reply is refused because the message hasn't been
+  received yet; here it went through and blanked the pointer, so the program never named
+  the next scene. ReplyMsg now refuses a queued message, and the game goes on into its
+  story scenes. `TDORT_OLD_REPLY_QUEUED=1`.
+* Powers Kingdom (Europe) showed torn stripes: it draws 384-wide PAL screens, and the display
+  read every screen 320 pixels wide. The display now reads a screen with its bitmap's own
+  line width and shrinks 384x288 to 320x240. `TDORT_OLD_DISPLAY_WIDTH=1`: 320 wide.
 * Frame rates now follow the console's, measured scene by scene against the Opera reference
   (`tools/reference/compare.py`) in Super Street Fighter II Turbo, Escape from Monster
   Manor, Alone in the Dark, Captain Quazar, Pro Yakyuu, John Madden Football, Jurassic Park

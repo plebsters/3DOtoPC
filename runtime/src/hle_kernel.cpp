@@ -204,11 +204,18 @@ int32_t Portfolio::delete_item(int32_t num) {
         task_exit(*t, "deleted");
         return 0;
     }
-    // A screen group goes with its screens and bitmaps, and the frame buffers
-    // the OS allocated for them return to VRAM. Snow Job makes a new group for
-    // each scene and deletes the old one; with the buffers kept, VRAM ran out
-    // after the intro. TDORT_OLD_SCREEN_DELETE=1: keep them.
-    if ((it->kind == ItemKind::ScreenGroup || it->kind == ItemKind::Screen) && !std::getenv("TDORT_OLD_SCREEN_DELETE")) {
+    // DeleteScreenGroup takes the group's screens and bitmaps with it, and the
+    // frame buffers the OS allocated for them return to VRAM. Snow Job makes a
+    // new group for each scene and deletes the old one that way; with the
+    // buffers kept, VRAM ran out after the intro. TDORT_OLD_SCREEN_DELETE=1:
+    // keep them. A plain DeleteItem of a group or a screen only unhooks it, as
+    // the console's graphics folio does (its screen deletion there is
+    // commented out): Waialae Country Club deletes the group, then each screen
+    // itself, and those deletes failed with the screens already gone.
+    // TDORT_OLD_SCREEN_ITEM_DELETE=1: DeleteItem takes them too.
+    static const bool item_cascade = std::getenv("TDORT_OLD_SCREEN_ITEM_DELETE") != nullptr;
+    if ((it->kind == ItemKind::ScreenGroup || it->kind == ItemKind::Screen) && !std::getenv("TDORT_OLD_SCREEN_DELETE")
+        && (cascade_screens_ || item_cascade)) {
         const std::vector<int32_t> kids = it->children;
         it->children.clear();
         for (int32_t k : kids) delete_item(k);
@@ -1412,6 +1419,16 @@ void Portfolio::install_kernel_swis() {
         if (!msg) { c.r[0] = uint32_t(kErrBadItem); return; }
         static const bool log_data = std::getenv("TDORT_LOG_MSGDATA") != nullptr;   // debugging aid
         if (log_data) rt.log("ReplyMsg msg %d result %08X from %s (frame %u) to port %d", msg->num, arg(1), cur().name.c_str(), frame_no_, msg->reply_port);
+        // A message still waiting on a port hasn't been received, and the
+        // console's ReplyMsg refuses it (BADPRIV) and leaves it untouched.
+        // Oyaji Hunter Mahjong went black after its first movie: the movie
+        // program replies to its launcher's message after the launcher has
+        // already sent it again (carrying where to write the next scene), so
+        // the reply blanked that pointer and the program never said which
+        // scene came next. TDORT_OLD_REPLY_QUEUED=1: a queued message is
+        // replied anyway.
+        static const bool old_queued = std::getenv("TDORT_OLD_REPLY_QUEUED") != nullptr;
+        if (!old_queued && msg->in_port > 0) { c.r[0] = uint32_t(kErrBadPriv); return; }
         w32(msg->addr + message::Result, arg(1));
         set_msg_data(*msg, arg(2), arg(3));
         if (HleItem* port = item(msg->reply_port)) send_message(*port, *msg);
@@ -1829,6 +1846,20 @@ void Portfolio::complete_io(HleItem& ior, int32_t err, uint32_t actual, int32_t 
 int32_t Portfolio::do_io(int32_t ior_num, uint32_t info, bool* quick) {
     HleItem* ior = item(ior_num);
     if (!ior || ior->kind != ItemKind::IOReq) return kErrBadItem;
+    // As the kernel does (StartIO), only the IOReq's owner may send it; anyone
+    // else gets NOTOWNER and nothing is sent. Crayon Shin-chan's music thread
+    // waits for the vertical blank with the main program's timer request: on
+    // the console that send fails, the request still reads done, and its
+    // WaitIO returns at once. Accepted here, the request completed by
+    // signalling its owner, so the music thread waited forever and the game
+    // stalled on a black screen. (Requests the OS made, with no task, are
+    // anyone's.) TDORT_OLD_IO_OWNER=1: anyone may send any request.
+    static const bool old_owner = std::getenv("TDORT_OLD_IO_OWNER") != nullptr;
+    if (!old_owner && ior->owner_task != 0 && !tasks_.empty() && ior->owner_task != cur().item) {
+        if (std::getenv("TDORT_LOG_IO_OWNER"))
+            rt.log("SendIO/DoIO of IOReq %d (owner %d) by task %s: NOTOWNER", ior_num, ior->owner_task, cur().name.c_str());
+        return kErrBadPriv;
+    }
     HleItem* dev = item(ior->device);
     if (!dev) return kErrBadItem;
     // Copy the caller's IOInfo into the request, as the kernel does.

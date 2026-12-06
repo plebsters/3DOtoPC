@@ -28,15 +28,21 @@ convert only converts, while the batch tester also runs each game and records ho
 | Result | Meaning |
 |---|---|
 | **Running** | Still going and drawing at the end |
-| **Screen stuck** | The last two screenshots are identical |
+| **Waiting for input** | A still picture, but the game was reading the controller to the end (a menu or title screen) |
+| **Stalled** | The picture stopped changing and the game was not waiting for input |
+| **Deadlock** | Every thread was waiting and nothing could wake them (a thread waiting for a button press doesn't count: a paused game isn't deadlocked) |
+| **Screen stuck** | No runtime verdict, and the last two screenshots are identical |
 | **Exited** | The game ended itself |
 | **Crashed** | See its `tdort_report.txt` |
 | **Timed out** | Ran past the time limit |
 | **Conversion failed** | The converter or the compiler stopped with an error |
 | **Conversion timed out** | Still converting after 60 minutes |
 
-"Screen stuck" often just means a menu that needs a particular button. Check the screenshots
-before treating it as a bug.
+The status follows the runtime's diagnosis (`tdort_report.txt`), so the Status and Diagnosis
+columns agree. "Waiting for input" usually just means a menu that needs a particular button:
+check the screenshots before treating it as a bug. A failed memory request (AllocMem) is
+listed as a problem only for games that stalled, crashed or stopped: some games size their
+memory by asking until a request fails.
 
 ## Duplicates and multi-disc games
 

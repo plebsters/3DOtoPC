@@ -79,6 +79,21 @@ int32_t Portfolio::create_screen_group(uint32_t screen_items_out, uint32_t tags)
             if (b == 0) w32(scr_addr + screen::TempBitmap, bm.addr);
             item(scr_num)->children.push_back(bm.num);
         }
+        // Each screen gets its VDL item, as on the console, in scr_VDLPtr and
+        // scr_VDLItem; SetVDL hands the same item back as the screen's
+        // default. Waialae Country Club deletes each screen's VDL item itself
+        // when it leaves a scene; with the fields 0 those deletes failed.
+        // TDORT_OLD_SCREEN_VDL=1: no VDL item until SetVDL asks for one.
+        static const bool old_vdl = std::getenv("TDORT_OLD_SCREEN_VDL") != nullptr;
+        if (!old_vdl) {
+            HleItem& v = new_item(ItemKind::Generic, kSubsysGraphics, 6, 16, "VDL");
+            const int32_t vdl_num = v.num;
+            const uint32_t vdl_addr = v.addr;
+            screen_default_vdl_[scr_num] = vdl_num;
+            w32(scr_addr + screen::VdlPtr, vdl_addr);
+            w32(scr_addr + screen::VdlItem, uint32_t(vdl_num));
+            item(scr_num)->children.push_back(vdl_num);
+        }
         item(group)->children.push_back(scr_num);
         list_add_tail(item(group)->addr + kSgScreenList, scr_addr);
         if (screen_items_out) w32(screen_items_out + 4 * s, uint32_t(scr_num));
@@ -369,7 +384,11 @@ void Portfolio::install_graphics() {
     v[gvCreateScreenGroup] = [this](Cpu*) { c.r[0] = uint32_t(create_screen_group(arg(0), arg(1))); };
     v[gvAddScreenGroup]    = [this](Cpu*) { c.r[0] = 0; };
     v[gvRemoveScreenGroup] = [this](Cpu*) { c.r[0] = 0; };
-    v[gvDeleteScreenGroup] = [this](Cpu*) { c.r[0] = uint32_t(delete_item(int32_t(arg(0)))); };
+    v[gvDeleteScreenGroup] = [this](Cpu*) {
+        cascade_screens_ = true;    // the group's screens, VDLs and OS-made bitmaps go too (see delete_item)
+        c.r[0] = uint32_t(delete_item(int32_t(arg(0))));
+        cascade_screens_ = false;
+    };
     v[gvDisplayScreen]     = [this](Cpu*) { c.r[0] = uint32_t(display_screen(int32_t(arg(0)), int32_t(arg(1)))); };
     v[gvGetPixelAddress]   = [this](Cpu*) {                // GetPixelAddress(screen or bitmap, x, y)
         c.r[0] = pixel_address(int32_t(arg(0)), int32_t(arg(1)), int32_t(arg(2)));

@@ -17,6 +17,11 @@ namespace tdort {
 
 void Portfolio::note_call(const char* name, const uint32_t* r, uint32_t site) {
     if (cur_ >= tasks_.size()) return;
+    // The 1.x SDKs reach WaitPort through kernel vector -24; record it under
+    // its name so the report reads its first argument as a port, not a
+    // signal mask (Sewer Shark's stream threads showed as "kernel[-24] ...
+    // waiting for signal 00000041").
+    if (std::strcmp(name, "kernel[-24]") == 0) name = "WaitPort";
     // reading a controller listener's port counts as reading input
     if (std::strcmp(name, "GetMsg") == 0 || std::strcmp(name, "GetThisMsg") == 0 || std::strcmp(name, "WaitPort") == 0)
         for (const Listener& l : listeners_) if (int32_t(r[0]) == l.port) { last_input_frame_ = frame_no_; break; }
@@ -165,9 +170,24 @@ std::string Portfolio::write_report(const std::string& ended, uint32_t screen_ch
         const bool frozen = frame >= screen_change_frame + 300;
         bool all_blocked = !live.empty();
         for (const HleTask* t : live) if (t->st != HleTask::St::Blocked) all_blocked = false;
+        // A thread blocked on a controller listener's port is woken by the
+        // next button press, so threads all waiting is not a deadlock then.
+        // Sewer Shark paused by the batch's Play/Pause press: its stream
+        // threads park on their ports and LaunchMe waits on the event port,
+        // which the report called a DEADLOCK.
+        bool input_wakes = false;
+        for (const HleTask* t : live) {
+            if (t->st != HleTask::St::Blocked) continue;
+            if (!t->calls.empty() && std::strcmp(t->calls.back().name, "WaitPort") == 0 && blocking_port(int32_t(t->calls.back().a[0])))
+                input_wakes = true;
+            for (const Listener& l : listeners_) {
+                const HleItem* p = (l.port > 0 && size_t(l.port) < items_.size()) ? &items_[size_t(l.port)] : nullptr;
+                if (p && p->owner_task == t->item && (p->signal & t->r[0])) input_wakes = true;
+            }
+        }
         if (!frozen) {
             verdict = "RUNNING: the picture was still changing at the end";
-        } else if (all_blocked && timed_signals_.empty() && vbl_io_.empty()) {
+        } else if (all_blocked && timed_signals_.empty() && vbl_io_.empty() && !input_wakes) {
             verdict = "DEADLOCK: every thread is waiting and nothing will wake them:";
             for (const HleTask* t : live) verdict += " " + t->name + " in " + (t->calls.empty() ? "?" : t->calls.back().name) + ";";
         } else {
