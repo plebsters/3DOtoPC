@@ -81,7 +81,7 @@ static void test_cels(void) {
 }
 
 /* ------------------------------------------------------ threads + timer */
-static Item main_task, sem, timer_ior;
+static Item main_task, sem, timer;
 static s32 sig_a, sig_b;
 static volatile s32 shared;
 static u8 stack[2048] __attribute__((aligned(8)));
@@ -91,6 +91,10 @@ static void worker(void) {
     shared += 1;
     SendSignal(main_task, sig_a);
     UnlockSemaphore(sem);
+    /* The thread makes its own request: on the console SendIO/DoIO of an
+     * IOReq another task (even the parent) owns fails with NOTOWNER. */
+    TagArg itags[2] = {{11, (u32)timer}, {0, 0}};
+    Item timer_ior = CreateSizedItem(NODE_ID(1, 14), itags, 0);
     IOInfo io;
     memset(&io, 0, sizeof io);
     io.cmd = 3; io.unit = 0; io.offset = 2;   /* TIMERCMD_DELAY, VBL unit, 2 fields */
@@ -103,10 +107,8 @@ static void test_threads(void) {
     main_task = CURRENT_TASK_ITEM;
     sig_a = AllocSignal(0); sig_b = AllocSignal(0);
     sem = create_named(NODE_ID(1, 7), "test sem");
-    Item timer = open_named(NODE_ID(1, 15), "timer");
-    TagArg itags[2] = {{11, (u32)timer}, {0, 0}};
-    timer_ior = CreateSizedItem(NODE_ID(1, 14), itags, 0);
-    CHECK(8, main_task > 0 && sig_a > 0 && sig_b > 0 && sem > 0 && timer_ior > 0);
+    timer = open_named(NODE_ID(1, 15), "timer");
+    CHECK(8, main_task > 0 && sig_a > 0 && sig_b > 0 && sem > 0 && timer > 0);
 
     CHECK(9, LockSemaphore(sem, 1) == 1);
     TagArg t[6] = {{1, (u32)"worker"}, {2, 150}, {10, (u32)worker}, {12, sizeof stack},
