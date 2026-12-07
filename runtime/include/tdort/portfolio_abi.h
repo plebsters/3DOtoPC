@@ -219,6 +219,19 @@ inline const int32_t kErrBadItem = kerr(0xD57B9001, 0x81010101),      // BADITEM
                      kErrBadSubType = kerr(0xD57B9007, 0x81010105),   // ER_BadSubType
                      kErrBadLockArg = kerr(0xD57B9117, 0x81010106),   // ER_Kr_BadLockArg
                      kErrReplyPortNeeded = kerr(0xD57B9115, 0x81010101); // ER_Kr_ReplyPortNeeded
+// A bitmap's cel engine control word when made (CECONTROL_DEFAULT:
+// B15POS_PDC | B0POS_PPMP | CFBDSUB | CFBDLSB_CFBD0 | PDCLSB_PDC0).
+constexpr uint32_t kCeControlDefault = 0xE1500000;
+// The graphics folio's own codes (MAKEGERR: object 'F', id "Gr").
+inline const int32_t kErrGrafBadItem = kerr(0xD55B9001, 0x81010101),     // GRAFERR_BADITEM
+                     kErrGrafBadPtr = kerr(0xD55B9009, 0x81010104),      // GRAFERR_BADPTR
+                     kErrGrafNotOwner = kerr(0xD55B9012, 0x81010109),    // GRAFERR_NOTOWNER
+                     kErrGrafCoordRange = kerr(0xD55B9119, 0x81010104),  // GRAFERR_COORDRANGE
+                     kErrGrafMixedScreens = kerr(0xD55B911C, 0x81010101),// GRAFERR_MIXEDSCREENS
+                     kErrGrafSgInUse = kerr(0xD55B9126, 0x81010101),     // GRAFERR_SGINUSE
+                     kErrGrafSgNotInUse = kerr(0xD55B9127, 0x81010101);  // GRAFERR_SGNOTINUSE
+constexpr int32_t kErrFsNotADirectory = int32_t(0xD556F102), kErrFsBadName = int32_t(0xD556F104),
+                  kErrFsBadPtr = int32_t(0xD556F009);   // MakeFErr(ER_SEVER,ER_C_STND,ER_BadPtr)
 constexpr int32_t kErrFsNoFile = int32_t(0xD556F101),   // the file folio's "no such file" (MakeFErr(..., ER_Fs_NoFile)); games compare with it
                   kErrGrafBadClip = int32_t(0xD55B9115), kErrGrafIndexRange = int32_t(0xD55B9117),
                   kErrEof = int32_t(0x81010108);        // a read past the end of a file (the console's code is not known)

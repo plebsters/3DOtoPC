@@ -53,15 +53,40 @@ bool Portfolio::broker_receive(HleItem& msg, uint32_t data, uint32_t size) {
         l.port = reply_to;
         l.trigger = size >= evconfig::TriggerMask + 4 ? r32(data + evconfig::TriggerMask) : 0;
         l.capture = size >= evconfig::CaptureMask + 4 ? r32(data + evconfig::CaptureMask) : 0;
+        // As the broker does: the listener's category and queue limit (1-20;
+        // 3 unless asked). A listener seen for the first time that wants the
+        // focus (LC_FocusListener, LC_FocusUI) takes it from the one that had
+        // it. TDORT_OLD_BROKER=1: no categories or focus, 4 events a listener.
+        if (size >= evconfig::Category + 4) l.category = r32(data + evconfig::Category);
+        if (size >= evconfig::QueueMax + 4) {
+            const int32_t qm = int32_t(r32(data + evconfig::QueueMax));
+            if (qm > 0 && qm <= 20) l.queue_max = uint32_t(qm);
+        }
         bool replaced = false;
-        for (auto& e : listeners_) if (e.port == l.port) { e = l; replaced = true; }
-        if (!replaced) listeners_.push_back(l);
-        rt.log("event broker: listener port %d configured (trigger %08X, capture %08X)", l.port, l.trigger, l.capture);
+        for (auto& e : listeners_)
+            if (e.port == l.port) {
+                l.fresh = e.fresh; l.held = e.held; l.lost = e.lost; l.told_focus = e.told_focus;
+                if (l.queue_max == 3 && !(size >= evconfig::QueueMax + 4 && r32(data + evconfig::QueueMax) == 3)) l.queue_max = e.queue_max;
+                e = l; replaced = true;
+            }
+        if (!replaced) {
+            listeners_.push_back(l);
+            if (!old_broker() && (l.category == 1 || l.category == 3)) broker_focus_ = l.port;
+        }
+        rt.log("event broker: listener port %d configured (category %u, trigger %08X, capture %08X, queue %u)%s", l.port, l.category,
+               l.trigger, l.capture, l.queue_max, !old_broker() && broker_focus_ == l.port ? ", has the focus" : "");
     } else if (flavor == 13) {                 // EB_SetFocus { flavor, listener }: reply = the focused listener
-        if (size >= 8) broker_focus_ = int32_t(r32(data + 4));
-        result = broker_focus_;
-    } else if (flavor == 15) {                 // EB_GetFocus
-        result = broker_focus_ ? broker_focus_ : (listeners_.empty() ? 0 : listeners_.front().port);
+        // Only a focus listener can take the focus (the broker's BADITEM otherwise).
+        if (old_broker()) { if (size >= 8) broker_focus_ = int32_t(r32(data + 4)); result = broker_focus_; }
+        else {
+            const int32_t want = size >= 8 ? int32_t(r32(data + 4)) : 0;
+            const Listener* w = nullptr;
+            for (auto& e : listeners_) if (e.port == want) w = &e;
+            if (w && (w->category == 1 || w->category == 3)) { broker_focus_ = want; result = want; }
+            else result = int32_t(0xD563D001);       // MAKEEB(ER_SEVERE, ER_C_STND, ER_BadItem)
+        }
+    } else if (flavor == 15) {                 // EB_GetFocus: the focus listener, or 0
+        result = old_broker() ? (broker_focus_ ? broker_focus_ : (listeners_.empty() ? 0 : listeners_.front().port)) : broker_focus_;
     } else if (flavor == 27) {                 // EB_DescribePods: one standard control pad
         // Reply data goes in the message's own buffer: { EB_DescribePodsReply, count, PodDescription[] }.
         // (a pass-by-value message: its own area; else the buffer the sender gave)
@@ -95,21 +120,55 @@ bool Portfolio::broker_receive(HleItem& msg, uint32_t data, uint32_t size) {
 
 static constexpr uint32_t kEvGivingFocus = 19;   // EVENTNUM_GivingFocus
 
+static constexpr uint32_t kEvLosingFocus = 20, kEvQueueOverflow = 72;
+
+bool Portfolio::old_broker() { static const bool v = std::getenv("TDORT_OLD_BROKER") != nullptr; return v; }
+
 void Portfolio::broker_post(Listener& l, uint32_t pad) {
     if (!item(l.port)) return;
     const uint32_t wants = l.trigger | l.capture;
     const uint32_t pressed = pad & ~last_pad_, released = last_pad_ & ~pad;
     static const bool old_events = std::getenv("TDORT_OLD_PAD_EVENTS") != nullptr;
     std::vector<uint32_t> events;
-    // "Giving focus" (event 19) once when the listener starts: games that ask
-    // for it (Slam 'n Jam) ignore the pad until they have the focus.
-    if ((wants & ev_bit(kEvGivingFocus)) && l.fresh) events.push_back(kEvGivingFocus);
+    // Who hears the pad, as the broker decides (TriggerListener): nobody in
+    // LC_NoSeeUm; a focus listener (LC_FocusListener, LC_FocusUI) only while
+    // it has the focus; an observer always. A change of focus is told to the
+    // listener (Giving/Losing Focus, if it asks). Here every listener used to
+    // get every pad event, and "giving focus" went to each new listener.
+    const bool focused = l.port == broker_focus_;
+    const bool hears_pad = old_broker() || l.category == 2 || ((l.category == 1 || l.category == 3) && focused);
+    bool focus_news = false;
+    if (old_broker()) {
+        // "Giving focus" (event 19) once when the listener starts: games that ask
+        // for it (Slam 'n Jam) ignore the pad until they have the focus.
+        if ((wants & ev_bit(kEvGivingFocus)) && l.fresh) events.push_back(kEvGivingFocus);
+    } else if (l.category != 0 && focused != l.told_focus) {
+        l.told_focus = focused;
+        focus_news = true;
+        if (focused && (l.trigger & ev_bit(kEvGivingFocus))) events.push_back(kEvGivingFocus);
+        if (!focused && (l.trigger & ev_bit(kEvLosingFocus))) events.push_back(kEvLosingFocus);
+    }
+    if (!hears_pad) {
+        // Buttons held now are not news to it when it gets the focus later.
+        if (l.fresh) { static const bool oh = std::getenv("TDORT_OLD_HELD_BUTTONS") != nullptr; l.held = oh ? 0 : pad; }
+        l.held &= pad;
+        l.fresh = false;
+        if (events.empty()) return;
+    } else {
     // "Control button data arrived" is sent on every poll of the pads, not
     // only on changes: Slam 'n Jam reads the pad state from these events.
+    // As the broker: a message goes out only when a pad event is in the
+    // listener's trigger mask; events it only captures ride along with it.
+    const uint32_t mask = old_broker() ? wants : l.trigger;
+    const bool trig = (mask & ev_bit(kEvControlArrived)) || ((mask & ev_bit(kEvControlPressed)) && pressed) ||
+                      ((mask & ev_bit(kEvControlReleased)) && released) ||
+                      ((mask & ev_bit(kEvControlUpdate)) && (pad != last_pad_ || l.fresh));
+    if (trig || focus_news) {
     if (wants & ev_bit(kEvControlArrived)) events.push_back(kEvControlArrived);
     if ((wants & ev_bit(kEvControlPressed)) && pressed) events.push_back(kEvControlPressed);
     if ((wants & ev_bit(kEvControlReleased)) && released) events.push_back(kEvControlReleased);
     if ((wants & ev_bit(kEvControlUpdate)) && (pad != last_pad_ || l.fresh)) events.push_back(kEvControlUpdate);
+    }
     // Buttons already held when the listener starts are left out of its
     // update frames until they are let go: the console's broker only reports
     // changes, so a new listener does not see a button that was pressed
@@ -120,6 +179,7 @@ void Portfolio::broker_post(Listener& l, uint32_t pad) {
     if (l.fresh) l.held = old_held ? 0 : pad;
     l.held &= pad;
     l.fresh = false;
+    }
     if (events.empty()) return;
 
     // A listener that is not reading its port (Madden's boot program waits
@@ -129,7 +189,14 @@ void Portfolio::broker_post(Listener& l, uint32_t pad) {
     int outstanding = 0;
     for (auto& [msg, dest] : broker_dest_)
         if (dest == l.port && std::find(broker_free_.begin(), broker_free_.end(), msg) == broker_free_.end()) ++outstanding;
-    if (outstanding >= 4) return;
+    // As the broker: at most the listener's queue limit of unanswered
+    // messages; past it events are dropped, and the next message it gets
+    // starts with "event queue overflow". (TDORT_OLD_BROKER=1: 4, silently.)
+    if (old_broker()) { if (outstanding >= 4) return; }
+    else {
+        if (outstanding >= int(l.queue_max)) { l.lost = true; return; }
+        if (l.lost) { events.insert(events.begin(), kEvQueueOverflow); l.lost = false; }
+    }
 
     // Message + buffer from the pool: 8 in flight per listener at most.
     int32_t m;
@@ -140,8 +207,8 @@ void Portfolio::broker_post(Listener& l, uint32_t pad) {
         msg.reply_port = broker_port_;
         w32(msg.addr + message::ReplyPort, uint32_t(broker_port_));
         m = msg.num;
-        broker_buf_[m] = rt.hle_alloc(4 + evframe::PadFrameSize * 5);
-    } else return;   // game is not consuming events: drop (queue overflow)
+        broker_buf_[m] = rt.hle_alloc(4 + evframe::PadFrameSize * 8);   // up to 6 events and the end frame
+    } else { l.lost = true; return; }   // game is not consuming events: drop (queue overflow)
 
     const uint32_t buf = broker_buf_[m];
     w32(buf, kEbEventRecord);
@@ -155,14 +222,14 @@ void Portfolio::broker_post(Listener& l, uint32_t pad) {
         w8(f + evframe::PodNumber, 1);
         w8(f + evframe::PodPosition, 1);
         w8(f + evframe::GenericPosition, 1);
-        w8(f + evframe::Trigger, (l.trigger & ev_bit(ev)) ? 1 : 0);
+        w8(f + evframe::Trigger, (ev <= 32 && (l.trigger & ev_bit(ev))) ? 1 : 0);
         // As the console's control pad driver: a "pressed" frame holds only the
         // buttons that just went down, a "released" frame only those that just
         // came up; update/arrived frames hold the whole pad. (Corpse Killer
         // clears held buttons from released frames; with the whole pad there
         // its gun kept firing and the crosshair kept moving.)
         uint32_t data = pad & ~l.held;
-        if (ev == kEvGivingFocus) data = 0;
+        if (ev == kEvGivingFocus || ev == kEvLosingFocus || ev == kEvQueueOverflow) data = 0;
         else if (!old_events) {
             if (ev == kEvControlPressed) data = pressed;
             else if (ev == kEvControlReleased) data = released;
@@ -206,7 +273,15 @@ void Portfolio::drop_dead_listeners() {
             ++reclaimed;
         }
         rt.log("event broker: listener port %d dropped (its task ended), %d message(s) reclaimed", it->port, reclaimed);
+        const bool had_focus = it->port == broker_focus_;
         it = listeners_.erase(it);
+        // The focus passes on to the latest focus listener, as in the broker.
+        if (had_focus && !old_broker()) {
+            broker_focus_ = 0;
+            for (auto r = listeners_.rbegin(); r != listeners_.rend(); ++r)
+                if (r->category == 1 || r->category == 3) { broker_focus_ = r->port; break; }
+            if (broker_focus_) rt.log("event broker: focus passes to listener port %d", broker_focus_);
+        }
     }
 }
 

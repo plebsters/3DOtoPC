@@ -1141,13 +1141,31 @@ void Portfolio::install_kernel_swis() {
                 c.r[0] = uint32_t(kErrNotFound);
                 return;
             }
+            if (open && !tasks_.empty()) note_open(*it);
             c.r[0] = uint32_t(it->num);
         };
     };
     K(kFindItem, "FindItem", find(false));
     K(kFindAndOpenItem, "FindAndOpenItem", find(true));
-    K(kOpenItem, "OpenItem", [this](Cpu*) { c.r[0] = item(int32_t(arg(0))) ? arg(0) : uint32_t(kErrBadItem); });
-    K(kCloseItem, "CloseItem", [this](Cpu*) { c.r[0] = 0; });
+    // Opens are recorded per task: the graphics folio lets a task that opened
+    // a screen or bitmap use it as if it owned it.
+    K(kOpenItem, "OpenItem", [this](Cpu*) {
+        HleItem* it = item(int32_t(arg(0)));
+        if (!it) { c.r[0] = uint32_t(kErrBadItem); return; }
+        if (!tasks_.empty()) note_open(*it);
+        c.r[0] = arg(0);
+    });
+    K(kCloseItem, "CloseItem", [this](Cpu*) {
+        if (!tasks_.empty()) {
+            auto& o = cur().opened;
+            const int32_t n = int32_t(arg(0));
+            if (auto f = o.find(n); f != o.end()) o.erase(f);
+            const HleItem* it = item(n);
+            if (it && it->kind == ItemKind::Screen && !it->children.empty())
+                if (auto f = o.find(it->children[0]); f != o.end()) o.erase(f);
+        }
+        c.r[0] = 0;
+    });
     // LockSemaphore / UnlockSemaphore (generic LockItem/UnlockItem on other items)
     K(kLockItem, "LockSemaphore", [this](Cpu*) {
         HleItem* s = item(int32_t(arg(0)));
@@ -1928,6 +1946,7 @@ int32_t Portfolio::create_item(uint32_t ctype, uint32_t tags, uint32_t size) {
         w32(bm.addr + bitmap::ClipX, cx);
         w32(bm.addr + bitmap::ClipY, cy);
         if (has_ce) w32(bm.addr + bitmap::CEControl, ce);
+        else if (!old_gfx_rules()) w32(bm.addr + bitmap::CEControl, kCeControlDefault);   // as the folio does
         rt.log("CreateBitmap(%ux%u, buffer %08X) -> %d", w, h, buf, bm.num);
         return bm.num;
     }
@@ -2127,6 +2146,15 @@ void Portfolio::refused(const char* call, const char* why) {
     std::string key = std::string(call) + ":" + why;
     if (stub_counts_[key]++ < 3) rt.log("%s by %s refused as on the console: %s", call, cur().name.c_str(), why);
 }
+// An open is recorded for the task; opening a screen opens its (first)
+// bitmap too, as the graphics folio does (internalOpenScreen), so the task
+// may draw into it with DrawCels. Return Fire's Choose program opens the
+// screens its launcher made and draws into their bitmaps.
+void Portfolio::note_open(const HleItem& it) {
+    cur().opened.insert(it.num);
+    if (it.kind == ItemKind::Screen && !it.children.empty()) cur().opened.insert(it.children[0]);
+}
+bool Portfolio::old_gfx_rules() { static const bool v = std::getenv("TDORT_OLD_GFX_RULES") != nullptr; return v; }
 bool Portfolio::old_item_rules() { static const bool v = std::getenv("TDORT_OLD_ITEM_RULES") != nullptr; return v; }
 
 void Portfolio::defer_io(HleItem& ior, uint32_t frames) {

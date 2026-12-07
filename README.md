@@ -599,6 +599,11 @@ Environment variables:
 | `TDORT_OLD_IO_RULES=1` | SendIO/DoIO restart a request still in progress and accept unknown ioi_Flags (the console refuses both) |
 | `TDORT_OLD_ITEM_RULES=1` | any task may change any item's owner or priority; UnlockSemaphore by a task not holding it returns 0; LockSemaphore takes any wait argument |
 | `TDORT_OLD_CUE_ALLOC=1` | an audio cue gets its signal the first time it fires, from the top bit down (the console gives the creating task's lowest free bit when the cue is made) |
+| `TDORT_OLD_GFX_RULES=1` | graphics calls skip the console's checks: drawing into, displaying or changing a screen or bitmap the task neither owns nor opened; Add/RemoveScreenGroup always succeed; pixels are bounded by the whole bitmap rather than the clip window; SetCEControl stores nothing |
+| `TDORT_OLD_GFX_PRIMS=1` | FillRect plots the rectangle directly instead of drawing it as a cel, as the console does (a rectangle given right to left drew nothing) |
+| `TDORT_CEL_DRAWTO=1` | DrawTo draws its line as a cel, as the console does (off by default: the cel engine draws such thin cels thinner than the console) |
+| `TDORT_OLD_FILE_RULES=1` | file calls as before: no `{this\|that}` alternatives in paths, every failed lookup ER_Fs_NoFile, reads of any length, a read starting past the end of a file fails, CMD_STATUS without driver/family/flags, FSSTAT on the disc reports its size |
+| `TDORT_OLD_BROKER=1` | the event broker as before: every listener gets every pad event, no focus, at most 4 unanswered messages per listener, events dropped silently |
 | `TDORT_OLD_DISPLAY_WIDTH=1` | the display reads screens 320 pixels wide, whatever their bitmap's width |
 | `TDORT_OLD_DISPLAY_WAIT=1` | DisplayScreen ends the frame, as before (Super Street Fighter II Turbo's fights run at half speed again) |
 | `TDORT_OLD_CEL_TIMING=1` | the cel engine costs half a clock per pixel written plus 40 per cel (with `TDORT_CEL_CYCLES`), as before |
@@ -945,10 +950,41 @@ Fixes found by running games (each a difference from the real OS):
   may change its owner or priority, message ports and messages keep their owner, and
   UnlockSemaphore by a task not holding it is NOTOWNER (`TDORT_OLD_ITEM_RULES`). Each
   refusal is logged ("refused as on the console") the first few times.
+* The event broker follows the console's: listeners have a category (focus, observer, focus
+  UI, ignore-all) and a queue limit (3 unless they ask, up to 20). The newest focus listener
+  holds the focus and only it, and observers, hear the pad; focus changes are told
+  (Giving/Losing Focus) and pass on when the focused listener's task ends. A message goes
+  out only when a triggering event happened, with captured events alongside. A listener
+  past its queue limit loses events and its next message says so (EventQueueOverflow).
+  EB_SetFocus only accepts focus listeners; EB_GetFocus returns 0 with none.
+  `TDORT_OLD_BROKER`.
+* File calls checked against the console's file folio and file driver. Paths take
+  `{this|that}` alternatives (the first that exists wins). A failed lookup reports what went
+  wrong as the folio does: ER_Fs_BadName (an unknown `$alias`, a name of 32 characters or
+  more), ER_Fs_NotADirectory (a path through a file; also ChangeDirectory to a file),
+  ER_Fs_NoFile. A disc read must be whole 2048-byte blocks, and one that starts past the end
+  of a file gets what follows instead of failing (the driver doesn't check). CMD_STATUS fills
+  the driver identity, family, flags and read-only flag; FSSTAT on the disc reports zeros,
+  as the disc driver has no figures. `TDORT_OLD_FILE_RULES`.
+* The batch test presses Play/Pause after its first press in pairs, a second press one
+  second later, so a game is no longer left paused (it is Start on title screens, Pause in
+  play).
+* Graphics calls checked against the console's graphics folio. Errors are the folio's own
+  codes (GRAFERR_..., with `TDORT_OLD_ERROR_CODES`). A task may draw into, display, clip or
+  recolour only a screen or bitmap it owns or has opened, and opening a screen opens its
+  bitmap too, as on the console (Return Fire's Choose program draws into its launcher's
+  screens that way); OpenItem now records what each task opened. DisplayScreen checks its
+  second screen (same group). AddScreenGroup/RemoveScreenGroup refuse a group added twice
+  or not added. ReadPixel/WritePixel/GetPixelAddress count from the bitmap's corner within
+  the clip window's size and report pixels outside it; WritePixel moves the pen. A bitmap's
+  cel engine control word starts as the console's default and SetCEControl sets it (the cel
+  engine still draws as with the default; a game using other bits is logged once). FillRect
+  is drawn as a cel, as the console does (`TDORT_OLD_GFX_PRIMS`). All with
+  `TDORT_OLD_GFX_RULES`.
 * An audio cue gets its signal when it's made, the creating task's lowest free bit, as the
   audio folio does; it used to get one the first time it fired, from the top bit down.
   Cannon Fodder's music thread waits on 0x100, the bit its first cue has on the console,
-  and its front end signals it there. GetCueSignal now answers too. `TDORT_OLD_CUE_ALLOC=1`.
+  and its front end signals it there. `TDORT_OLD_CUE_ALLOC=1`.
 * Oyaji Hunter Mahjong went black after its first movie. Its launcher sends the movie
   program one message twice; the second carries where to write the next scene's number.
   When the movie ends, the program replies to that message (still waiting on its port) and

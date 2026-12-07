@@ -63,7 +63,44 @@ static bool ieq(const std::string& a, const std::string& b) {
     return true;
 }
 
+// Paths as the file folio parses them, plus "{this|that}" alternatives: the
+// path is tried with each in turn and the first that names something wins
+// (here they used to be taken as part of a name). The failure is kept in
+// resolve_err_ as the folio reports it: ER_Fs_BadName for a malformed or
+// unknown "$alias" or a name of 32 characters or more, ER_Fs_NotADirectory
+// for a path that goes through a file, ER_Fs_NoFile otherwise (all of them
+// used to be ER_Fs_NoFile). TDORT_OLD_FILE_RULES=1: no alternatives, always
+// ER_Fs_NoFile.
+bool Portfolio::old_file_rules() { static const bool v = std::getenv("TDORT_OLD_FILE_RULES") != nullptr; return v; }
+
 bool Portfolio::resolve(const std::string& guest, std::string& host, std::string& normalized, bool& is_dir) const {
+    resolve_err_ = kErrFsNoFile;
+    const size_t open_b = guest.find('{');
+    if (old_file_rules() || open_b == std::string::npos) {
+        const bool ok = resolve_one(guest, host, normalized, is_dir);
+        if (old_file_rules()) resolve_err_ = kErrFsNoFile;
+        return ok;
+    }
+    const size_t close_b = guest.find('}', open_b);
+    if (close_b == std::string::npos) { resolve_err_ = kErrFsBadName; return false; }
+    const std::string head = guest.substr(0, open_b), body = guest.substr(open_b + 1, close_b - open_b - 1);
+    std::string tail = guest.substr(close_b + 1);
+    if (!tail.empty() && tail[0] == '/') tail.erase(0, 1);
+    int32_t err = kErrFsNoFile;
+    for (size_t i = 0;;) {
+        const size_t bar = body.find('|', i);
+        const std::string alt = body.substr(i, bar == std::string::npos ? std::string::npos : bar - i);
+        std::string candidate = head + alt + (tail.empty() ? std::string() : (alt.empty() || alt.back() == '/' ? "" : "/") + tail);
+        if (resolve(candidate, host, normalized, is_dir)) return true;
+        err = resolve_err_;
+        if (bar == std::string::npos) break;
+        i = bar + 1;
+    }
+    resolve_err_ = err;
+    return false;
+}
+
+bool Portfolio::resolve_one(const std::string& guest, std::string& host, std::string& normalized, bool& is_dir) const {
     // Path parsing as the file folio does it: "$name" may begin any component
     // and is replaced by the alias's value; a value starting with "/" (as
     // $boot's, "/cd-rom") goes back to the root, as does an empty component
@@ -122,10 +159,11 @@ bool Portfolio::resolve(const std::string& guest, std::string& host, std::string
         if (c.empty()) { clean.clear(); skip_fs_name = true; continue; }
         if (c[0] == '$') {
             std::string value;
-            if (++expansions > 32 || !alias_value(c.substr(1), value)) return false;
+            if (++expansions > 32 || !alias_value(c.substr(1), value)) { resolve_err_ = kErrFsBadName; return false; }
             queue(value, true);
             continue;
         }
+        if (c.size() >= 32) { resolve_err_ = kErrFsBadName; return false; }   // FILESYSTEM_MAX_NAME_LEN
         if (skip_fs_name) { skip_fs_name = false; fs_name = c; continue; }
         if (c == ".") continue;
         if (c == "..") { if (!clean.empty()) clean.pop_back(); continue; }
@@ -154,7 +192,10 @@ bool Portfolio::resolve(const std::string& guest, std::string& host, std::string
                     if (ieq(decode_host_name(n), comp) || ieq(n, comp)) { next = de.path(); break; }
                 }
             }
-            if (next.empty()) return false;
+            if (next.empty()) {
+                if (fs::exists(cur, ec) && !fs::is_directory(cur, ec)) resolve_err_ = kErrFsNotADirectory;
+                return false;
+            }
             norm += "/" + decode_host_name(next.filename().u8string());
             cur = next;
         }
@@ -317,7 +358,7 @@ int32_t Portfolio::open_file(const std::string& path, const std::string& base_di
     bool dir = false;
     bool ok = resolve(path, host, norm, dir);
     cwd_ref() = saved;
-    if (!ok) { rt.log("OpenDiskFile(\"%s\"): not found", path.c_str()); return kErrFsNoFile; }
+    if (!ok) { rt.log("OpenDiskFile(\"%s\"): not found", path.c_str()); return resolve_err_ ? resolve_err_ : kErrFsNoFile; }
 
     HleItem& f = new_item(ItemKind::File, kSubsysFile, kNodeFile, device::Size, fs::u8path(norm).filename().u8string());
     f.guest_path = norm;
@@ -487,7 +528,7 @@ void Portfolio::install_file() {
         const std::string path = rstr(arg(0));
         const uint32_t out = arg(1);
         std::string host, norm; bool dir = false;
-        if (!resolve(path, host, norm, dir) || dir) { rt.log("LoadCode(\"%s\"): not found", path.c_str()); c.r[0] = uint32_t(kErrFsNoFile); return; }
+        if (!resolve(path, host, norm, dir) || dir) { rt.log("LoadCode(\"%s\"): not found", path.c_str()); c.r[0] = uint32_t(dir ? kErrFsNoFile : resolve_err_); return; }
         std::ifstream f(fs::u8path(host), std::ios::binary);
         std::vector<uint8_t> file((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
         AifImage img; std::string why;
@@ -696,7 +737,9 @@ void Portfolio::install_file() {
     });
     F(kChangeDirectory, "ChangeDirectory", [this](Cpu*) {
         std::string host, norm; bool dir = false;
-        if (!resolve(rstr(arg(0)), host, norm, dir) || !dir) { c.r[0] = uint32_t(kErrFsNoFile); return; }
+        // ChangeDirectory: a path to a file is ER_Fs_NotADirectory, as in the folio.
+        if (!resolve(rstr(arg(0)), host, norm, dir)) { c.r[0] = uint32_t(resolve_err_); return; }
+        if (!dir) { c.r[0] = uint32_t(old_file_rules() ? kErrFsNoFile : kErrFsNotADirectory); return; }
         cwd_ref() = norm == "/" ? "" : norm;
         c.r[0] = uint32_t(open_file(norm.empty() ? "/cd-rom" : "/cd-rom" + norm, ""));
     });
@@ -811,14 +854,20 @@ void Portfolio::file_io(HleItem& ior, HleItem& f, uint32_t info) {
             rt.log("read into %08X: lr %08X, frame chain%s; r4-r10 %08X %08X %08X %08X %08X %08X %08X", rbuf, c.r[14], chain.c_str(),
                    c.r[4], c.r[5], c.r[6], c.r[7], c.r[8], c.r[9], c.r[10]);
         }
+        // As the disc driver does: a read must be whole blocks (BADPTR
+        // otherwise), and nothing checks it against the file's length: a read
+        // that starts past the end gets whatever follows on the disc, as one
+        // that runs past it does (below). Here a read starting past the end
+        // used to fail. TDORT_OLD_FILE_RULES=1: as before.
+        if (!old_file_rules() && rlen % kBlock) { complete_io(ior, kErrFsBadPtr, 0); return; }
         const uint64_t start = uint64_t(offset) * kBlock;
-        if (start > f.file_size) { complete_io(ior, kErrEof, 0); return; }
+        if (start > f.file_size && old_file_rules()) { complete_io(ior, kErrEof, 0); return; }
         // The OS reads whole blocks straight off the disc and does not stop at the
         // end of the file: a read past it transfers the full length (on a real
         // disc, whatever follows the file). Movie players rely on getting the full
         // length back (Creature Shock waits forever on a short last read). Past
         // EOF here reads as zero.
-        uint64_t avail_blocks_bytes = uint64_t(blocks) * kBlock - start;
+        uint64_t avail_blocks_bytes = start < uint64_t(blocks) * kBlock ? uint64_t(blocks) * kBlock - start : 0;
         uint32_t len = uint32_t(std::min<uint64_t>(rlen, avail_blocks_bytes));
         std::vector<uint8_t> buf(rlen, 0);
 #if defined(_WIN32)
@@ -893,6 +942,15 @@ void Portfolio::file_io(HleItem& ior, HleItem& f, uint32_t info) {
         put(devstatus::BlockSize, kBlock);
         put(devstatus::BlockCount, blocks);
         put(filestatus::ByteCount, uint32_t(f.file_size));
+        // The rest as the file driver fills it: driver DI_FILE, family
+        // DS_DEVTYPE_FILE, the file's flags and, the disc being read-only,
+        // DS_USAGE_READONLY (all were 0). TDORT_OLD_FILE_RULES=1: as before.
+        if (!old_file_rules()) {
+            st[0] = 0x05;                                        // ds_DriverIdentity: DI_FILE
+            st[2] = 3;                                           // ds_FamilyCode: DS_DEVTYPE_FILE
+            put(devstatus::FlagWord, f.is_dir ? 0x07 : 0x02);    // as its directory entry
+            put(devstatus::UsageFlags, 0x20000000);              // DS_USAGE_READONLY
+        }
         uint32_t n = std::min<uint32_t>(rlen, filestatus::Size);
         if (!guest_range_ok(rbuf, n)) { complete_io(ior, kErrBadPtr, 0); return; }
         rt.mem.write_block(rbuf, st, n);
@@ -955,6 +1013,16 @@ void Portfolio::file_io(HleItem& ior, HleItem& f, uint32_t info) {
             size = used = disc;
         }
         uint8_t st[28] = {};
+        // The disc driver has no file system figures and fills the structure
+        // with zeros; only the save memory reports its size and free space.
+        // TDORT_OLD_FILE_RULES=1: the disc's size, as before.
+        if (!nvram && !old_file_rules()) {
+            const uint32_t n0 = std::min<uint32_t>(rlen, sizeof st);
+            if (n0 && !guest_range_ok(rbuf, n0)) { complete_io(ior, kErrBadPtr, 0); return; }
+            if (n0) rt.mem.write_block(rbuf, st, n0);
+            complete_io(ior, 0, n0);
+            return;
+        }
         store_be32(st + 0, 0x3E);                 // all fields but the creation time
         store_be32(st + 8, bsize);
         store_be32(st + 12, size);

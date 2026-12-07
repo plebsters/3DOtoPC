@@ -82,6 +82,7 @@ struct HleTask {
     bool     waiting = false;       // inside a wait that has not completed yet
     uint32_t blocked_since = 0;     // frame that wait started
     int32_t  parent = 0;            // task that loaded this program (gets SIGF_DEADTASK when it ends)
+    std::multiset<int32_t> opened;  // items opened with OpenItem/FindAndOpenItem (each open counted)
     uint32_t owned_stack = 0;       // stack memory to free when the task dies
     bool     program = false;       // a separately loaded executable, not a thread
     uint32_t image_lo = 0, image_hi = 0;
@@ -279,12 +280,27 @@ private:
     static bool old_signal_rules(); // TDORT_OLD_SIGNAL_RULES
     static bool old_item_rules();   // TDORT_OLD_ITEM_RULES
     void refused(const char* call, const char* why);   // log a console-rule refusal (first few of each)
+    // The graphics folio's ownership test: the caller owns the item or has
+    // opened it (always true for items the OS made, or before tasks exist).
+    bool may_use(const HleItem& it) {
+        return tasks_.empty() || !it.owner_task || it.owner_task == cur().item || cur().opened.count(it.num) > 0;
+    }
+    static bool old_gfx_rules();    // TDORT_OLD_GFX_RULES
+    void note_open(const HleItem& it);
+    int32_t draw_cels_checked(int32_t bitmap_item, uint32_t ccb);
+    int32_t draw_screen_cels_checked(int32_t screen_item, uint32_t ccb);
+    int32_t draw_prim_cel(int32_t bitmap_item, uint32_t pen, int32_t x, int32_t y, int32_t hdx, int32_t hdy, int32_t vdx, int32_t vdy);
+    uint32_t prim_ccb_ = 0;           // scratch CCB and pixel for FillRect / DrawTo
+    std::set<int32_t> sg_added_;      // screen groups added with AddScreenGroup
     void    send_message(HleItem& port, HleItem& msg);
     void    wait_port(int32_t port, int32_t msg);
     void    unqueue(HleItem& msg);
 
     // files
     bool    resolve(const std::string& guest, std::string& host, std::string& normalized, bool& is_dir) const;
+    bool    resolve_one(const std::string& guest, std::string& host, std::string& normalized, bool& is_dir) const;
+    mutable int32_t resolve_err_ = 0;   // how the last resolve failed (the file folio's error)
+    static bool old_file_rules();       // TDORT_OLD_FILE_RULES
     bool    nvram_path(const std::string& guest, std::string& host) const;   // true if /NVRAM/...
     int32_t open_file(const std::string& path, const std::string& base_dir);
 
@@ -341,10 +357,17 @@ private:   // programs we could not run, "exiting" soon
     void     audio_sleep_until(uint32_t ticks);
 
     // event broker (controller input)
-    struct Listener { int32_t port = 0; uint32_t trigger = 0, capture = 0; bool fresh = true; uint32_t held = 0; };
+    struct Listener {
+        int32_t port = 0; uint32_t trigger = 0, capture = 0; bool fresh = true; uint32_t held = 0;
+        uint32_t category = 1;          // LC_NoSeeUm 0, LC_FocusListener 1, LC_Observer 2, LC_FocusUI 3
+        uint32_t queue_max = 3;         // EVENT_QUEUE_DEFAULT; the listener's cr_QueueMax (1-20)
+        bool     lost = false;          // events were dropped: the next message says so (EVENTNUM_EventQueueOverflow)
+        bool     told_focus = false;    // the focus it was last told about
+    };
     void    install_input();
     bool    broker_receive(HleItem& msg, uint32_t data, uint32_t size);   // game -> broker
     void    broker_post(Listener& l, uint32_t pad);
+    static bool old_broker();      // TDORT_OLD_BROKER
     bool    blocking_port(int32_t port) const;    // something can still arrive here
     uint32_t listener_signals() const;
     int32_t broker_port_ = 0;

@@ -75,6 +75,7 @@ int32_t Portfolio::create_screen_group(uint32_t screen_items_out, uint32_t tags)
             w32(bm.addr + bitmap::Height, h);
             w32(bm.addr + bitmap::ClipWidth, w);
             w32(bm.addr + bitmap::ClipHeight, h);
+            if (!old_gfx_rules()) w32(bm.addr + bitmap::CEControl, kCeControlDefault);
             list_add_tail(scr_addr + screen::BitmapList, bm.addr);
             if (b == 0) w32(scr_addr + screen::TempBitmap, bm.addr);
             item(scr_num)->children.push_back(bm.num);
@@ -110,7 +111,16 @@ uint32_t Portfolio::pixel_address(int32_t item_num, int32_t x, int32_t y) {
     if (it && it->kind == ItemKind::Screen && !it->children.empty()) it = item(it->children[0]);
     if (!it || it->kind != ItemKind::Bitmap) return 0;
     const int32_t w = int32_t(r32(it->addr + bitmap::Width)), h = int32_t(r32(it->addr + bitmap::Height));
-    if (x < 0 || y < 0 || x >= w || y >= h) return 0;
+    // As the folio does: x and y count from the bitmap's corner and must lie
+    // within the clip window's width and height (its origin is not added).
+    // TDORT_OLD_GFX_RULES=1: the whole bitmap.
+    int32_t lw = w, lh = h;
+    if (!old_gfx_rules()) {
+        const int32_t cw = int32_t(r32(it->addr + bitmap::ClipWidth)), ch = int32_t(r32(it->addr + bitmap::ClipHeight));
+        if (cw > 0) lw = std::min(cw, w);
+        if (ch > 0) lh = std::min(ch, h);
+    }
+    if (x < 0 || y < 0 || x >= lw || y >= lh) return 0;
     return r32(it->addr + bitmap::Buffer) + uint32_t(((y >> 1) * w + x) * 4 + (y & 1) * 2);
 }
 
@@ -180,7 +190,8 @@ void Portfolio::apply_display_clut() {
 // ignored the pictures cut straight to the next one.
 int32_t Portfolio::set_screen_colors(int32_t screen, const std::vector<uint32_t>& entries) {
     HleItem* scr = item(screen);
-    if (!scr || scr->kind != ItemKind::Screen) return kErrBadItem;
+    if (!scr || scr->kind != ItemKind::Screen) return kErrGrafBadItem;
+    if (!old_gfx_rules() && !may_use(*scr)) { refused("SetScreenColors", "screen not owned or opened"); return kErrGrafNotOwner; }
     auto pal = screen_pal_.find(screen);
     int32_t err = 0;
     if (pal == screen_pal_.end()) {
@@ -211,9 +222,25 @@ int32_t Portfolio::set_screen_colors(int32_t screen, const std::vector<uint32_t>
     return err;
 }
 
-int32_t Portfolio::display_screen(int32_t s0, int32_t /*s1: odd field, same image here*/) {
+int32_t Portfolio::display_screen(int32_t s0, int32_t s1) {
     HleItem* scr = item(s0);
-    if (!scr || scr->kind != ItemKind::Screen || scr->children.empty()) return kErrBadItem;
+    if (!scr || scr->kind != ItemKind::Screen || scr->children.empty()) return kErrGrafBadItem;
+    // As the folio does: the second screen (shown on odd fields; 0 = the
+    // first) must be a screen too, both must be the caller's or opened by it,
+    // and both in the same screen group. The odd field shows the first screen
+    // here too (interlaced pairs are logged once). TDORT_OLD_GFX_RULES=1: no
+    // checks.
+    if (!old_gfx_rules()) {
+        HleItem* odd = s1 ? item(s1) : scr;
+        if (!odd || odd->kind != ItemKind::Screen) { refused("DisplayScreen", "second screen not a screen"); return kErrGrafBadItem; }
+        if (!may_use(*scr) || !may_use(*odd)) { refused("DisplayScreen", "screen not owned or opened"); return kErrGrafNotOwner; }
+        if (r32(scr->addr + screen::ScreenGroupPtr) != r32(odd->addr + screen::ScreenGroupPtr)) {
+            refused("DisplayScreen", "screens from different groups");
+            return kErrGrafMixedScreens;
+        }
+        if (odd != scr && stub_counts_["interlaced"]++ == 0)
+            rt.log("DisplayScreen(%d, %d): two screens, one per field (interlaced); the first is shown", s0, s1);
+    }
     // A display list set with SetVDL decides which memory the screen shows.
     shown_screen_ = s0;
     apply_display_clut();
@@ -284,9 +311,57 @@ int32_t Portfolio::display_screen(int32_t s0, int32_t /*s1: odd field, same imag
     return 0;
 }
 
+// DrawCels / DrawScreenCels as the folio checks them: a bitmap (a screen)
+// that is the caller's or opened by it (GRAFERR_NOTOWNER otherwise).
+// TDORT_OLD_GFX_RULES=1: anyone may draw into anything.
+int32_t Portfolio::draw_cels_checked(int32_t bitmap_item, uint32_t ccb) {
+    if (!old_gfx_rules()) {
+        const HleItem* bm = item(bitmap_item);
+        if (!bm || bm->kind != ItemKind::Bitmap) return kErrGrafBadItem;
+        if (!may_use(*bm)) { refused("DrawCels", "bitmap not owned or opened"); return kErrGrafNotOwner; }
+    }
+    return draw_cels(bitmap_item, ccb);
+}
+
+int32_t Portfolio::draw_screen_cels_checked(int32_t screen_item, uint32_t ccb) {
+    HleItem* scr = item(screen_item);
+    if (!old_gfx_rules()) {
+        if (!scr || scr->kind != ItemKind::Screen || scr->children.empty()) return kErrGrafBadItem;
+        if (!may_use(*scr)) { refused("DrawScreenCels", "screen not owned or opened"); return kErrGrafNotOwner; }
+    }
+    return (scr && !scr->children.empty()) ? draw_cels(scr->children[0], ccb) : kErrGrafBadItem;
+}
+
+// The folio draws FillRect (and DrawTo) with the cel engine: a one-pixel cel
+// of the foreground pen, stretched over the rectangle or skewed along the
+// line, drawn with DrawCels. So a rectangle goes through the clip window and
+// origin and the cel timing like any cel, and one given right-to-left or
+// bottom-to-top is drawn all the same. Here rectangles used to be plotted
+// directly (a reversed one drew nothing). TDORT_OLD_GFX_PRIMS=1: the direct
+// way. (DrawTo: see there.)
+int32_t Portfolio::draw_prim_cel(int32_t bitmap_item, uint32_t pen, int32_t x, int32_t y,
+                                 int32_t hdx, int32_t hdy, int32_t vdx, int32_t vdy) {
+    if (!prim_ccb_) prim_ccb_ = rt.hle_alloc(17 * 4 + 3 * 4);
+    const uint32_t ccb = prim_ccb_, pix = prim_ccb_ + 17 * 4;
+    w32(pix + 0, (0u << 6) | 0x10 | 6);                   // PRE0: 1 line, linear, 16 bpp
+    w32(pix + 4, 0);                                      // PRE1: 1 pixel wide
+    w32(pix + 8, pen << 16);                              // the pen colour
+    const uint32_t flags = 0x00040000 | 0x00020000 | 0x40000000 | 0x10000000 | 0x20 | 0x10 |
+                           0x04000000 | 0x01000000 | 0x02000000 | 0x00200000;   // ACW ACCW LAST SPABS BGND NOBLK LDSIZE LDPPMP LDPRS YOXY
+    const uint32_t f[17] = {flags, 0, pix, 0, uint32_t(x), uint32_t(y), uint32_t(hdx), uint32_t(hdy), uint32_t(vdx),
+                            uint32_t(vdy), 0, 0, 0x1F401F40, 0, 0, 1, 1};
+    for (int i = 0; i < 17; ++i) w32(ccb + 4 * i, f[i]);
+    return draw_cels_checked(bitmap_item, ccb);
+}
+
 int32_t Portfolio::draw_cels(int32_t bitmap_item, uint32_t ccb) {
     HleItem* bm = item(bitmap_item);
-    if (!bm || bm->kind != ItemKind::Bitmap) return kErrBadItem;
+    if (!bm || bm->kind != ItemKind::Bitmap) return kErrGrafBadItem;
+    if (!old_gfx_rules()) {
+        const uint32_t ce = r32(bm->addr + bitmap::CEControl);
+        if (ce != kCeControlDefault && stub_counts_["cecontrol"]++ == 0)
+            rt.log("DrawCels into bitmap %d with CE control %08X (default %08X): drawn as with the default", bitmap_item, ce, kCeControlDefault);
+    }
     CelTarget t;
     t.buffer = r32(bm->addr + bitmap::Buffer);
     t.width = int32_t(r32(bm->addr + bitmap::Width));
@@ -361,9 +436,9 @@ void Portfolio::plot(int32_t bitmap_item, int32_t x, int32_t y, uint16_t pen) {
 }
 
 int32_t Portfolio::draw_text(uint32_t gc, int32_t bitmap_item, const std::vector<uint32_t>& text) {
-    if (!gc) return kErrBadPtr;
+    if (!gc) return kErrGrafBadPtr;
     HleItem* bm = item(bitmap_item);
-    if (!bm || bm->kind != ItemKind::Bitmap) return kErrBadItem;
+    if (!bm || bm->kind != ItemKind::Bitmap) return kErrGrafBadItem;
     const uint16_t pen = uint16_t(r32(gc + kGcFGPen));
     const int32_t x_start = int32_t(r32(gc + kGcPenX));
     int32_t x = x_start, y = int32_t(r32(gc + kGcPenY));
@@ -382,8 +457,25 @@ int32_t Portfolio::draw_text(uint32_t gc, int32_t bitmap_item, const std::vector
 void Portfolio::install_graphics() {
     std::map<int32_t, HleFn> v;
     v[gvCreateScreenGroup] = [this](Cpu*) { c.r[0] = uint32_t(create_screen_group(arg(0), arg(1))); };
-    v[gvAddScreenGroup]    = [this](Cpu*) { c.r[0] = 0; };
-    v[gvRemoveScreenGroup] = [this](Cpu*) { c.r[0] = 0; };
+    // As the folio does: a group can be added once and removed only when
+    // added (GRAFERR_SGINUSE / SGNOTINUSE), by its owner or a task that opened
+    // it. Both used to return 0 whatever was asked. TDORT_OLD_GFX_RULES=1.
+    v[gvAddScreenGroup]    = [this](Cpu*) {
+        if (old_gfx_rules()) { c.r[0] = 0; return; }
+        HleItem* sg = item(int32_t(arg(0)));
+        if (!sg || sg->kind != ItemKind::ScreenGroup) { refused("AddScreenGroup", "not a screen group"); c.r[0] = uint32_t(kErrGrafBadItem); return; }
+        if (!may_use(*sg)) { refused("AddScreenGroup", "group not owned or opened"); c.r[0] = uint32_t(kErrGrafNotOwner); return; }
+        if (!sg_added_.insert(sg->num).second) { refused("AddScreenGroup", "already added"); c.r[0] = uint32_t(kErrGrafSgInUse); return; }
+        c.r[0] = 0;
+    };
+    v[gvRemoveScreenGroup] = [this](Cpu*) {
+        if (old_gfx_rules()) { c.r[0] = 0; return; }
+        HleItem* sg = item(int32_t(arg(0)));
+        if (!sg || sg->kind != ItemKind::ScreenGroup) { refused("RemoveScreenGroup", "not a screen group"); c.r[0] = uint32_t(kErrGrafBadItem); return; }
+        if (!may_use(*sg)) { refused("RemoveScreenGroup", "group not owned or opened"); c.r[0] = uint32_t(kErrGrafNotOwner); return; }
+        if (!sg_added_.erase(sg->num)) { refused("RemoveScreenGroup", "not added"); c.r[0] = uint32_t(kErrGrafSgNotInUse); return; }
+        c.r[0] = 0;
+    };
     v[gvDeleteScreenGroup] = [this](Cpu*) {
         cascade_screens_ = true;    // the group's screens, VDLs and OS-made bitmaps go too (see delete_item)
         c.r[0] = uint32_t(delete_item(int32_t(arg(0))));
@@ -393,12 +485,31 @@ void Portfolio::install_graphics() {
     v[gvGetPixelAddress]   = [this](Cpu*) {                // GetPixelAddress(screen or bitmap, x, y)
         c.r[0] = pixel_address(int32_t(arg(0)), int32_t(arg(1)), int32_t(arg(2)));
     };
+    // ReadPixel / WritePixel, as the folio does: a bitmap (BADITEM
+    // otherwise); a pixel outside the clip window's width and height gives
+    // GRAFERR_COORDRANGE (ReadPixel used to return 0, WritePixel to ignore
+    // it); WritePixel needs the bitmap to be the caller's or opened by it and
+    // moves the pen to the pixel. TDORT_OLD_GFX_RULES=1: as before.
     v[gvReadPixel]         = [this](Cpu*) {                // ReadPixel(bitmap, gc, x, y)
         const uint32_t a = pixel_address(int32_t(arg(0)), int32_t(arg(2)), int32_t(arg(3)));
+        if (!old_gfx_rules() && !a) {
+            const HleItem* bm = item(int32_t(arg(0)));
+            c.r[0] = uint32_t(bm && bm->kind == ItemKind::Bitmap ? kErrGrafCoordRange : kErrGrafBadItem);
+            return;
+        }
         c.r[0] = a && guest_range_ok(a, 2) ? uint32_t(rt.mem.ram[a] << 8 | rt.mem.ram[a + 1]) : 0;
     };
     v[gvWritePixel]        = [this](Cpu*) {                // WritePixel(bitmap, gc, x, y): foreground pen
+        if (!old_gfx_rules()) {
+            const HleItem* bm = item(int32_t(arg(0)));
+            if (!bm || bm->kind != ItemKind::Bitmap) { c.r[0] = uint32_t(kErrGrafBadItem); return; }
+            if (!may_use(*bm)) { refused("WritePixel", "bitmap not owned or opened"); c.r[0] = uint32_t(kErrGrafNotOwner); return; }
+        }
         const uint32_t a = pixel_address(int32_t(arg(0)), int32_t(arg(2)), int32_t(arg(3)));
+        if (!old_gfx_rules()) {
+            if (!a) { c.r[0] = uint32_t(kErrGrafCoordRange); return; }
+            if (arg(1)) { w32(arg(1) + kGcPenX, arg(2)); w32(arg(1) + kGcPenY, arg(3)); }
+        }
         const uint32_t pen = arg(1) ? r32(arg(1) + kGcFGPen) : 0x7FFF;   // GrafCon: Node, then gc_FGPen
         if (a && guest_range_ok(a, 2)) { rt.mem.ram[a] = uint8_t(pen >> 8); rt.mem.ram[a + 1] = uint8_t(pen); rt.mem.invalidate(a, 2); }
         c.r[0] = 0;
@@ -421,6 +532,11 @@ void Portfolio::install_graphics() {
     };
     v[gvSetVDL]            = [this](Cpu*) {                // SetVDL(screen, vdl item) -> previous VDL
         const int32_t scr = int32_t(arg(0)), vdl = int32_t(arg(1));
+        if (!old_gfx_rules()) {                             // as the folio does: a screen the caller owns or opened
+            const HleItem* si = item(scr);
+            if (!si || si->kind != ItemKind::Screen) { c.r[0] = uint32_t(kErrGrafBadItem); return; }
+            if (!may_use(*si)) { refused("SetVDL", "screen not owned or opened"); c.r[0] = uint32_t(kErrGrafNotOwner); return; }
+        }
         // A screen comes with the VDL CreateScreenGroup made for it, and SetVDL
         // returns that item the first time; handing it back restores the
         // screen's own display (its bitmap, standard colours). Dragon Lore puts
@@ -459,8 +575,19 @@ void Portfolio::install_graphics() {
     // GrafCon's foreground pen (its first field), clipped to the clip window.
     // Escape from Monster Manor paints its floor and ceiling this way.
     v[-34]                 = [this](Cpu*) {
+        static const bool old_prims = std::getenv("TDORT_OLD_GFX_PRIMS") != nullptr;
+        if (!old_prims) {                                   // FillRect(bitmap, gc, rect) as the folio does it
+            if (!arg(1) || !arg(2)) { c.r[0] = uint32_t(kErrGrafBadPtr); return; }
+            int32_t l = int32_t(r32(arg(2))), t = int32_t(r32(arg(2) + 4)), r = int32_t(r32(arg(2) + 8)), b = int32_t(r32(arg(2) + 12));
+            if (l > r) std::swap(l, r);
+            if (t > b) std::swap(t, b);
+            ++r; ++b;
+            const int32_t x = l << 16, y = t << 16;
+            c.r[0] = uint32_t(draw_prim_cel(int32_t(arg(0)), r32(arg(1) + kGcFGPen), x, y, ((r << 16) - x) << 4, 0, 0, (b << 16) - y));
+            return;
+        }
         HleItem* bm = item(int32_t(arg(0)));
-        if (!bm || bm->kind != ItemKind::Bitmap || !arg(2)) { c.r[0] = uint32_t(kErrBadItem); return; }
+        if (!bm || bm->kind != ItemKind::Bitmap || !arg(2)) { c.r[0] = uint32_t(kErrGrafBadItem); return; }
         const uint32_t buf = r32(bm->addr + bitmap::Buffer);
         const int32_t w = int32_t(r32(bm->addr + bitmap::Width)), h = int32_t(r32(bm->addr + bitmap::Height));
         int32_t cx = int32_t(r32(bm->addr + bitmap::ClipX)), cy = int32_t(r32(bm->addr + bitmap::ClipY));
@@ -489,12 +616,12 @@ void Portfolio::install_graphics() {
     v[gvSetClipOrigin]     = [this](Cpu*) {                // SetClipOrigin(bitmap, x, y)
         HleItem* bm = item(int32_t(arg(0)));
         if (std::getenv("TDORT_CEL_TRACE")) std::fprintf(stderr, "SetClipOrigin(bitmap %d, x %d, y %d)\n", int32_t(arg(0)), int32_t(arg(1)), int32_t(arg(2)));
-        if (!bm || bm->kind != ItemKind::Bitmap) { c.r[0] = uint32_t(kErrBadItem); return; }
+        if (!bm || bm->kind != ItemKind::Bitmap) { c.r[0] = uint32_t(kErrGrafBadItem); return; }
         const int32_t w = int32_t(r32(bm->addr + bitmap::Width)), h = int32_t(r32(bm->addr + bitmap::Height));
         const int32_t cw = int32_t(r32(bm->addr + bitmap::ClipWidth)), ch = int32_t(r32(bm->addr + bitmap::ClipHeight));
         int32_t x = int32_t(arg(1)), y = int32_t(arg(2));
         if (old_clip) {
-            if (x < 0 || y < 0 || x >= w || y >= h) { c.r[0] = uint32_t(kErrBadPtr); return; }
+            if (x < 0 || y < 0 || x >= w || y >= h) { c.r[0] = uint32_t(kErrGrafBadPtr); return; }
             w32(bm->addr + bitmap::ClipX, uint32_t(x)); w32(bm->addr + bitmap::ClipY, uint32_t(y));
             if (cw > w - x) w32(bm->addr + bitmap::ClipWidth, uint32_t(w - x));
             if (ch > h - y) w32(bm->addr + bitmap::ClipHeight, uint32_t(h - y));
@@ -509,7 +636,8 @@ void Portfolio::install_graphics() {
     v[gvSetClipWidth]      = [this](Cpu*) {                // SetClipWidth(bitmap, width)
         HleItem* bm = item(int32_t(arg(0)));
         if (std::getenv("TDORT_CEL_TRACE")) std::fprintf(stderr, "SetClipWidth(bitmap %d, %d) from %08X\n", int32_t(arg(0)), int32_t(arg(1)), c.r[14]);
-        if (!bm || bm->kind != ItemKind::Bitmap) { c.r[0] = uint32_t(kErrBadItem); return; }
+        if (!bm || bm->kind != ItemKind::Bitmap) { c.r[0] = uint32_t(kErrGrafBadItem); return; }
+        if (!old_gfx_rules() && !may_use(*bm)) { refused("SetClipWidth", "bitmap not owned or opened"); c.r[0] = uint32_t(kErrGrafNotOwner); return; }
         const int32_t room = int32_t(r32(bm->addr + bitmap::Width)) - int32_t(r32(bm->addr + bitmap::ClipX));
         const int32_t v = int32_t(arg(1));
         if (old_clip) { w32(bm->addr + bitmap::ClipWidth, uint32_t(std::clamp<int32_t>(v, 1, std::max(1, room)))); c.r[0] = 0; return; }
@@ -520,7 +648,8 @@ void Portfolio::install_graphics() {
     v[gvSetClipHeight]     = [this](Cpu*) {                // SetClipHeight(bitmap, height)
         HleItem* bm = item(int32_t(arg(0)));
         if (std::getenv("TDORT_CEL_TRACE")) std::fprintf(stderr, "SetClipHeight(bitmap %d, %d)\n", int32_t(arg(0)), int32_t(arg(1)));
-        if (!bm || bm->kind != ItemKind::Bitmap) { c.r[0] = uint32_t(kErrBadItem); return; }
+        if (!bm || bm->kind != ItemKind::Bitmap) { c.r[0] = uint32_t(kErrGrafBadItem); return; }
+        if (!old_gfx_rules() && !may_use(*bm)) { refused("SetClipHeight", "bitmap not owned or opened"); c.r[0] = uint32_t(kErrGrafNotOwner); return; }
         const int32_t room = int32_t(r32(bm->addr + bitmap::Height)) - int32_t(r32(bm->addr + bitmap::ClipY));
         const int32_t v = int32_t(arg(1));
         if (old_clip) { w32(bm->addr + bitmap::ClipHeight, uint32_t(std::clamp<int32_t>(v, 1, std::max(1, room)))); c.r[0] = 0; return; }
@@ -528,18 +657,15 @@ void Portfolio::install_graphics() {
         w32(bm->addr + bitmap::ClipHeight, uint32_t(v));
         c.r[0] = 0;
     };
-    v[gvDrawCels]          = [this](Cpu*) { c.r[0] = uint32_t(draw_cels(int32_t(arg(0)), arg(1))); };
-    v[gvDrawScreenCels]    = [this](Cpu*) {
-        HleItem* scr = item(int32_t(arg(0)));
-        c.r[0] = (scr && !scr->children.empty()) ? uint32_t(draw_cels(scr->children[0], arg(1))) : uint32_t(kErrBadItem);
-    };
+    v[gvDrawCels]          = [this](Cpu*) { c.r[0] = uint32_t(draw_cels_checked(int32_t(arg(0)), arg(1))); };
+    v[gvDrawScreenCels]    = [this](Cpu*) { c.r[0] = uint32_t(draw_screen_cels_checked(int32_t(arg(0)), arg(1))); };
     // Screen colours (TDORT_OLD_SCREENCOLORS=1: accepted and ignored, as before).
     static const bool old_colors = std::getenv("TDORT_OLD_SCREENCOLORS") != nullptr;
     if (!old_colors) {
         v[gvSetScreenColors] = [this](Cpu*) {
             const uint32_t p = arg(1);
             const int32_t n = int32_t(arg(2));
-            if (n > 0 && (n > 4096 || !guest_range_ok(p, uint32_t(n) * 4))) { c.r[0] = uint32_t(kErrBadPtr); return; }
+            if (n > 0 && (n > 4096 || !guest_range_ok(p, uint32_t(n) * 4))) { c.r[0] = uint32_t(kErrGrafBadPtr); return; }
             std::vector<uint32_t> e;
             for (int32_t k = 0; k < n; ++k) e.push_back(r32(p + 4 * uint32_t(k)));
             c.r[0] = uint32_t(set_screen_colors(int32_t(arg(0)), e));
@@ -548,13 +674,27 @@ void Portfolio::install_graphics() {
         v[gvResetScreenColors] = [this](Cpu*) {
             const int32_t s = int32_t(arg(0));
             HleItem* scr = item(s);
-            if (!scr || scr->kind != ItemKind::Screen) { c.r[0] = uint32_t(kErrBadItem); return; }
+            if (!scr || scr->kind != ItemKind::Screen) { c.r[0] = uint32_t(kErrGrafBadItem); return; }
+            if (!old_gfx_rules() && !may_use(*scr)) { refused("ResetScreenColors", "screen not owned or opened"); c.r[0] = uint32_t(kErrGrafNotOwner); return; }
             screen_pal_.erase(s);
             screen_clut_.erase(s);
             if (s == shown_screen_) apply_display_clut();
             c.r[0] = 0;
         };
     }
+    // SetCEControl(bitmap, word, mask): the bitmap's cel engine control word
+    // (bm_CEControl) takes the masked bits, as in the folio; it starts as
+    // CECONTROL_DEFAULT. The cel engine here draws as with the default (a
+    // game drawing with other bits is logged once). Before, the call was
+    // accepted and nothing stored. TDORT_OLD_GFX_RULES=1: as before.
+    if (!old_gfx_rules()) v[gvSetCEControl] = [this](Cpu*) {
+        HleItem* bm = item(int32_t(arg(0)));
+        if (!bm || bm->kind != ItemKind::Bitmap) { c.r[0] = uint32_t(kErrGrafBadItem); return; }
+        if (!may_use(*bm)) { refused("SetCEControl", "bitmap not owned or opened"); c.r[0] = uint32_t(kErrGrafNotOwner); return; }
+        const uint32_t cur_ce = r32(bm->addr + bitmap::CEControl);
+        w32(bm->addr + bitmap::CEControl, (cur_ce & ~arg(2)) | (arg(1) & arg(2)));
+        c.r[0] = 0;
+    };
     for (int32_t ok : {gvSetCEControl, gvSetCEWatchdog, gvResetScreenColors, gvSetScreenColor, gvSetScreenColors,
                        gvEnableVAvg, gvDisableVAvg, gvEnableHAvg, gvDisableHAvg, gvSetVBLAttrs, gvGetVBLAttrs})
         if (!v.count(ok)) v[ok] = [this, ok](Cpu*) {
@@ -625,7 +765,32 @@ void Portfolio::install_graphics() {
     // position to (x, y), which becomes the new pen position.
     v[gvDrawTo] = [this](Cpu*) {
         const uint32_t gc = arg(1);
-        if (!gc) { c.r[0] = uint32_t(kErrBadPtr); return; }
+        if (!gc) { c.r[0] = uint32_t(kErrGrafBadPtr); return; }
+        // The folio draws the line as a skewed one-pixel cel. Our cel engine
+        // draws such cels thinner than the console (Battle Chess's selection
+        // outline: the console's edges are two pixels thick, the cel here one
+        // with a step; plain line drawing is closer), so the cel route is only
+        // used with TDORT_CEL_DRAWTO=1 until the cel engine draws them right.
+        static const bool cel_drawto = std::getenv("TDORT_CEL_DRAWTO") != nullptr;
+        if (cel_drawto) {                                   // as the folio does it: a skewed one-pixel cel
+            const int32_t px = int32_t(r32(gc + kGcPenX)), py = int32_t(r32(gc + kGcPenY));
+            const int32_t x = int32_t(arg(2)), y = int32_t(arg(3));
+            int32_t xpos, ypos, vdx, vdy, hdx, hdy;
+            if (y >= py) { xpos = px << 16; vdx = (x << 16) - xpos; ypos = py << 16; vdy = (y << 16) - ypos; }
+            else         { xpos = x << 16;  vdx = (px << 16) - xpos; ypos = y << 16;  vdy = (py << 16) - ypos; }
+            const int32_t adx = vdx < 0 ? -vdx : vdx;
+            if (adx >= vdy) {
+                hdx = 0; hdy = -(1 << 20); vdy += 1 << 16;
+                if (vdx >= 0) vdx += 1 << 16; else { vdx -= 1 << 16; xpos += 1 << 16; }
+            } else {
+                hdx = 1 << 20; hdy = 0;
+                vdx += vdx >= 0 ? (1 << 16) : -(1 << 16);
+                vdy += 1 << 16;
+            }
+            w32(gc + kGcPenX, uint32_t(x)); w32(gc + kGcPenY, uint32_t(y));
+            c.r[0] = uint32_t(draw_prim_cel(int32_t(arg(0)), r32(gc + kGcFGPen), xpos, ypos, hdx, hdy, vdx, vdy));
+            return;
+        }
         int32_t x0 = int32_t(r32(gc + kGcPenX)), y0 = int32_t(r32(gc + kGcPenY));
         const int32_t x1 = int32_t(arg(2)), y1 = int32_t(arg(3));
         const uint16_t pen = uint16_t(r32(gc + kGcFGPen));
@@ -726,11 +891,8 @@ void Portfolio::install_graphics() {
     w32(g + graffolio::VIRSPage, alloc(2048, kMemVram));
 
     auto G = [this](uint32_t n, const char* name, HleFn fn) { rt.register_swi(kGraphicsSwi + n, name, std::move(fn)); };
-    G(kDrawCelsSwi, "DrawCels", [this](Cpu*) { c.r[0] = uint32_t(draw_cels(int32_t(arg(0)), arg(1))); });
-    G(kDrawScreenCelsSwi, "DrawScreenCels", [this](Cpu*) {
-        HleItem* scr = item(int32_t(arg(0)));
-        c.r[0] = (scr && !scr->children.empty()) ? uint32_t(draw_cels(scr->children[0], arg(1))) : uint32_t(kErrBadItem);
-    });
+    G(kDrawCelsSwi, "DrawCels", [this](Cpu*) { c.r[0] = uint32_t(draw_cels_checked(int32_t(arg(0)), arg(1))); });
+    G(kDrawScreenCelsSwi, "DrawScreenCels", [this](Cpu*) { c.r[0] = uint32_t(draw_screen_cels_checked(int32_t(arg(0)), arg(1))); });
 }
 
 // The audio clock: 240 Hz unless the game sets another rate (SetAudioRate,
@@ -752,9 +914,11 @@ void Portfolio::set_audio_rate(uint32_t rate16) {
 uint32_t Portfolio::cue_signal(int32_t cue) {
     auto it = cue_signals_.find(cue);
     if (it != cue_signals_.end()) return it->second;
-    // Taken from the top of the free signals: games reserve specific low bits
-    // for themselves with AllocSignal(mask) after creating their cues (Real
-    // Pinball's music player asks for 0x700 after making four cues).
+    // Only with TDORT_OLD_CUE_ALLOC (a cue now gets its signal when made, the
+    // lowest free bit, as on the console): taken from the top of the free
+    // signals, for games that reserve low bits with AllocSignal(mask) after
+    // creating their cues (Real Pinball's music player asks for 0x700 after
+    // making four cues).
     uint32_t sig = 0;
     for (uint32_t b = 30; b >= kSigFirstUser; --b)
         if (!(cur().allocated & (1u << b))) { sig = 1u << b; break; }

@@ -173,10 +173,16 @@ $snapFrames = @(600, [int]($Frames * 0.35), [int]($Frames * 0.6), [int]($Frames 
 # Buttons: nothing for the first 30 s (logos, intros, attract mode), then a
 # routine every 2.5 s that gets most games through title screens and menus.
 $routine = @('P', 'A', 'A', 'C', 'D', 'A', 'P', 'A', 'r', 'A', 'B', 'A')
+# Play/Pause after the first press goes in pairs, a second press a second
+# later: it is Start on title screens but Pause in play, and single presses
+# left whether a game ended paused to chance (Sewer Shark and ESPN Tennis
+# were reported stuck for 15 s on their pause screens).
 $press = @()
 $i = 0
 for ($f = 1800; $f -lt $Frames - 60; $f += 150) {
-    $press += "$f-$($f + 6):$($routine[$i % $routine.Count])"
+    $b = $routine[$i % $routine.Count]
+    $press += "$f-$($f + 6):$b"
+    if ($b -eq 'P' -and $i -gt 0 -and $f + 66 -lt $Frames - 60) { $press += "$($f + 60)-$($f + 66):P" }
     $i++
 }
 $pressSpec = $press -join ','

@@ -456,12 +456,6 @@ void Portfolio::install_audio(std::map<int32_t, HleFn>& av) {
         raise_signal(task, sig);
     };
 
-    // GetCueSignal(cue): the cue's signal bit (0 for anything else).
-    av[-18] = [this](Cpu*) {
-        auto s = cue_signals_.find(int32_t(arg(0)));
-        c.r[0] = s != cue_signals_.end() ? s->second : 0;
-    };
-
     // ---- instruments
     av[-10] = [this](Cpu*) {                                 // LoadInstrument(name, device, pri)
         const std::string name = rstr(arg(0));
