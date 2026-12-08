@@ -548,6 +548,34 @@ int Runtime::run(Platform* platform) {
     while (!cpu.halted) {
         if (!platform->pump()) break;
         pad_state = platform->pad();
+        {   // TDORT_AUTO_RESUME=1 (batch tests only): Play/Pause is Start on title
+            // screens but Pause in play, so a scripted press could leave a game on
+            // its pause screen for the rest of the test (Club 3DO, Creature Shock,
+            // Samurai Shodown, Who Shot Johnny Rock in the Dec 7 batch). When the
+            // picture was changing before a press, then froze within a second
+            // after it and stayed frozen for two more seconds, press Play/Pause
+            // once more, and say so in the log.
+            static const bool auto_resume = std::getenv("TDORT_AUTO_RESUME") != nullptr;
+            static bool held = false, armed = false, moving_before = false;
+            static uint32_t released = 0, inject_until = 0;
+            if (auto_resume) {
+                const uint32_t now = frames_ + 1;
+                if (now <= inject_until) pad_state |= PadP;
+                else if (pad_state & PadP) held = true;
+                else if (held) {
+                    held = false; armed = true; released = now;
+                    moving_before = now < screen_change_frame_ + 120;
+                }
+                if (armed && now >= released + 180) {
+                    armed = false;
+                    if (moving_before && screen_change_frame_ <= released + 60) {
+                        log("test input: the picture froze after Play/Pause at frame %u (a pause screen?); pressing Play/Pause again", released);
+                        inject_until = now + 6;
+                        pad_state |= PadP;
+                    }
+                }
+            }
+        }
         record_input(frames_ + 1, pad_state);
         {   // F2: next disc (for games that notice a disc change some other way)
             static uint32_t prev = 0;

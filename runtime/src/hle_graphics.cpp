@@ -357,12 +357,16 @@ int32_t Portfolio::draw_prim_cel(int32_t bitmap_item, uint32_t pen, int32_t x, i
 int32_t Portfolio::draw_cels(int32_t bitmap_item, uint32_t ccb) {
     HleItem* bm = item(bitmap_item);
     if (!bm || bm->kind != ItemKind::Bitmap) return kErrGrafBadItem;
+    CelTarget t;
     if (!old_gfx_rules()) {
         const uint32_t ce = r32(bm->addr + bitmap::CEControl);
+        t.ce_control = ce;
+        // ASCALL, CFBDSUB and CFBDLSB are not modelled (nor in Opera); the
+        // rest is (see Gfx::decode).
         if (ce != kCeControlDefault && stub_counts_["cecontrol"]++ == 0)
-            rt.log("DrawCels into bitmap %d with CE control %08X (default %08X): drawn as with the default", bitmap_item, ce, kCeControlDefault);
+            rt.log("DrawCels into bitmap %d with CE control %08X (default %08X)%s", bitmap_item, ce, kCeControlDefault,
+                   ((ce ^ kCeControlDefault) & 0x05C00000u) ? ": its ASCALL/CFBD bits are drawn as with the default" : "");
     }
-    CelTarget t;
     t.buffer = r32(bm->addr + bitmap::Buffer);
     t.width = int32_t(r32(bm->addr + bitmap::Width));
     t.height = int32_t(r32(bm->addr + bitmap::Height));
@@ -766,12 +770,12 @@ void Portfolio::install_graphics() {
     v[gvDrawTo] = [this](Cpu*) {
         const uint32_t gc = arg(1);
         if (!gc) { c.r[0] = uint32_t(kErrGrafBadPtr); return; }
-        // The folio draws the line as a skewed one-pixel cel. Our cel engine
-        // draws such cels thinner than the console (Battle Chess's selection
-        // outline: the console's edges are two pixels thick, the cel here one
-        // with a step; plain line drawing is closer), so the cel route is only
-        // used with TDORT_CEL_DRAWTO=1 until the cel engine draws them right.
-        static const bool cel_drawto = std::getenv("TDORT_CEL_DRAWTO") != nullptr;
+        // The folio draws the line as a skewed one-pixel cel, and so do we now
+        // that skewed cels are drawn row by row (see Gfx::fill_quad): Battle
+        // Chess's selection outline has the console's two-pixel-thick slanted
+        // edges. Plain line drawing gave one-pixel lines with steps.
+        // TDORT_OLD_DRAWTO=1: plain line drawing, as before.
+        static const bool cel_drawto = std::getenv("TDORT_OLD_DRAWTO") == nullptr;
         if (cel_drawto) {                                   // as the folio does it: a skewed one-pixel cel
             const int32_t px = int32_t(r32(gc + kGcPenX)), py = int32_t(r32(gc + kGcPenY));
             const int32_t x = int32_t(arg(2)), y = int32_t(arg(3));
@@ -974,7 +978,17 @@ void Portfolio::install_other_folios() {
     };
     av[-20] = [this](Cpu*) { c.r[0] = 0; };                                      // DisownAudioClock()
     av[-18] = [this](Cpu*) { c.r[0] = cue_signal(int32_t(arg(0))); };            // GetCueSignal(cue)
-    av[-17] = [this](Cpu*) { audio_sleep_until(arg(1)); };                       // SleepUntilTime(cue, time)
+    // SleepUntilTime(cue, time) is SignalAtTime then a wait: a cue the caller
+    // may not post returns SignalAtTime's error at once (see there).
+    av[-17] = [this](Cpu*) {
+        if (!old_audio_rules()) {
+            const int32_t cue = int32_t(arg(0));
+            if (!audio_item(cue, kAuCue)) { refused("SleepUntilTime", "not a cue"); c.r[0] = uint32_t(kErrAudioBadItem); return; }
+            auto o = cue_owner_.find(cue);
+            if (o != cue_owner_.end() && o->second != cur().item) { refused("SleepUntilTime", "cue owned by another task"); c.r[0] = uint32_t(kErrAudioNotOwner); return; }
+        }
+        audio_sleep_until(arg(1));
+    };
     av[-5]  = [this](Cpu*) { audio_sleep_until(audio_ticks() + arg(0)); };       // SleepAudioTicks(ticks)
     install_audio(av);
     make_folio("audio", kSubsysAudio, 128, av);
@@ -1037,12 +1051,31 @@ void Portfolio::install_other_folios() {
     }
     install_audio_swis();
     // SignalAtTime(cue, time): raise the cue's signal when the clock gets there.
-    rt.register_swi(kAudioSwi + 13, "audio:SignalAtTime", [this](Cpu*) {
+    // As in the folio (swiSignalAtTime, swiAbortTimerCue): the cue must be a
+    // cue the caller owns (AF_ERR_BADITEM, AF_ERR_NOTOWNER), and a cue already
+    // waiting for its time cannot be posted again (AF_ERR_INUSE; the first
+    // time stands). Here any number got a signal bit made up for it, and a
+    // second post signalled twice. TDORT_OLD_AUDIO_RULES=1: as before.
+    auto cue_refused = [this](const char* call, int32_t cue) {
+        if (old_audio_rules()) return false;
+        HleItem* q = audio_item(cue, kAuCue);
+        if (!q) { refused(call, "not a cue"); c.r[0] = uint32_t(kErrAudioBadItem); return true; }
+        auto o = cue_owner_.find(cue);
+        if (o != cue_owner_.end() && o->second != cur().item) { refused(call, "cue owned by another task"); c.r[0] = uint32_t(kErrAudioNotOwner); return true; }
+        return false;
+    };
+    rt.register_swi(kAudioSwi + 13, "audio:SignalAtTime", [this, cue_refused](Cpu*) {
         const int32_t cue = int32_t(arg(0));
-        timed_signals_.push_back({cur().item, cue_signal(cue), arg(1)});
+        if (cue_refused("SignalAtTime", cue)) return;
+        const uint32_t mask = cue_signal(cue);
+        if (!old_audio_rules())
+            for (const TimedSignal& t : timed_signals_)
+                if (t.task == cur().item && t.mask == mask) { refused("SignalAtTime", "cue already waiting"); c.r[0] = uint32_t(kErrAudioInUse); return; }
+        timed_signals_.push_back({cur().item, mask, arg(1)});
         c.r[0] = 0;
     });
-    rt.register_swi(kAudioSwi + 33, "audio:AbortTimerCue", [this](Cpu*) {
+    rt.register_swi(kAudioSwi + 33, "audio:AbortTimerCue", [this, cue_refused](Cpu*) {
+        if (cue_refused("AbortTimerCue", int32_t(arg(0)))) return;
         const uint32_t mask = cue_signal(int32_t(arg(0)));
         timed_signals_.erase(std::remove_if(timed_signals_.begin(), timed_signals_.end(),
                                             [&](const TimedSignal& t) { return t.mask == mask; }), timed_signals_.end());

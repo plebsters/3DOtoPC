@@ -21,6 +21,7 @@ their sound (or their picture when there's little sound), then reports:
   compare.py analyze <emulator dir> <converted dir> <report dir>
 """
 import argparse
+import json
 import re
 import html
 import os
@@ -567,6 +568,30 @@ def bmp_to_png(src, dst):
     Image.open(src).convert("RGB").save(dst)
 
 
+CLOSE = 12.0      # thumbnail difference (0-255 mean) below which two frames count as matching
+
+
+def write_summary(out, conv, al, diff, ref_idx, skip_s=10.0):
+    """summary.json: a few numbers for batch tests (tools/batch-test.ps1 -Opera).
+    The first seconds are left out: the console shows its own logo while it boots."""
+    method, lag, corr = al[0], al[1], al[2]
+    j0 = min(int(skip_s * conv.fps), max(0, conv.n - 1))
+    d = diff[j0:]
+    ok = ~np.isnan(d)
+    res = {"aligned_by": method, "console_ahead_s": round(float(lag), 3), "align_score": round(float(corr), 3),
+           "frames_compared": int(ok.sum())}
+    if ok.sum():
+        dv = d[ok]
+        worst = int(np.nanargmax(d)) + j0
+        res.update({"mean_diff": round(float(dv.mean()), 2), "median_diff": round(float(np.median(dv)), 2),
+                    "matching_pct": round(100.0 * float((dv < CLOSE).mean()), 1),
+                    "worst_frame": worst + 1, "worst_console_frame": int(ref_idx[worst]) + 1,
+                    "worst_diff": round(float(diff[worst]), 2)})
+    with open(os.path.join(out, "summary.json"), "w") as f:
+        json.dump(res, f, indent=1)
+    return res
+
+
 def analyze(ref_dir, conv_dir, out, title="Comparison", snapper=None):
     os.makedirs(out, exist_ok=True)
     ref, conv = Rec(ref_dir), Rec(conv_dir)
@@ -589,6 +614,7 @@ def analyze(ref_dir, conv_dir, out, title="Comparison", snapper=None):
     rate_ref, rate_conv = rate_over_time(ref), rate_over_time(conv)
     files = plot_all(out, ref, conv, method, lag, local, diff, snd_pair, rate_ref, rate_conv, moments)
     write_report(out, ref, conv, al, files, rate_ref, rate_conv, diff, moments, pairs, snd, title)
+    write_summary(out, conv, al, diff, ref_idx)
     print(f"aligned by {method}: console ahead {lag:+.2f} s (score {corr:.2f}; sound {alt[0]:+.2f}/{alt[1]:.2f}, "
           f"picture {alt[2]:+.2f}/{alt[3]:.2f}); {len(local)} windows; report: {os.path.join(out, 'report.html')}")
     return al

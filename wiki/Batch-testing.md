@@ -64,6 +64,8 @@ PowerShell prompt:
 | `-Frames 9000` | Runs each game longer (60 frames = 1 second) |
 | `-TimeoutMinutes 20` | Time limit per game |
 | `-ConvertTimeoutMinutes 90` | Time limit per conversion |
+| `-Opera` | Also runs each disc in the Opera emulator with the same buttons and scores how closely the pictures match (the OperaMatch column: % of frames that look the same after the console's boot logo; each game links its comparison report). Needs `tools\reference\Setup-Reference.ps1` run once. About three times slower |
+| `-OperaTimeoutMinutes 45` | Time limit per Opera comparison |
 
 ## Antivirus
 

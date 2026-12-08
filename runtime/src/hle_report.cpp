@@ -233,10 +233,19 @@ std::string Portfolio::write_report(const std::string& ended, uint32_t screen_ch
             }
         }
         // the problems most likely to matter, in short
+        // Left out of the short list (still in the full list above): a save
+        // file not there yet (every first start looks for its saves), and, for
+        // a game still reading the controller, a failed AllocMem (Doom and
+        // Fatty Bear size their memory by asking until one fails). These made
+        // most "Log problems" of a batch. TDORT_OLD_REPORT_NOTES=1: list them.
+        static const bool old_notes = std::getenv("TDORT_OLD_REPORT_NOTES") != nullptr;
+        const bool waiting = verdict.rfind("WAITING", 0) == 0;
         std::string notes;
         for (auto& p : rt.problems) {
             if (p.first.find("not found") == std::string::npos && p.first.find("out of memory") == std::string::npos &&
                 p.first.find("unimplemented") == std::string::npos && p.first.find("not supported") == std::string::npos) continue;
+            if (!old_notes && p.first.find("(NVRAM)") != std::string::npos) continue;
+            if (!old_notes && waiting && p.first.rfind("AllocMem(", 0) == 0) continue;
             if (notes.size() > 200) { notes += " ..."; break; }
             notes += (notes.empty() ? "" : " | ") + p.first.substr(0, 90);
         }

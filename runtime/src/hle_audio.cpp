@@ -16,8 +16,6 @@ namespace tdort {
 using namespace abi;
 
 namespace {
-enum : uint8_t { kAuTemplate = 1, kAuInstrument = 2, kAuKnob = 3, kAuSample = 4, kAuCue = 5, kAuEnvelope = 6,
-                 kAuAttachment = 7, kAuTuning = 8 };
 enum : uint32_t {
     kAfAmplitude = 10, kAfRate = 11, kAfName = 12, kAfPitch = 14, kAfVelocity = 15, kAfTemplate = 16,
     kAfInstrument = 17, kAfWidth = 22, kAfChannels = 23, kAfFrames = 24, kAfBaseNote = 25, kAfDetune = 26,
@@ -167,7 +165,7 @@ void Portfolio::load_vpp_tables(int32_t ins, const std::string& name) {
 
 int32_t Portfolio::audio_instrument(int32_t tmpl) {
     auto it = templates_.find(tmpl);
-    if (it == templates_.end()) return kErrBadItem;
+    if (it == templates_.end()) return kErrAudioBadItem;
     const int32_t ins = audio_new(kAuInstrument, it->second);
     rt.audio->add_instrument(ins, it->second);
     if (Audio::Instrument* ai = rt.audio->instrument(ins); ai && ai->vpp) load_vpp_tables(ins, it->second);
@@ -301,7 +299,7 @@ int32_t Portfolio::attach(int32_t ins, int32_t sample, int32_t envelope, const s
     if (!rt.audio->instrument(ins)) {
         // An attachment to an instrument template applies to every instrument
         // later made from it (Dragon Lore attaches its sound buffer this way).
-        if (!templates_.count(ins)) return kErrBadItem;
+        if (!templates_.count(ins)) return kErrAudioBadItem;
         const int32_t item = audio_new(kAuAttachment, fifo);
         template_attach_[ins].push_back({item, sample, envelope, fifo, flags, start_at});
         return item;
@@ -511,7 +509,7 @@ void Portfolio::install_audio(std::map<int32_t, HleFn>& av) {
 
     // ---- knobs
     av[-4] = [this](Cpu*) {                                  // GrabKnob(ins, name)
-        if (!rt.audio->instrument(int32_t(arg(0)))) { c.r[0] = uint32_t(kErrBadItem); return; }
+        if (!rt.audio->instrument(int32_t(arg(0)))) { c.r[0] = uint32_t(kErrAudioBadItem); return; }
         const std::string n = rstr(arg(1));
         const int32_t k = audio_new(kAuKnob, n);
         knobs_[k] = {int32_t(arg(0)), n};
@@ -728,7 +726,7 @@ void Portfolio::install_audio_swis() {
     A(36, "ReadProbe", [this](Cpu*) { if (guest_range_ok(arg(1), 4)) w32(arg(1), 0); c.r[0] = 0; });
     auto knob_tweak = [this](Cpu*) {
         auto k = knobs_.find(int32_t(arg(0)));
-        if (k == knobs_.end()) { c.r[0] = uint32_t(kErrBadItem); return; }
+        if (k == knobs_.end()) { c.r[0] = uint32_t(kErrAudioBadItem); return; }
         rt.audio->set_knob(k->second.first, k->second.second, int32_t(arg(1)));
         rt.audio->last_tweak = int32_t(arg(1));
         c.r[0] = 0;
@@ -745,12 +743,21 @@ void Portfolio::install_audio_swis() {
             else if (t == kAfVelocity) vel = int32_t(a);
             else if (t == kAfFrequency) freq = a;
         });
-        if (!rt.audio->instrument(int32_t(arg(0)))) { c.r[0] = uint32_t(kErrBadItem); return; }
+        if (!rt.audio->instrument(int32_t(arg(0)))) { c.r[0] = uint32_t(kErrAudioBadItem); return; }
         rt.audio->start(int32_t(arg(0)), amp, rate, pitch, vel, freq);
         c.r[0] = 0;
     });
-    A(2, "ReleaseInstrument", [this](Cpu*) { rt.audio->release(int32_t(arg(0))); c.r[0] = 0; });
-    A(3, "StopInstrument", [this](Cpu*) { rt.audio->stop(int32_t(arg(0))); c.r[0] = 0; });
+    // The folio checks the item first: a call with something that is not an
+    // instrument (or attachment) returns AF_ERR_BADITEM instead of doing
+    // nothing and succeeding. TDORT_OLD_AUDIO_RULES=1: succeed as before.
+    auto bad = [this](int32_t n, uint8_t type, const char* call) {
+        if (old_audio_rules() || audio_item(n, type)) return false;
+        refused(call, type == kAuInstrument ? "not an instrument" : "not an attachment");
+        c.r[0] = uint32_t(kErrAudioBadItem);
+        return true;
+    };
+    A(2, "ReleaseInstrument", [this, bad](Cpu*) { if (bad(int32_t(arg(0)), kAuInstrument, "ReleaseInstrument")) return; rt.audio->release(int32_t(arg(0))); c.r[0] = 0; });
+    A(3, "StopInstrument", [this, bad](Cpu*) { if (bad(int32_t(arg(0)), kAuInstrument, "StopInstrument")) return; rt.audio->stop(int32_t(arg(0))); c.r[0] = 0; });
     A(4, "TuneInsTemplate", [this](Cpu*) { c.r[0] = 0; });
     A(5, "TuneInstrument", [this](Cpu*) { c.r[0] = 0; });
     A(8, "ConnectInstruments", [this](Cpu*) {
@@ -778,18 +785,18 @@ void Portfolio::install_audio_swis() {
         if (arg(1)) set_audio_rate(uint32_t((44100ull << 16) / arg(1)));
         c.r[0] = 0;
     });
-    A(18, "StartAttachment", [this](Cpu*) { rt.audio->start_attachment(int32_t(arg(0))); c.r[0] = 0; });
-    A(19, "ReleaseAttachment", [this](Cpu*) { rt.audio->release_attachment(int32_t(arg(0))); c.r[0] = 0; });
-    A(20, "StopAttachment", [this](Cpu*) { rt.audio->stop_attachment(int32_t(arg(0))); c.r[0] = 0; });
+    A(18, "StartAttachment", [this, bad](Cpu*) { if (bad(int32_t(arg(0)), kAuAttachment, "StartAttachment")) return; rt.audio->start_attachment(int32_t(arg(0))); c.r[0] = 0; });
+    A(19, "ReleaseAttachment", [this, bad](Cpu*) { if (bad(int32_t(arg(0)), kAuAttachment, "ReleaseAttachment")) return; rt.audio->release_attachment(int32_t(arg(0))); c.r[0] = 0; });
+    A(20, "StopAttachment", [this, bad](Cpu*) { if (bad(int32_t(arg(0)), kAuAttachment, "StopAttachment")) return; rt.audio->stop_attachment(int32_t(arg(0))); c.r[0] = 0; });
     A(21, "LinkAttachments", [this](Cpu*) {
         Audio::Attachment* a = rt.audio->attachment(int32_t(arg(0)));
-        if (!a) { c.r[0] = uint32_t(kErrBadItem); return; }
+        if (!a) { c.r[0] = uint32_t(kErrAudioBadItem); return; }
         a->next = int32_t(arg(1));
         c.r[0] = 0;
     });
     A(22, "MonitorAttachment", [this](Cpu*) {               // (attachment, cue, index)
         Audio::Attachment* a = rt.audio->attachment(int32_t(arg(0)));
-        if (!a) { c.r[0] = uint32_t(kErrBadItem); return; }
+        if (!a) { c.r[0] = uint32_t(kErrAudioBadItem); return; }
         a->cue = int32_t(arg(1)); a->cue_at = int32_t(arg(2));
         c.r[0] = 0;
     });
@@ -799,14 +806,14 @@ void Portfolio::install_audio_swis() {
     // there is none (the music library then makes a new one).
     A(24, "AbandonInstrument", [this](Cpu*) {
         const int32_t ins = int32_t(arg(0));
-        if (!rt.audio->instrument(ins)) { c.r[0] = uint32_t(kErrBadItem); return; }
+        if (!rt.audio->instrument(ins)) { c.r[0] = uint32_t(kErrAudioBadItem); return; }
         rt.audio->stop(ins);
         abandoned_.insert(ins);
         c.r[0] = 0;
     });
     A(25, "AdoptInstrument", [this](Cpu*) {
         const int32_t tmpl = int32_t(arg(0));
-        if (!templates_.count(tmpl)) { c.r[0] = uint32_t(kErrBadItem); return; }
+        if (!templates_.count(tmpl)) { c.r[0] = uint32_t(kErrAudioBadItem); return; }
         if (std::getenv("TDORT_OLD_ADOPT")) { c.r[0] = uint32_t(audio_instrument(tmpl)); return; }
         for (auto it = abandoned_.begin(); it != abandoned_.end(); ++it) {
             auto t = ins_template_.find(*it);
@@ -829,17 +836,19 @@ void Portfolio::install_audio_swis() {
         }
         c.r[0] = 0;
     });
-    A(28, "PauseInstrument", [this](Cpu*) {
+    A(28, "PauseInstrument", [this, bad](Cpu*) {
+        if (bad(int32_t(arg(0)), kAuInstrument, "PauseInstrument")) return;
         if (Audio::Instrument* in = rt.audio->instrument(int32_t(arg(0)))) in->paused = true;
         c.r[0] = 0;
     });
-    A(29, "ResumeInstrument", [this](Cpu*) {
+    A(29, "ResumeInstrument", [this, bad](Cpu*) {
+        if (bad(int32_t(arg(0)), kAuInstrument, "ResumeInstrument")) return;
         if (Audio::Instrument* in = rt.audio->instrument(int32_t(arg(0)))) in->paused = false;
         c.r[0] = 0;
     });
     A(30, "WhereAttachment", [this](Cpu*) {
         Audio::Attachment* a = rt.audio->attachment(int32_t(arg(0)));
-        if (!a) { c.r[0] = uint32_t(kErrBadItem); return; }
+        if (!a) { c.r[0] = uint32_t(kErrAudioBadItem); return; }
         // Portfolio returns a byte offset into the sample (an envelope gives
         // its segment index). Wing Commander III waits for it to reach the
         // sample's byte length. TDORT_OLD_WHERE_FRAMES returns frames.
@@ -849,7 +858,8 @@ void Portfolio::install_audio_swis() {
         else
             c.r[0] = uint32_t(a->pos);
     });
-    A(32, "BendInstrumentPitch", [this](Cpu*) {
+    A(32, "BendInstrumentPitch", [this, bad](Cpu*) {
+        if (bad(int32_t(arg(0)), kAuInstrument, "BendInstrumentPitch")) return;
         if (Audio::Instrument* in = rt.audio->instrument(int32_t(arg(0)))) in->bend = arg(1) / 65536.0;
         c.r[0] = 0;
     });

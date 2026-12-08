@@ -201,7 +201,7 @@ struct HiRow {
     uint32_t first, count;                // pixels in HiPool::pix
     uint8_t scale;
 };
-struct HiPix { uint16_t col, color; uint8_t bits, amv_r, amv_g, amv_b; };   // bits: 1 pmode, 2 msb
+struct HiPix { uint16_t col, color; uint8_t bits, amv_r, amv_g, amv_b; };   // bits: 1 pmode, 2 msb, 4-8 b0
 
 // ---- hi-res shadows -----------------------------------------------------------
 
@@ -453,6 +453,7 @@ static inline uint16_t row_blend(const RowBlend& b, const Gfx::PixelState& ps, u
     }
     if (out == 0 && b.fix_black) out = 0x0400;
     if (ps.msb && !b.old_msb) out |= 0x8000;
+    if (ps.b0 & 2) out = uint16_t((out & ~1u) | (ps.b0 & 1));
     return out;
 }
 static inline int64_t min4(const int64_t* v) { int64_t a = v[0] < v[1] ? v[0] : v[1], b = v[2] < v[3] ? v[2] : v[3]; return a < b ? a : b; }
@@ -574,12 +575,46 @@ static void hi_raster_row(const HiRow& r, const HiPix* pix, uint16_t* hi, int W,
         const int64_t minx = min4(X), maxx = max4(X);
         // Entirely outside the clip window: nothing to draw (the bounds below would be empty).
         if (maxx < cx0f - 65536 || minx >= cx1f) continue;
+        // A rotated or skewed quad goes row by row as at 1x (fill_quad):
+        // corners cut to whole shadow pixels, both ends of each row's span
+        // drawn. TDORT_OLD_QUAD_CENTRES=1: pixel centres, as before.
+        static const bool old_centres = std::getenv("TDORT_OLD_QUAD_CENTRES") != nullptr;
+        const bool aligned = Y[0] == Y[1] && Y[2] == Y[3] && X[0] == X[3] && X[1] == X[2];
+        if (!old_centres && !aligned) {
+            int64_t IX[4], IY[4];
+            for (int k = 0; k < 4; ++k) { IX[k] = X[k] >> 16; IY[k] = Y[k] >> 16; }
+            if (IX[0] == IX[1] && IX[1] == IX[2] && IX[2] == IX[3]) continue;
+            const int pm = p.bits & 1;
+            Gfx::PixelState ps{p.color, uint8_t(pm), p.amv_r, p.amv_g, p.amv_b, (p.bits & 2) != 0, uint8_t((p.bits >> 2) & 3)};
+            const bool nfb = needs_fb[pm];
+            const RowBlend& b = rb[pm];
+            const uint16_t flat = nfb ? 0 : row_blend(b, ps, 0, r.pixc, r.flags);
+            const int ytop = int(std::clamp<int64_t>(min4(IY), cy0, cy1)), ybot = int(std::clamp<int64_t>(max4(IY), cy0, cy1));
+            for (int yy = ytop; yy < ybot; ++yy) {
+                if (T > 1 && owner[size_t(yy)] != w) continue;
+                int64_t cross[4];
+                int n = 0;
+                for (int e = 0; e < 4; ++e) {
+                    const int f = (e + 1) & 3;
+                    const int u = IY[e] <= IY[f] ? e : f, d = u == e ? f : e;
+                    if (IY[u] == IY[d] || yy < IY[u] || yy >= IY[d]) continue;
+                    cross[n++] = (IX[d] - IX[u]) * (yy - IY[u]) / (IY[d] - IY[u]) + IX[u];
+                }
+                std::sort(cross, cross + n);
+                uint16_t* dst = hi + size_t(yy) * W;
+                for (int k = 0; k + 1 < n; k += 2) {
+                    const int xa = int(std::max<int64_t>(cross[k], cx0)), xb = int(std::min<int64_t>(cross[k + 1] + 1, cx1));
+                    for (int xx = xa; xx < xb; ++xx) dst[xx] = nfb ? row_blend(b, ps, dst[xx], r.pixc, r.flags) : flat;
+                }
+            }
+            continue;
+        }
         // No pixel centre (n + 0.5) inside the bounding box across or down: a
         // quad smaller than a pixel that falls between centres draws nothing
         // (far walls shrink many texels into each pixel).
         if (((maxy - 0x8000) >> 16) < ((miny - 0x8000 + 0xFFFF) >> 16) || ((maxx - 0x8000) >> 16) < ((minx - 0x8000 + 0xFFFF) >> 16)) continue;
         const int pm = p.bits & 1;
-        Gfx::PixelState ps{p.color, uint8_t(pm), p.amv_r, p.amv_g, p.amv_b, (p.bits & 2) != 0};
+        Gfx::PixelState ps{p.color, uint8_t(pm), p.amv_r, p.amv_g, p.amv_b, (p.bits & 2) != 0, uint8_t((p.bits >> 2) & 3)};
         const bool nfb = needs_fb[pm];
         const RowBlend& b = rb[pm];
         const uint16_t flat = nfb ? 0 : row_blend(b, ps, 0, r.pixc, r.flags);
@@ -745,7 +780,7 @@ void Gfx::drop_shadows() { pool_->discard(); shadows_.clear(); cur_ = -1; }
 
 uint16_t Gfx::process_state(const PixelState& p, uint16_t fb, uint32_t pixc, uint32_t flags) {
     Pixel px{};
-    px.color = p.color; px.pmode = p.pmode; px.amv_r = p.amv_r; px.amv_g = p.amv_g; px.amv_b = p.amv_b; px.msb = p.msb;
+    px.color = p.color; px.pmode = p.pmode; px.amv_r = p.amv_r; px.amv_g = p.amv_g; px.amv_b = p.amv_b; px.msb = p.msb; px.b0 = p.b0;
     return process_with(px, fb, pixc, flags);
 }
 
@@ -842,6 +877,44 @@ Gfx::Pixel Gfx::decode(uint32_t raw, int bpp, bool uncoded) const {
     // drew their empty pixels as black boxes. TDORT_PRE0_BGND=1: honour it.
     static const bool pre0_bgnd = std::getenv("TDORT_PRE0_BGND") != nullptr;
     p.transparent = p.color == 0 && !(pre0_bgnd && (r_.pre0 & kPre0Bgnd)) && !(flags & kBgnd);
+    // The CE control word (SetCEControl) of the bitmap drawn into decides the
+    // blue LSB of a decoded colour and the written pixel's top and bottom bits
+    // (V and H, which the display reads; bit 15 also bypasses a VDL colour
+    // table). Before, every bitmap was drawn as with CECONTROL_DEFAULT: Club
+    // 3DO, Creature Shock and Slam 'n Jam '95 clear B15POS (bit 15 always 0),
+    // Samurai Shodown and Shock Wave set ASCALL, Shockwave 2 clears it all.
+    // TDORT_OLD_CE_CONTROL=1: always the default.
+    static const bool old_ce = std::getenv("TDORT_OLD_CE_CONTROL") != nullptr;
+    if (!old_ce && ce_ != 0xE1500000u) {
+        const bool packed = flags & kPacked;
+        bool v = p.msb, h = p.color & 1;                 // the decoder's own V and H bits
+        // Blue LSB: the preamble's TLLSB for unpacked cels, CE control's PDCLSB for packed.
+        const uint32_t lsb_mode = packed ? (ce_ >> 20) & 3 : (r_.pre1 >> 12) & 3;
+        const uint16_t c = p.color;
+        const uint16_t lsb = lsb_mode == 0 ? 0 : lsb_mode == 1 ? (c & 1) : lsb_mode == 2 ? ((c >> 4) & 1) : ((c >> 5) & 1);
+        p.color = uint16_t((c & ~1u) | lsb);
+        // SWAPHV: H and V trade places (unless the preamble says NOSWAP).
+        if ((ce_ & 0x08000000u) && (packed || !(r_.pre1 & 0x00004000u))) std::swap(v, h);
+        switch (ce_ >> 30) {                              // B15POS
+        case 0: p.msb = false; break;
+        case 1: p.msb = true; break;
+        default: p.msb = v; break;
+        }
+        switch ((ce_ >> 28) & 3) {                        // B0POS
+        case 0: p.b0 = 2; break;
+        case 1: p.b0 = 3; break;
+        case 2: p.b0 = 0; break;                          // the pixel processor's bit
+        default: p.b0 = uint8_t(2 | (h ? 1 : 0)); break;
+        }
+    } else if (!old_ce && !(flags & kPacked)) {
+        // With the default control, an unpacked cel's TLLSB still applies.
+        const uint32_t lsb_mode = (r_.pre1 >> 12) & 3;
+        if (lsb_mode != 1) {
+            const uint16_t c = p.color;
+            const uint16_t lsb = lsb_mode == 0 ? 0 : lsb_mode == 2 ? ((c >> 4) & 1) : ((c >> 5) & 1);
+            p.color = uint16_t((c & ~1u) | lsb);
+        }
+    }
     return p;
 }
 
@@ -953,6 +1026,7 @@ uint16_t Gfx::process_with(const Pixel& p, uint16_t fb, uint32_t pixc, uint32_t 
     if (out == 0 && !(flags & kNoBlk)) out = 0x0400;   // keep "black" distinct from background
     static const bool old_msb = std::getenv("TDORT_OLD_FB_MSB") != nullptr;
     if (p.msb && !old_msb) out |= 0x8000;
+    if (p.b0 & 2) out = uint16_t((out & ~1u) | (p.b0 & 1));
     return out;
 }
 
@@ -986,7 +1060,22 @@ void Gfx::plot(const CelTarget& t, int x, int y, const Pixel& px) {
 // plain version, pixel by pixel through plot().
 void Gfx::fill_quad(const CelTarget& t, const Pixel& px, const int32_t (&x)[4], const int32_t (&y)[4]) {
     static const bool old_box0 = std::getenv("TDORT_OLD_QUAD_BOX") != nullptr;
-    if (!old_box0) {
+    // A rotated, skewed or perspective quad is drawn row by row: its corners
+    // are cut to whole pixels, each pixel row from the top corner down to (not
+    // including) the bottom one crosses two edges, and every pixel from the
+    // left crossing to the right one is drawn, both ends included. So a texel
+    // narrower than a pixel still marks the pixels it passes through, as on
+    // the console. Testing pixel centres dropped them: Battle Chess's thin
+    // slanted pieces and lines came out thinner than the console's, with gaps.
+    // TDORT_OLD_QUAD_CENTRES=1: test pixel centres, as before.
+    static const bool old_centres = std::getenv("TDORT_OLD_QUAD_CENTRES") != nullptr;
+    const bool aligned = y[0] == y[1] && y[2] == y[3] && x[0] == x[3] && x[1] == x[2];
+    const bool by_rows = !old_centres && !aligned;
+    if (by_rows) {
+        const int32_t X0 = x[0] >> 16, Y0 = y[0] >> 16;
+        if (X0 == (x[1] >> 16) && X0 == (x[2] >> 16) && X0 == (x[3] >> 16)) return;
+        if (Y0 == (y[1] >> 16) && Y0 == (y[2] >> 16) && Y0 == (y[3] >> 16)) return;
+    } else if (!old_box0) {
         // No pixel centre within the corners' extent (most quads: a source
         // pixel drawn smaller than a screen pixel): nothing to draw.
         const int32_t mnx = std::min(std::min(x[0], x[1]), std::min(x[2], x[3])), mxx = std::max(std::max(x[0], x[1]), std::max(x[2], x[3]));
@@ -1021,6 +1110,30 @@ void Gfx::fill_quad(const CelTarget& t, const Pixel& px, const int32_t (&x)[4], 
         ++pixels_written;
     };
     static const bool old_box = std::getenv("TDORT_OLD_QUAD_BOX") != nullptr;
+
+    if (by_rows) {
+        int32_t X[4], Y[4];
+        for (int i = 0; i < 4; ++i) { X[i] = x[i] >> 16; Y[i] = y[i] >> 16; }
+        const int ytop = std::max(std::min({Y[0], Y[1], Y[2], Y[3]}), ly);
+        const int ybot = std::min(std::max({Y[0], Y[1], Y[2], Y[3]}), hy);
+        for (int yy = ytop; yy < ybot; ++yy) {
+            int32_t cross[4];
+            int n = 0;
+            for (int e = 0; e < 4; ++e) {
+                const int f = (e + 1) & 3;
+                // from the edge's upper end, so both directions round alike
+                const int u = Y[e] <= Y[f] ? e : f, d = u == e ? f : e;
+                if (Y[u] == Y[d] || yy < Y[u] || yy >= Y[d]) continue;
+                cross[n++] = int32_t(int64_t(X[d] - X[u]) * (yy - Y[u]) / (Y[d] - Y[u]) + X[u]);
+            }
+            std::sort(cross, cross + n);
+            for (int k = 0; k + 1 < n; k += 2) {
+                const int xa = std::max(cross[k], lx), xb = std::min(cross[k + 1] + 1, hx);
+                for (int xx = xa; xx < xb; ++xx) put(xx, yy);
+            }
+        }
+        return;
+    }
 
     // Axis-aligned fast path (the common unrotated sprite)
     if (y[0] == y[1] && y[2] == y[3] && x[0] == x[3] && x[1] == x[2]) {
@@ -1188,7 +1301,7 @@ void Gfx::draw_one(const CelTarget& t, uint32_t src) {
             if (px.transparent) return;
             if (mapped) ++texels_mapped;
             if (hrow && col >= 0 && col < 65536) {
-                pool_->pix.push_back(HiPix{uint16_t(col), px.color, uint8_t((px.pmode ? 1 : 0) | (px.msb ? 2 : 0)), px.amv_r, px.amv_g, px.amv_b});
+                pool_->pix.push_back(HiPix{uint16_t(col), px.color, uint8_t((px.pmode ? 1 : 0) | (px.msb ? 2 : 0) | (px.b0 << 2)), px.amv_r, px.amv_g, px.amv_b});
                 ++hrow->count;
             }
             const int64_t c0 = col, c1 = col + 1;
@@ -1254,6 +1367,7 @@ void Gfx::draw_one(const CelTarget& t, uint32_t src) {
 
 int Gfx::draw_cels(const CelTarget& t, uint32_t ccb) {
     int drawn = 0;
+    ce_ = t.ce_control;
     // Blending against another buffer (SetReadAddress) is drawn at 1x only:
     // that buffer's hi-res copy isn't kept in step, and the destination's
     // copy picks the change up from memory (sync) before it is shown.

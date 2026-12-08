@@ -2155,6 +2155,7 @@ void Portfolio::note_open(const HleItem& it) {
     if (it.kind == ItemKind::Screen && !it.children.empty()) cur().opened.insert(it.children[0]);
 }
 bool Portfolio::old_gfx_rules() { static const bool v = std::getenv("TDORT_OLD_GFX_RULES") != nullptr; return v; }
+bool Portfolio::old_audio_rules() { static const bool v = std::getenv("TDORT_OLD_AUDIO_RULES") != nullptr; return v; }
 bool Portfolio::old_item_rules() { static const bool v = std::getenv("TDORT_OLD_ITEM_RULES") != nullptr; return v; }
 
 void Portfolio::defer_io(HleItem& ior, uint32_t frames) {

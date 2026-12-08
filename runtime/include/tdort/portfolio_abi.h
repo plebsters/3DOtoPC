@@ -230,6 +230,11 @@ inline const int32_t kErrGrafBadItem = kerr(0xD55B9001, 0x81010101),     // GRAF
                      kErrGrafMixedScreens = kerr(0xD55B911C, 0x81010101),// GRAFERR_MIXEDSCREENS
                      kErrGrafSgInUse = kerr(0xD55B9126, 0x81010101),     // GRAFERR_SGINUSE
                      kErrGrafSgNotInUse = kerr(0xD55B9127, 0x81010101);  // GRAFERR_SGNOTINUSE
+// The audio folio's errors (MAKEAERR: object 'F', id "Au"), as its calls return them.
+inline const int32_t kErrAudioBadItem = kerr(0xD52BF001, 0x81010101),     // AF_ERR_BADITEM
+                     kErrAudioBadPtr = kerr(0xD52BF009, 0x81010104),      // AF_ERR_BADPTR
+                     kErrAudioNotOwner = kerr(0xD52BF11C, 0x81010109),    // AF_ERR_NOTOWNER
+                     kErrAudioInUse = kerr(0xD52BF10F, 0x81010101);       // AF_ERR_INUSE
 constexpr int32_t kErrFsNotADirectory = int32_t(0xD556F102), kErrFsBadName = int32_t(0xD556F104),
                   kErrFsBadPtr = int32_t(0xD556F009);   // MakeFErr(ER_SEVER,ER_C_STND,ER_BadPtr)
 constexpr int32_t kErrFsNoFile = int32_t(0xD556F101),   // the file folio's "no such file" (MakeFErr(..., ER_Fs_NoFile)); games compare with it

@@ -58,14 +58,15 @@ static void test_cels(void) {
     for (int y = 0; y < 240; ++y) for (int x = 0; x < 320; ++x) setpx(x, y, 0x2108);
 
     /* 0: 16bpp uncoded 4x2 at (10,20)          1: 4bpp coded via PLUT, 2x scale at (40,40) */
-    setup(&ccb[0], F_BASE, src16, 10, 20, 1 << 20, 1 << 16, PIXC_NORMAL, (1 << 6) | 0x10 | 6, 3);
-    setup(&ccb[1], F_BASE | F_LDPLUT, src4, 40, 40, 2 << 20, 2 << 16, PIXC_NORMAL, (1 << 6) | 3, 3);
+    /* PRE1 0x1000 (TLLSB_PDC0): the blue LSB comes from the pixel, as in real cels */
+    setup(&ccb[0], F_BASE, src16, 10, 20, 1 << 20, 1 << 16, PIXC_NORMAL, (1 << 6) | 0x10 | 6, 0x1003);
+    setup(&ccb[1], F_BASE | F_LDPLUT, src4, 40, 40, 2 << 20, 2 << 16, PIXC_NORMAL, (1 << 6) | 3, 0x1003);
     /* 2: packed 8bpp coded: 3 literal, 2 transparent, 4 repeated   3: average blend 1x1 */
     setup(&ccb[2], F_BASE | F_LDPLUT | F_PACKED, srcpk, 100, 100, 1 << 20, 1 << 16, PIXC_NORMAL, 5, 0);
-    setup(&ccb[3], F_BASE, src1, 200, 50, 1 << 20, 1 << 16, PIXC_AVERAGE, 0x10 | 6, 0);
+    setup(&ccb[3], F_BASE, src1, 200, 50, 1 << 20, 1 << 16, PIXC_AVERAGE, 0x10 | 6, 0x1000);
     /* 4: mirrored (negative HDX) from x=250          5: clipped at the right edge */
-    setup(&ccb[4], F_BASE, src16, 250, 60, -(1 << 20), 1 << 16, PIXC_NORMAL, (1 << 6) | 0x10 | 6, 3);
-    setup(&ccb[5], F_BASE | F_LAST, src16, 318, 80, 1 << 20, 1 << 16, PIXC_NORMAL, (1 << 6) | 0x10 | 6, 3);
+    setup(&ccb[4], F_BASE, src16, 250, 60, -(1 << 20), 1 << 16, PIXC_NORMAL, (1 << 6) | 0x10 | 6, 0x1003);
+    setup(&ccb[5], F_BASE | F_LAST, src16, 318, 80, 1 << 20, 1 << 16, PIXC_NORMAL, (1 << 6) | 0x10 | 6, 0x1003);
     for (int i = 0; i < 5; ++i) ccb[i].next = &ccb[i + 1];
 
     CHECK(1, DrawCels(bitmap, &ccb[0]) == 0);
@@ -78,6 +79,17 @@ static void test_cels(void) {
     CHECK(5, px(200, 50) == 0x4C84);    /* (31+8)/2, (0+8)/2, (0+8)/2 */
     CHECK(6, px(249, 60) == 0x7C00 && px(246, 60) == 0x7FFF && px(250, 60) == 0x2108);
     CHECK(7, px(318, 80) == 0x7C00 && px(319, 80) == 0x03E0);
+    /* CE control (SetCEControl, vector -38): B15POS_1 and B0POS_1 set bits 15
+     * and 0 of every pixel written; TLLSB_0 clears a pixel's own blue LSB. */
+    typedef s32 (*SetCE)(Item, u32, u32);
+    CHECK(16, ((SetCE)gb[-38])(bitmap, 0x50000000u, 0xF0000000u) == 0);
+    ccb[0].flags |= F_LAST; ccb[0].x = 10 << 16; ccb[0].y = 120 << 16;
+    DrawCels(bitmap, &ccb[0]);
+    CHECK(16, px(10, 120) == 0xFC01 && px(11, 120) == 0x83E1);
+    ((SetCE)gb[-38])(bitmap, 0xE1500000u, 0xFFFFFFFFu);
+    ccb[0].pre1 = 3; ccb[0].y = 130 << 16;
+    DrawCels(bitmap, &ccb[0]);
+    CHECK(16, px(12, 130) == 0x001E && px(13, 130) == 0x7FFE);
 }
 
 /* ------------------------------------------------------ threads + timer */

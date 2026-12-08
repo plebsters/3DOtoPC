@@ -21,6 +21,10 @@
 
 namespace tdort {
 
+// Audio folio item types (the node subtypes the folio gives its items).
+enum : uint8_t { kAuTemplate = 1, kAuInstrument = 2, kAuKnob = 3, kAuSample = 4, kAuCue = 5, kAuEnvelope = 6,
+                 kAuAttachment = 7, kAuTuning = 8 };
+
 enum class ItemKind { Generic, Folio, Task, Device, File, IOReq, MsgPort, Message, ScreenGroup, Screen, Bitmap, Semaphore };
 
 struct HleItem {
@@ -286,6 +290,9 @@ private:
         return tasks_.empty() || !it.owner_task || it.owner_task == cur().item || cur().opened.count(it.num) > 0;
     }
     static bool old_gfx_rules();    // TDORT_OLD_GFX_RULES
+    static bool old_audio_rules();  // TDORT_OLD_AUDIO_RULES
+    // An audio folio item of that type (kAu...), or null.
+    HleItem* audio_item(int32_t n, uint8_t type) { HleItem* it = item(n); return it && it->subsys == abi::kSubsysAudio && it->type == type ? it : nullptr; }
     void note_open(const HleItem& it);
     int32_t draw_cels_checked(int32_t bitmap_item, uint32_t ccb);
     int32_t draw_screen_cels_checked(int32_t screen_item, uint32_t ccb);

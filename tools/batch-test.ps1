@@ -17,6 +17,10 @@
 #           -Rerun             test games again even if they have results
 #           -Only "Gex*"       only games whose name matches this pattern
 #           -NoPause           do not wait for Enter at the end
+#           -Opera             also run each disc in the Opera emulator (tools\reference,
+#                              set up with Setup-Reference.ps1) with the same buttons and
+#                              score how closely the pictures match (slower: about 3x)
+#           -OperaTimeoutMinutes 30  stop a comparison that takes longer than this
 
 param(
     [Parameter(Position = 0, ValueFromRemainingArguments = $true)][string[]]$Inputs,
@@ -25,7 +29,9 @@ param(
     [int]$ConvertTimeoutMinutes = 60,
     [switch]$Rerun,
     [string]$Only = '*',
-    [switch]$NoPause
+    [switch]$NoPause,
+    [switch]$Opera,
+    [int]$OperaTimeoutMinutes = 30
 )
 
 $ErrorActionPreference = 'Continue'
@@ -173,16 +179,16 @@ $snapFrames = @(600, [int]($Frames * 0.35), [int]($Frames * 0.6), [int]($Frames 
 # Buttons: nothing for the first 30 s (logos, intros, attract mode), then a
 # routine every 2.5 s that gets most games through title screens and menus.
 $routine = @('P', 'A', 'A', 'C', 'D', 'A', 'P', 'A', 'r', 'A', 'B', 'A')
-# Play/Pause after the first press goes in pairs, a second press a second
-# later: it is Start on title screens but Pause in play, and single presses
-# left whether a game ended paused to chance (Sewer Shark and ESPN Tennis
-# were reported stuck for 15 s on their pause screens).
+# Play/Pause is Start on title screens but Pause in play. Pressing it in
+# pairs (Dec 7 batch) only moved which games ended paused, so presses are
+# single again and the game watches for a pause screen instead
+# (TDORT_AUTO_RESUME, set below): when the picture freezes right after a
+# Play/Pause press, it presses Play/Pause once more.
 $press = @()
 $i = 0
 for ($f = 1800; $f -lt $Frames - 60; $f += 150) {
     $b = $routine[$i % $routine.Count]
     $press += "$f-$($f + 6):$b"
-    if ($b -eq 'P' -and $i -gt 0 -and $f + 66 -lt $Frames - 60) { $press += "$($f + 60)-$($f + 66):P" }
     $i++
 }
 $pressSpec = $press -join ','
@@ -239,6 +245,21 @@ function Get-LogFacts([string]$log) {
     return $facts
 }
 
+# ---------------------------------------------------------------- Opera (optional)
+$operaReady = $false
+$refDir = Join-Path $Root 'tools\reference'
+$py = if (Get-Command py -ErrorAction SilentlyContinue) { @('py', '-3') } else { @('python') }
+if ($Opera) {
+    # (compare.py finds the Opera core itself: tools\reference\core or RetroArch's cores.)
+    $need = @((Join-Path $refDir 'ref_runner.exe'), (Join-Path $refDir 'bios\panafz1.bin'))
+    $missing = @($need | Where-Object { -not (Test-Path -LiteralPath $_) })
+    if (-not (Get-Command $py[0] -ErrorAction SilentlyContinue)) { $missing += 'Python' }
+    if ($missing.Count) {
+        $list = $missing -join ', '
+        Fail "-Opera needs the reference tools: run tools\reference\Setup-Reference.ps1 first (missing: $list). Testing without it."
+    } else { $operaReady = $true; Write-Host 'Each game is also compared with the Opera emulator.' }
+}
+
 # ---------------------------------------------------------------- run
 $n = 0
 foreach ($job in $jobs) {
@@ -258,7 +279,7 @@ foreach ($job in $jobs) {
     $started = Get-Date
     $srcName = if ($job.Extra.Count) { "$($job.Item.Name) (+$($job.Extra.Count) more disc$(if ($job.Extra.Count -gt 1) {'s'}))" } else { $job.Item.Name }
     $res = [ordered]@{ Game = $name; Source = $srcName; Status = ''; Detail = ''; Frames = 0; Cels = 0;
-                       ScreenChanges = ''; Minutes = 0; Diagnosis = ''; Problems = @() }
+                       ScreenChanges = ''; Minutes = 0; Diagnosis = ''; Problems = @(); OperaMatch = ''; OperaDiff = '' }
 
     Step "[$n/$($jobs.Count)] $name  ($($job.Item.Name))"
     # A converted game takes a few hundred MB (its build and the disc's files).
@@ -335,12 +356,13 @@ foreach ($job in $jobs) {
         $env:TDORT_FRAMES = "$Frames"
         $env:TDORT_SNAP = ($snapFrames -join ',')
         $env:TDORT_PRESS = $pressSpec
+        $env:TDORT_AUTO_RESUME = '1'
         $env:TDORT_AUDIO_STATUS = '1'          # status lines for the whole run, not just the first minute
         $p = Start-Process -FilePath $exe -ArgumentList '--headless' -WorkingDirectory $out -PassThru -WindowStyle Hidden
         $null = $p.Handle                       # needed for ExitCode to be readable after it ends
         $finished = $p.WaitForExit($TimeoutMinutes * 60 * 1000)
         if (-not $finished) { try { $p.Kill() } catch {} ; Start-Sleep -Seconds 1 }
-        Remove-Item Env:TDORT_FRAMES, Env:TDORT_SNAP, Env:TDORT_PRESS, Env:TDORT_AUDIO_STATUS -ErrorAction SilentlyContinue
+        Remove-Item Env:TDORT_FRAMES, Env:TDORT_SNAP, Env:TDORT_PRESS, Env:TDORT_AUTO_RESUME, Env:TDORT_AUDIO_STATUS -ErrorAction SilentlyContinue
 
         $facts = Get-LogFacts $log
         $res.Frames = $facts.Frames; $res.Cels = $facts.Cels; $res.Problems = $facts.Problems
@@ -394,6 +416,35 @@ foreach ($job in $jobs) {
             $res.Problems = @($res.Problems | Where-Object { $_ -notmatch '^AllocMem\(' })
         }
         if ($res.Status -ne 'Running') { Copy-Item -LiteralPath $convLog -Destination $resDir -ErrorAction SilentlyContinue }
+
+        # -Opera: the same disc and buttons in the Opera emulator, lined up by
+        # sound and picture (compare.py run); summary.json gives how many
+        # frames look the same (small thumbnails) once the console has booted.
+        if ($operaReady -and $job.Item -is [System.IO.FileInfo]) {
+            Write-Host 'Comparing with the Opera emulator...'
+            $cmpOut = Join-Path $resDir 'opera'
+            $pyPre = if ($py.Count -gt 1) { @($py[1..($py.Count - 1)]) } else { @() }
+            $cmpArgs = $pyPre + @((Join-Path $refDir 'compare.py'), 'run', '--game', $exe, '--disc', $job.Item.FullName,
+                                                      '--frames', "$Frames", '--press', $pressSpec, '--out', $cmpOut, '--title', $name)
+            $cmpArgs = @($cmpArgs | Where-Object { $_ -ne $null -and $_ -ne '' })
+            $qa = ($cmpArgs | ForEach-Object { if ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ } }) -join ' '
+            $cmpLog = Join-Path $resDir 'opera.log'
+            $op = Start-Process -FilePath $py[0] -ArgumentList $qa -PassThru -NoNewWindow -RedirectStandardOutput $cmpLog -RedirectStandardError "$cmpLog.err"
+            $null = $op.Handle
+            if (-not $op.WaitForExit($OperaTimeoutMinutes * 60 * 1000)) { & taskkill.exe /PID $op.Id /T /F *> $null }
+            if (Test-Path -LiteralPath "$cmpLog.err") { Get-Content -LiteralPath "$cmpLog.err" | Add-Content -LiteralPath $cmpLog; Remove-Item -LiteralPath "$cmpLog.err" }
+            $sum = Join-Path $cmpOut 'summary.json'
+            if (Test-Path -LiteralPath $sum) {
+                $sj = Get-Content -LiteralPath $sum -Raw | ConvertFrom-Json
+                $res.OperaMatch = $sj.matching_pct; $res.OperaDiff = $sj.mean_diff
+                Write-Host "Opera: $($sj.matching_pct)% of frames match (mean difference $($sj.mean_diff))"
+            } else { $res.OperaMatch = 'failed'; Write-Host 'Opera comparison failed (see opera.log)' -ForegroundColor Yellow }
+            # The recordings (about 70 MB a game) stay out of the results zip;
+            # the report, its pictures and summary.json are what is sent back.
+            foreach ($d in 'converted', 'emulator', 'probe_converted', 'probe_emulator') {
+                Remove-Item -LiteralPath (Join-Path $cmpOut $d) -Recurse -Force -ErrorAction SilentlyContinue
+            }
+        }
     }
     $res.Minutes = [Math]::Round(((Get-Date) - $started).TotalMinutes, 1)
     $color = switch ($res.Status) { 'Running' { 'Green' } 'Waiting for input' { 'Green' } 'Screen stuck' { 'Yellow' } default { 'Red' } }
@@ -409,7 +460,7 @@ $all = @(Get-ChildItem -LiteralPath $results -Directory | ForEach-Object {
         if (Test-Path $f) { Get-Content -LiteralPath $f -Raw | ConvertFrom-Json }
     } | Sort-Object Game)
 
-$all | Select-Object Game, Status, Detail, Diagnosis, Frames, Cels, ScreenChanges, Minutes, Source,
+$all | Select-Object Game, Status, Detail, Diagnosis, Frames, Cels, ScreenChanges, Minutes, OperaMatch, OperaDiff, Source,
     @{ n = 'Problems'; e = { ($_.Problems -join ' | ') } } |
     Export-Csv -LiteralPath (Join-Path $results 'summary.csv') -NoTypeInformation -Encoding UTF8
 
@@ -435,7 +486,10 @@ $rows = foreach ($r in $all) {
              Sort-Object { [int]($_.BaseName -replace '\D', '') } |
              ForEach-Object { "<img src=`"$($r.Game)/$($_.Name)`" title=`"$($_.BaseName)`">" }) -join ''
     $cls = switch ($r.Status) { 'Running' { 'ok' } 'Waiting for input' { 'ok' } 'Screen stuck' { 'warn' } default { 'bad' } }
-    "<tr><td><b>$(& $enc $r.Game)</b><br><small>$(& $enc $r.Source)</small></td><td class=$cls>$(& $enc $r.Status)</td><td>$(& $enc $r.Detail)$(if ($r.Diagnosis -and $r.Status -ne 'Running') { "<br><small class=diag>$(& $enc $r.Diagnosis)</small>" })<br><small>frame $($r.Frames), $($r.Cels) sprites, $($r.Minutes) min</small></td><td class=imgs>$imgs</td></tr>"
+    # -Opera runs: a link to the game's comparison report (built here, not inside the row's string)
+    $operaLink = ''
+    if ("$($r.OperaMatch)" -ne '') { $operaLink = ', <a href="' + $r.Game + '/opera/report.html">Opera match ' + $r.OperaMatch + '%</a>' }
+    "<tr><td><b>$(& $enc $r.Game)</b><br><small>$(& $enc $r.Source)</small></td><td class=$cls>$(& $enc $r.Status)</td><td>$(& $enc $r.Detail)$(if ($r.Diagnosis -and $r.Status -ne 'Running') { "<br><small class=diag>$(& $enc $r.Diagnosis)</small>" })<br><small>frame $($r.Frames), $($r.Cels) sprites, $($r.Minutes) min$operaLink</small></td><td class=imgs>$imgs</td></tr>"
 }
 $html = @"
 <!DOCTYPE html><html><head><meta charset="utf-8"><title>3DO to PC batch test</title>

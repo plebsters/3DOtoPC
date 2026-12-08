@@ -18,6 +18,8 @@ struct CelTarget {
     uint32_t read_buffer = 0;
     int32_t  read_width = 0;
     int32_t  clip_x = 0, clip_y = 0, clip_w = 320, clip_h = 240;
+    // The bitmap's cel engine control word (SetCEControl; CECONTROL_DEFAULT).
+    uint32_t ce_control = 0xE1500000;
 };
 
 class Gfx {
@@ -97,11 +99,13 @@ private:
         int32_t  xpos = 0, ypos = 0, hdx = 1 << 20, hdy = 0, vdx = 0, vdy = 1 << 16, hddx = 0, hddy = 0;
         uint16_t plut[32] = {};
     } r_;
+    uint32_t ce_ = 0xE1500000;           // the target bitmap's CE control (draw_cels)
 
-    struct Pixel { uint16_t color; uint8_t pmode; uint8_t amv_r, amv_g, amv_b; bool transparent; bool msb; };
+    // b0: the written pixel's bit 0 (see CE control): 0 the pixel processor's, 2 a forced 0, 3 a forced 1.
+    struct Pixel { uint16_t color; uint8_t pmode; uint8_t amv_r, amv_g, amv_b; bool transparent; bool msb; uint8_t b0 = 0; };
 public:
     // A decoded pixel as the pixel processor needs it (for the shadow workers).
-    struct PixelState { uint16_t color; uint8_t pmode, amv_r, amv_g, amv_b; bool msb; };
+    struct PixelState { uint16_t color; uint8_t pmode, amv_r, amv_g, amv_b; bool msb; uint8_t b0 = 0; };
     static uint16_t process_state(const PixelState& p, uint16_t fb, uint32_t pixc, uint32_t flags);
 private:
     static uint16_t process_with(const Pixel& p, uint16_t fb, uint32_t pixc, uint32_t flags);

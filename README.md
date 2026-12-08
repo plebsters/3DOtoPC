@@ -546,6 +546,7 @@ Environment variables:
 | `TDORT_FRAMES=n` | headless: stop after n frames (default 600) |
 | `TDORT_SNAP=300,600` | headless: save `snap_<frame>.bmp` of the screen at those frames |
 | `TDORT_PRESS=1900-1906:P,2100:A` | headless: hold buttons on frame ranges (U D L R A B C P=Play X=Stop l r); `@file` reads them from a file, one or more a line, `#` comments |
+| `TDORT_AUTO_RESUME=1` | batch tests: when the picture freezes right after a Play/Pause press (a pause screen), press Play/Pause once more; logged as `test input:` |
 | `TDORT_RECORD_INPUT=file` | write the buttons held on each frame to that file in the `TDORT_PRESS` format, to replay later (the Compare tab uses it); loading a save state ends the recording |
 | `TDORT_WAV=file.wav` | headless: record the sound |
 | `TDORT_RECORD=dir` | headless: record a hash and thumbnail of every frame, the sound and the `TDORT_SNAP` pictures into that folder, for `tools/reference/compare.py` |
@@ -601,7 +602,11 @@ Environment variables:
 | `TDORT_OLD_CUE_ALLOC=1` | an audio cue gets its signal the first time it fires, from the top bit down (the console gives the creating task's lowest free bit when the cue is made) |
 | `TDORT_OLD_GFX_RULES=1` | graphics calls skip the console's checks: drawing into, displaying or changing a screen or bitmap the task neither owns nor opened; Add/RemoveScreenGroup always succeed; pixels are bounded by the whole bitmap rather than the clip window; SetCEControl stores nothing |
 | `TDORT_OLD_GFX_PRIMS=1` | FillRect plots the rectangle directly instead of drawing it as a cel, as the console does (a rectangle given right to left drew nothing) |
-| `TDORT_CEL_DRAWTO=1` | DrawTo draws its line as a cel, as the console does (off by default: the cel engine draws such thin cels thinner than the console) |
+| `TDORT_OLD_REPORT_NOTES=1` | the diagnosis verdict's "Log problems" also lists missing save files and, for a game waiting for input, failed AllocMem calls |
+| `TDORT_OLD_AUDIO_RULES=1` | audio calls given a wrong item succeed as before (Release/Stop/Pause/Resume/BendInstrument, Start/Release/StopAttachment), and SignalAtTime / AbortTimerCue / SleepUntilTime take any cue, posted any number of times |
+| `TDORT_OLD_CE_CONTROL=1` | draw into every bitmap as with the default CE control word, and ignore the preamble's blue-LSB setting (TLLSB) |
+| `TDORT_OLD_DRAWTO=1` | DrawTo draws a plain one-pixel line instead of the console's skewed one-pixel cel |
+| `TDORT_OLD_QUAD_CENTRES=1` | rotated, skewed and perspective cels fill only the pixels whose centres they cover, as before (thin ones came out thinner than the console's) |
 | `TDORT_OLD_FILE_RULES=1` | file calls as before: no `{this\|that}` alternatives in paths, every failed lookup ER_Fs_NoFile, reads of any length, a read starting past the end of a file fails, CMD_STATUS without driver/family/flags, FSSTAT on the disc reports its size |
 | `TDORT_OLD_BROKER=1` | the event broker as before: every listener gets every pad event, no focus, at most 4 unanswered messages per listener, events dropped silently |
 | `TDORT_OLD_DISPLAY_WIDTH=1` | the display reads screens 320 pixels wide, whatever their bitmap's width |
@@ -966,9 +971,37 @@ Fixes found by running games (each a difference from the real OS):
   of a file gets what follows instead of failing (the driver doesn't check). CMD_STATUS fills
   the driver identity, family, flags and read-only flag; FSSTAT on the disc reports zeros,
   as the disc driver has no figures. `TDORT_OLD_FILE_RULES`.
-* The batch test presses Play/Pause after its first press in pairs, a second press one
-  second later, so a game is no longer left paused (it is Start on title screens, Pause in
-  play).
+* Batch tests can compare every game with the Opera emulator (`-Opera`): the same disc and
+  buttons, lined up by sound and picture, scored as the share of frames that look the same
+  once the console has booted (`compare.py` now writes `summary.json`). The diagnosis
+  verdict's "Log problems" no longer lists save files that don't exist yet, or failed
+  AllocMem calls of a game still reading the controller (memory probing): they were most of
+  a batch's problem list. `TDORT_OLD_REPORT_NOTES`.
+* Audio calls checked against the console's audio folio. Errors are the folio's own codes
+  (AF_ERR_..., with `TDORT_OLD_ERROR_CODES`). Release/Stop/Pause/Resume/BendInstrument and
+  Start/Release/StopAttachment refuse anything that is not an instrument (attachment) with
+  AF_ERR_BADITEM instead of succeeding. SignalAtTime, AbortTimerCue and SleepUntilTime need
+  a cue the caller owns (AF_ERR_BADITEM, AF_ERR_NOTOWNER): any number used to get a signal
+  bit made up for it. A cue already waiting for its time cannot be posted again
+  (AF_ERR_INUSE, the first time stands); it used to signal twice. `TDORT_OLD_AUDIO_RULES`.
+* The cel engine follows the target bitmap's CE control word (SetCEControl): B15POS and
+  B0POS decide the written pixel's bit 15 and bit 0 (0, 1, or the decoder's own), SWAPHV
+  swaps them, and PDCLSB (packed cels) or the preamble's TLLSB (unpacked cels) the blue
+  LSB of a decoded colour. Bit 15 matters to the display: with a VDL colour table it shows
+  the pixel's own colour. Club 3DO, Creature Shock and Slam 'n Jam '95 clear B15POS;
+  before, every bitmap was drawn as with the default. ASCALL, CFBDSUB and CFBDLSB are
+  still not modelled (nor in Opera) and are logged. `TDORT_OLD_CE_CONTROL`.
+* Rotated, skewed and perspective cels are drawn row by row, as Opera does: corners cut to
+  whole pixels, every pixel row from the top corner down crosses two edges, and the span
+  between them is drawn with both ends. A texel narrower than a pixel still marks the
+  pixels it passes through; testing pixel centres dropped them. DrawTo now draws its line
+  as the folio does, a skewed one-pixel cel: Battle Chess's selection outline has the
+  console's two-pixel slanted edges. `TDORT_OLD_QUAD_CENTRES`, `TDORT_OLD_DRAWTO`.
+* The batch test presses Play/Pause singly again and watches for a pause screen instead
+  (`TDORT_AUTO_RESUME`): when the picture was moving, then froze within a second of a
+  Play/Pause press and stayed frozen two more seconds, it presses Play/Pause once more.
+  Pressing in pairs (Dec 7 batch) only moved which games ended paused: Club 3DO,
+  Creature Shock, Samurai Shodown and Who Shot Johnny Rock sat on their pause screens.
 * Graphics calls checked against the console's graphics folio. Errors are the folio's own
   codes (GRAFERR_..., with `TDORT_OLD_ERROR_CODES`). A task may draw into, display, clip or
   recolour only a screen or bitmap it owns or has opened, and opening a screen opens its
