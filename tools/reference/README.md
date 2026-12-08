@@ -116,8 +116,12 @@ Then put your console's FZ-1 BIOS in `tools\reference\bios\panafz1.bin`.
 5. how many seconds to record
 
 The video lands in `comparisons\<game>\`. It takes a few minutes: both versions are played
-through, the console's buttons are moved screen by screen to match its loading times, and
-the clip with the most gameplay is picked (up to 45 seconds; `-Clip 30-75` picks your own).
+through, and each of the console's button presses and releases is placed where the console's
+picture matches the converted game's at that moment (the emulator runs ahead, looks, and goes
+back), so loading and frame-rate differences don't send the two players to different places.
+The clip with the most gameplay is picked (up to 45 seconds; `-Clip 30-75` picks your own).
+This needs the `ref_runner.exe` built by this version's `Setup-Reference.ps1`; an older one
+places the buttons screen by screen, as before.
 
 Without the questions:
 

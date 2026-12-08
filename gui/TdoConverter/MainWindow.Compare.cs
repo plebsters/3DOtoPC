@@ -22,6 +22,7 @@ public partial class MainWindow
     private Process? _cmpProc;          // compare.py, or the game being recorded
     private bool _cmpBusy, _cmpCancelled;
     private string? _cmpVideo;          // the last video made
+    private string? _cmpNote;           // compare.py's "note:" (where the two games stopped matching)
     private string? _cmpExtraRecording; // a button file picked with "Use a button file…"
 
     private sealed class RecordingItem
@@ -495,7 +496,7 @@ public partial class MainWindow
         psi.Environment["PYTHONUNBUFFERED"] = "1";
         psi.Environment["PYTHONIOENCODING"] = "utf-8";
 
-        _cmpBusy = true; _cmpCancelled = false; _cmpVideo = null; CmpUpdateButtons();
+        _cmpBusy = true; _cmpCancelled = false; _cmpVideo = null; _cmpNote = null; CmpUpdateButtons();
         CmpProgress.IsIndeterminate = false;
         CmpProgress.Value = 0;
         CmpStatus.Text = $"Making the comparison of {title} (this takes a few minutes)…";
@@ -535,7 +536,8 @@ public partial class MainWindow
         if (rc == 0 && _cmpVideo is not null && File.Exists(_cmpVideo))
         {
             CmpProgress.Value = 100;
-            CmpStatus.Text = "Done: " + System.IO.Path.GetFileName(_cmpVideo);
+            CmpStatus.Text = "Done: " + System.IO.Path.GetFileName(_cmpVideo)
+                + (_cmpNote is null ? "" : " - " + _cmpNote.Substring("note: ".Length));
         }
         else
         {
@@ -552,6 +554,7 @@ public partial class MainWindow
             CmpProgress.Value = Math.Min(100, int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture));
             return;
         }
+        if (line.StartsWith("note: ", StringComparison.Ordinal)) _cmpNote = line.Trim();
         if (line.StartsWith("video:", StringComparison.Ordinal)) _cmpVideo = line.Substring(6).Trim();
         else if (line.Length > 0 && !char.IsWhiteSpace(line[0]) && !line.StartsWith("Traceback", StringComparison.Ordinal))
             CmpStatus.Text = line;

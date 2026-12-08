@@ -22,6 +22,7 @@ their sound (or their picture when there's little sound), then reports:
 """
 import argparse
 import json
+import math
 import re
 import html
 import os
@@ -835,6 +836,133 @@ def run_emulator(a, rec, frames, press=None, offset=0, snaps=None):
         f.write(f"bios\t{a.bios}\n")
 
 
+BUTTONS = "UDLRABCPXlr"
+
+
+def runner_has_control(a):
+    """Whether this ref_runner can be driven press by press (--control)."""
+    try:
+        r = subprocess.run([a.runner], capture_output=True, text=True, timeout=30)
+        return "--control" in (r.stdout + r.stderr)
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def mask_events(items):
+    """(frame, buttons held from then on) at every change of the held buttons."""
+    ends = sorted({a0 for a0, _, _ in items} | {b0 + 1 for _, b0, _ in items})
+    out, prev = [], 0
+    for f in ends:
+        m = 0
+        for a0, b0, btn in items:
+            if a0 <= f <= b0:
+                for ch in btn:
+                    k = BUTTONS.find(ch)
+                    if k >= 0:
+                        m |= 1 << k
+        if m != prev:
+            out.append((f, m))
+            prev = m
+    return out
+
+
+def events_press(events, last_frame):
+    """Console press spec from (frame, mask) changes."""
+    out = []
+    for i, (k, m) in enumerate(events):
+        if not m:
+            continue
+        end = events[i + 1][0] - 1 if i + 1 < len(events) else last_frame
+        if end < k:
+            end = k
+        out.append(f"{k}-{end}:" + "".join(ch for j, ch in enumerate(BUTTONS) if m & (1 << j)))
+    return ",".join(out)
+
+
+def place_live(a, conv, items, lag, ref_dir, emu_frames, fps_ref=59.94, win=90, length=24):
+    """Records the console with each press and release placed where its
+    picture matches the converted game's at that moment, not just at the same
+    time: ref_runner --control runs ahead to see the next stretch, goes back
+    (a saved state) and presses at the best match. A game that loads or turns
+    a little faster on one side then still gets each button at the same point
+    of play. Escape from Monster Manor: by time alone, the console's walk
+    started 3.8 s later in the level and ended in another room.
+    Where the converted game's picture is still (nothing to match), the
+    press goes by the measured delay. Returns (console presses, delay)."""
+    cmd = [a.runner, a.core, a.disc, ref_dir, "--system", a.system, "--frames", str(emu_frames),
+           "--opt", "opera_dsp_threaded=disabled", "--opt", f"opera_bios={a.bios}", "--control"]
+    log = open(os.path.join(ref_dir, "run.log"), "w")
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, text=True)
+
+    def send(c):
+        proc.stdin.write(c + "\n")
+        proc.stdin.flush()
+        r = proc.stdout.readline().strip()
+        if not r or r == "error":
+            raise RuntimeError(f"ref_runner --control: {c!r} -> {r!r}")
+        return r
+
+    def thumbs():
+        raw = np.fromfile(os.path.join(ref_dir, "thumbs.bin"), dtype=np.uint8)
+        n = len(raw) // (TW * TH * 3)
+        return raw[: n * TW * TH * 3].reshape(n, TH, TW, 3).astype(np.float32)
+
+    events = mask_events(items)
+    placed, cur, mask, anchored = [], 0, 0, 0
+    try:
+        for i, (f, m) in enumerate(events):
+            progress(15 + 50 * i / max(1, len(events)))
+            k0 = int(round((f / 60.0 + lag) * fps_ref))
+            lo = max(cur, k0 - win)
+            hi = min(emu_frames - 1, max(lo + 1, k0 + win))
+            send(f"run {lo} {mask}")
+            send("save")
+            send(f"run {hi} {mask}")
+            seq = conv.thumbs[max(0, f - length + 1): f + 1]
+            k = k0 if k0 >= lo else lo
+            how = "by the delay"
+            if len(seq) == length:
+                moving = float(np.abs(np.diff(seq, axis=0)).mean())
+                t = thumbs()
+                ks = list(range(max(lo, length - 1), min(hi, len(t) - 1) + 1))
+                if moving >= 0.8 and len(ks) > 5:
+                    d = np.array([float(np.abs(t[j - length + 1: j + 1] - seq).mean()) for j in ks])
+                    j = int(np.argmin(d))
+                    if d[j] <= 18 and d[j] < 0.7 * float(np.median(d)):
+                        k, how = ks[j], "by the picture"
+                        anchored += 1
+                        lag = 0.7 * lag + 0.3 * (k / fps_ref - f / 60.0)
+                elif len(ks) > 5:
+                    # A still picture (stopped at a wall, a menu): press once
+                    # the console shows it too, not before (it may still be
+                    # walking there), but no sooner than the delay says.
+                    still = seq[-6:].mean(axis=0)
+                    ok = [j for j in ks if j >= k0 and float(np.abs(t[j - 5: j + 1].mean(axis=0) - still).mean()) <= 10]
+                    if ok:
+                        k, how = ok[0], "once the console shows the same still picture"
+                        anchored += 1
+            send("load")
+            send(f"run {k} {mask}")
+            cur, mask = k, m
+            placed.append((k, m))
+            if os.environ.get("COMPARE_VERBOSE"):
+                print(f"  frame {f}: console frame {k} ({how}, delay {lag:.2f} s)")
+        send(f"run {emu_frames} {mask}")
+        proc.stdin.write("end\n")
+        proc.stdin.flush()
+    finally:
+        try:
+            proc.stdin.close()
+        except OSError:
+            pass
+        proc.wait()
+        log.close()
+    with open(os.path.join(ref_dir, "info.txt"), "a") as fh:
+        fh.write(f"bios\t{a.bios}\n")
+    print(f"  {anchored} of {len(events)} button changes placed by the picture, the rest by the delay")
+    return events_press(placed, emu_frames - 1), lag
+
+
 def record_pair(a):
     """Records the converted game and the emulator with the same buttons.
     The converted game is recorded once with all of them. The console's
@@ -883,6 +1011,13 @@ def record_pair(a):
         current_lag = fp[0]
     else:
         print(f"  console head start without buttons: {current_lag:.2f} s")
+    if not getattr(a, "by_screen", False) and runner_has_control(a):
+        shutil.rmtree(ref_dir, ignore_errors=True)
+        os.makedirs(ref_dir)
+        ref_press, current_lag = place_live(a, conv, items, current_lag, ref_dir, emu_frames)
+        print("console buttons:", ref_press)
+        a.last_lag = current_lag
+        return ref_dir, conv_dir, ref_press, title
     for g, (anc, group) in enumerate(groups):
         progress(15 + 50 * g / max(1, len(groups)))
         ref = Rec(ref_dir)
@@ -1195,6 +1330,49 @@ def cmd_video_pc_only(a):
     progress(100)
 
 
+def parting_point(ref, conv, clip, lag, search_s=10.0, length=12, worst=7.0, drift_s=1.0, run=3):
+    """Where the video stops being comparable: (time in converted-game
+    seconds, why) or None. Each second of the clip, the converted game's last
+    fifth of a second is looked for on the console within 10 s of the delay.
+    When nothing comes close for three seconds in a row, the two games went
+    different ways; when the best match keeps sitting more than a second away
+    from the clip's delay, they are out of step (the same place, reached at a
+    different time: a player a hair off on one side, sliding along a wall
+    there and walking clear here). The console panel can't be lined up past
+    that point."""
+    bad, first, why = 0, None, ""
+    t = math.ceil(clip[0])
+    while t <= clip[1]:
+        j = int(t * 60)
+        if j - length + 1 < 0 or j >= conv.n:
+            t += 1
+            continue
+        seq = conv.thumbs[j - length + 1: j + 1]
+        moving = float(np.abs(np.diff(seq, axis=0)).mean()) >= 0.15
+        k0 = int((t + lag) * ref.fps)
+        lo, hi = max(length - 1, k0 - int(search_s * ref.fps)), min(ref.n - 1, k0 + int(search_s * ref.fps))
+        best, best_k = None, None
+        for k in range(lo, hi + 1, 2):
+            d = float(np.abs(ref.thumbs[k - length + 1: k + 1] - seq).mean())
+            if best is None or d < best:
+                best, best_k = d, k
+        reason = ""
+        if best is not None and best > worst:
+            reason = "different"
+        elif best_k is not None and moving and abs(best_k / ref.fps - t - lag) > drift_s:
+            reason = "step"
+        if reason:
+            bad += 1
+            if bad == 1:
+                first, why = t, reason
+            if bad >= run:
+                return first, why
+        else:
+            bad = 0
+        t += 1
+    return None
+
+
 def cmd_video(a):
     os.makedirs(a.out, exist_ok=True)
     if a.layout.startswith("pc-"):
@@ -1269,6 +1447,15 @@ def cmd_video(a):
         compose(a, parts, os.path.join(conv_dir, "sound.wav"), os.path.join(ref_dir, "sound.wav"),
                 clip, clip_lag + nudge_s, title, out_path, big, console_start)
         print("video:", out_path, flush=True)
+        part = parting_point(ref, conv, clip, clip_lag)
+        if part is not None:
+            at = part[0] - clip[0]
+            what = ("the two games went different ways (the same buttons led somewhere else)" if part[1] == "different" else
+                    "the two games are out of step (the same places, reached at different times)")
+            note = f"note: from {int(at // 60)}:{int(at % 60):02d} into the video {what}; the comparison holds up to there."
+            print(note, flush=True)
+            with open(os.path.splitext(out_path)[0] + " - note.txt", "w", encoding="utf-8") as fh:
+                fh.write(note + "\n")
         progress(100)
 
 

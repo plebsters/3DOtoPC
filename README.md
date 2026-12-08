@@ -602,6 +602,7 @@ Environment variables:
 | `TDORT_OLD_CUE_ALLOC=1` | an audio cue gets its signal the first time it fires, from the top bit down (the console gives the creating task's lowest free bit when the cue is made) |
 | `TDORT_OLD_GFX_RULES=1` | graphics calls skip the console's checks: drawing into, displaying or changing a screen or bitmap the task neither owns nor opened; Add/RemoveScreenGroup always succeed; pixels are bounded by the whole bitmap rather than the clip window; SetCEControl stores nothing |
 | `TDORT_OLD_GFX_PRIMS=1` | FillRect plots the rectangle directly instead of drawing it as a cel, as the console does (a rectangle given right to left drew nothing) |
+| `TDORT_OLD_STREAM_WAIT=1` | disk stream reads (ReadDiskStream) take no time, as before, instead of waiting for the drive |
 | `TDORT_OLD_REPORT_NOTES=1` | the diagnosis verdict's "Log problems" also lists missing save files and, for a game waiting for input, failed AllocMem calls |
 | `TDORT_OLD_AUDIO_RULES=1` | audio calls given a wrong item succeed as before (Release/Stop/Pause/Resume/BendInstrument, Start/Release/StopAttachment), and SignalAtTime / AbortTimerCue / SleepUntilTime take any cue, posted any number of times |
 | `TDORT_OLD_CE_CONTROL=1` | draw into every bitmap as with the default CE control word, and ignore the preamble's blue-LSB setting (TLLSB) |
@@ -971,6 +972,24 @@ Fixes found by running games (each a difference from the real OS):
   of a file gets what follows instead of failing (the driver doesn't check). CMD_STATUS fills
   the driver identity, family, flags and read-only flag; FSSTAT on the disc reports zeros,
   as the disc driver has no figures. `TDORT_OLD_FILE_RULES`.
+* A comparison video says where it stops being comparable: compare.py prints (and the Compare
+  tab shows, and a "- note.txt" beside the video keeps) the moment the two games went different
+  ways or got out of step for good. In Escape from Monster Manor's corridor the player brushes a
+  wall on one side and walks clear on the other (a sub-pixel difference in position), so the
+  same walk takes 8.7 s here and 4.6 s on the console; the note marks 0:34 of the 46-second clip.
+* Comparisons place every button press and release on the console where its picture matches
+  the converted game's at that moment, not by time alone: `ref_runner --control` runs the
+  emulator ahead, finds the match, goes back to a saved state and presses there. Where the
+  picture is still, a press waits until the console shows the same still picture. Escape from
+  Monster Manor's 46-second walk: 70.7% of frames match the console (52% before both fixes).
+  Needs `ref_runner.exe` rebuilt (Setup-Reference.ps1); an older one places buttons screen by
+  screen as before.
+* Disk stream reads (ReadDiskStream) wait for the drive, as synchronous reads already did.
+  Escape from Monster Manor loads each level (about 1 MB) through disk streams; that took
+  no time here, so its first level opened 3.8 s sooner than on the console (now 0.9 s), and a
+  replayed walk began 3.8 s further into the level, ending in a different room. A 46-second
+  walk now matches the console for its first 32 seconds. Other games that read streams load
+  a little slower, as on the console. `TDORT_OLD_STREAM_WAIT`.
 * Batch tests can compare every game with the Opera emulator (`-Opera`): the same disc and
   buttons, lined up by sound and picture, scored as the share of frames that look the same
   once the console has booted (`compare.py` now writes `summary.json`). The diagnosis

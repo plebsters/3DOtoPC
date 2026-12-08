@@ -16,7 +16,15 @@
  *
  * Builds on Linux (dlopen, the .so core) and Windows (LoadLibrary, the .dll
  * core RetroArch downloads).
- *              [--opt key=value ...]
+ *              [--opt key=value ...] [--control]
+ *
+ * --control: the buttons come from commands on stdin instead (compare.py
+ * places each press where the console's picture matches the converted
+ * game's), one a line, each answered with a line on stdout:
+ *   run N MASK   run until frame N holding MASK (bit 0 U .. 10 r)  -> "at N"
+ *   save         remember this moment (the emulator and the recordings) -> "saved N"
+ *   load         go back to it; what was recorded since is dropped  -> "at N"
+ *   end          finish the recording as usual
  *
  * The emulator is the reference only; nothing of it goes into 3DO to PC.
  */
@@ -24,6 +32,7 @@
 #include <direct.h>
 #include <fcntl.h>
 #include <io.h>
+#define TRUNCATE(f, n) _chsize_s(_fileno(f), (__int64)(n))
 #include <windows.h>
 #define MKDIR(p) _mkdir(p)
 static void *dl_open(const char *path) { return (void *)LoadLibraryA(path); }
@@ -32,6 +41,8 @@ static const char *dl_error(void) { return "LoadLibrary failed (is it the 64-bit
 #else
 #include <dlfcn.h>
 #include <sys/stat.h>
+#include <unistd.h>
+#define TRUNCATE(f, n) do { if (ftruncate(fileno(f), (off_t)(n))) {} } while (0)
 #define MKDIR(p) mkdir(p, 0755)
 static void *dl_open(const char *path) { return dlopen(path, RTLD_NOW | RTLD_LOCAL); }
 static void *dl_sym(void *lib, const char *name) { return dlsym(lib, name); }
@@ -63,6 +74,8 @@ static int g_npress;
 static long g_snap[MAX_SNAP];
 static int g_nsnap;
 static long g_offset;
+static bool g_control;             /* --control: buttons from stdin */
+static unsigned g_mask;            /* the buttons held, in --control mode */
 
 /* 3DO buttons as Opera maps the joypad: A=Y, B=B, C=A, P=Start, X=Select. */
 enum { BU, BD, BL, BR, BA, BB, BC, BP, BX, BLT, BRT };
@@ -264,7 +277,7 @@ static void input_poll_cb(void) {}
 static int16_t input_state_cb(unsigned port, unsigned device, unsigned index, unsigned id)
 {
     if (port != 0 || device != RETRO_DEVICE_JOYPAD || index != 0) return 0;
-    unsigned m = held(g_frame);
+    unsigned m = g_control ? g_mask : held(g_frame);
     if (id == RETRO_DEVICE_ID_JOYPAD_MASK) {
         int16_t r = 0;
         for (int b = 0; b <= BRT; ++b) if (m & (1u << b)) r |= 1 << libretro_id(b);
@@ -290,7 +303,7 @@ int main(int argc, char **argv)
 {
     if (argc < 4) {
         fprintf(stderr, "usage: ref_runner <core.so> <disc> <out dir> --system DIR [--frames N] [--press SPEC]\n"
-                        "                  [--offset N] [--snap 300,600] [--opt key=value]\n");
+                        "                  [--offset N] [--snap 300,600] [--opt key=value] [--control]\n");
         return 2;
     }
     const char *core_path = argv[1], *disc = argv[2];
@@ -320,6 +333,7 @@ int main(int argc, char **argv)
             }
             ++i;
         }
+        else if (!strcmp(a, "--control")) { g_control = true; }
         else if (!strcmp(a, "--opt") && g_nopts < MAX_OPTS) {
             char *kv = strdup(v), *eq = strchr(kv, '=');
             if (eq) { *eq = 0; g_opt_key[g_nopts] = kv; g_opt_val[g_nopts] = eq + 1; ++g_nopts; }
@@ -348,6 +362,10 @@ int main(int argc, char **argv)
     SYM(retro_set_audio_sample_batch); SYM(retro_set_input_poll); SYM(retro_set_input_state);
     SYM(retro_init); SYM(retro_deinit); SYM(retro_load_game); SYM(retro_unload_game); SYM(retro_run);
     SYM(retro_get_system_av_info); SYM(retro_set_controller_port_device);
+    size_t (*p_retro_serialize_size)(void);
+    bool (*p_retro_serialize)(void *, size_t);
+    bool (*p_retro_unserialize)(const void *, size_t);
+    SYM(retro_serialize_size); SYM(retro_serialize); SYM(retro_unserialize);
 
     char path[4096];
     snprintf(path, sizeof path, "%s/frames.tsv", g_out); g_frames = fopen(path, "w");
@@ -369,9 +387,56 @@ int main(int argc, char **argv)
     struct retro_system_av_info av;
     p_retro_get_system_av_info(&av);
     fprintf(stderr, "ref_runner: %.3f fps, %.0f Hz sound, %ld frames\n", av.timing.fps, av.timing.sample_rate, frames);
-    for (g_frame = 0; g_frame < frames; ++g_frame) {
-        p_retro_run();
-        if ((g_frame + 1) % 600 == 0) fprintf(stderr, "  frame %ld\n", g_frame + 1);
+    if (g_control) {
+        /* One saved moment: the emulator's state, the frame, how far each
+           recording had got, and the last picture (for duplicated frames). */
+        void *st = NULL; size_t st_size = 0;
+        long s_frame = 0, s_frames_off = 0, s_thumbs_off = 0, s_wav_off = 0; uint64_t s_samples = 0;
+        uint8_t *s_last = NULL; unsigned sv_w = 0, sv_h = 0; size_t sv_pitch = 0;
+        char line[256];
+        while (fgets(line, sizeof line, stdin)) {
+            long n; unsigned m;
+            if (sscanf(line, "run %ld %u", &n, &m) == 2) {
+                g_mask = m;
+                if (n > frames) n = frames;
+                for (; g_frame < n; ++g_frame) p_retro_run();
+                fflush(g_frames); fflush(g_thumbs); fflush(g_wav);
+                printf("at %ld\n", g_frame); fflush(stdout);
+            } else if (!strncmp(line, "save", 4)) {
+                fflush(g_frames); fflush(g_thumbs); fflush(g_wav);
+                st_size = p_retro_serialize_size();
+                st = realloc(st, st_size);
+                if (!st || !p_retro_serialize(st, st_size)) { printf("error\n"); fflush(stdout); continue; }
+                s_frame = g_frame; s_samples = g_samples;
+                s_frames_off = ftell(g_frames); s_thumbs_off = ftell(g_thumbs); s_wav_off = ftell(g_wav);
+                sv_w = g_lw; sv_h = g_lh; sv_pitch = g_lp;
+                s_last = realloc(s_last, g_lastcopy ? g_lp * g_lh : 1);
+                if (g_lastcopy) memcpy(s_last, g_lastcopy, g_lp * g_lh);
+                printf("saved %ld\n", g_frame); fflush(stdout);
+            } else if (!strncmp(line, "load", 4)) {
+                if (!st || !p_retro_unserialize(st, st_size)) { printf("error\n"); fflush(stdout); continue; }
+                g_frame = s_frame; g_samples = s_samples;
+                fflush(g_frames); fflush(g_thumbs); fflush(g_wav);
+                TRUNCATE(g_frames, s_frames_off); fseek(g_frames, s_frames_off, SEEK_SET);
+                TRUNCATE(g_thumbs, s_thumbs_off); fseek(g_thumbs, s_thumbs_off, SEEK_SET);
+                TRUNCATE(g_wav, s_wav_off); fseek(g_wav, s_wav_off, SEEK_SET);
+                if (sv_w) {
+                    g_lastcopy = realloc(g_lastcopy, sv_pitch * sv_h);
+                    memcpy(g_lastcopy, s_last, sv_pitch * sv_h);
+                    g_lw = sv_w; g_lh = sv_h; g_lp = sv_pitch;
+                }
+                printf("at %ld\n", g_frame); fflush(stdout);
+            } else if (!strncmp(line, "end", 3)) {
+                break;
+            }
+        }
+        frames = g_frame;
+        free(st); free(s_last);
+    } else {
+        for (g_frame = 0; g_frame < frames; ++g_frame) {
+            p_retro_run();
+            if ((g_frame + 1) % 600 == 0) fprintf(stderr, "  frame %ld\n", g_frame + 1);
+        }
     }
     p_retro_unload_game();
     p_retro_deinit();

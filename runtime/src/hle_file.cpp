@@ -680,6 +680,15 @@ void Portfolio::install_file() {
         s.pos += n;
         w32(arg(0) + kStCursor, s.pos);
         c.r[0] = n;
+        // The bytes come off the disc: the caller waits for the drive, as a
+        // synchronous read does (cd_load_wait). Escape from Monster Manor loads
+        // each level (about 1 MB) through disk streams; that took no time
+        // here, so its levels opened 3.8 s sooner than on the console and a
+        // replayed walk began 3.8 s earlier in the level (the comparison
+        // video's two players ended up in different rooms).
+        // TDORT_OLD_STREAM_WAIT=1: stream reads are instant, as before.
+        static const bool old_wait = std::getenv("TDORT_OLD_STREAM_WAIT") != nullptr;
+        if (!old_wait && n) cd_load_wait(n, s.path);
     };
     fv[-3] = [this](Cpu*) {                                  // SeekDiskStream(stream, offset, origin)
         auto it = streams_.find(arg(0));
