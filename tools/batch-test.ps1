@@ -248,7 +248,20 @@ function Get-LogFacts([string]$log) {
 # ---------------------------------------------------------------- Opera (optional)
 $operaReady = $false
 $refDir = Join-Path $Root 'tools\reference'
-$py = if (Get-Command py -ErrorAction SilentlyContinue) { @('py', '-3') } else { @('python') }
+# Python 3, as the app finds it: python first, then the py launcher with -3.
+# Each is tried, since a "py" or "python" on PATH is not always Python 3 (a
+# shim that runs python.exe answered "-3" with "Unknown option", so every
+# -Opera comparison failed). Always an array, even with one element.
+function Find-Python3 {
+    foreach ($c in @(, @('python')) + @(, @('py', '-3'))) {
+        if (-not (Get-Command $c[0] -ErrorAction SilentlyContinue)) { continue }
+        $pre = if ($c.Count -gt 1) { @($c[1..($c.Count - 1)]) } else { @() }
+        & $c[0] @pre -c "import sys; sys.exit(0 if sys.version_info[0] == 3 else 1)" *> $null
+        if ($LASTEXITCODE -eq 0) { return , $c }
+    }
+    return , @('python')
+}
+$py = Find-Python3
 if ($Opera) {
     # (compare.py finds the Opera core itself: tools\reference\core or RetroArch's cores.)
     $need = @((Join-Path $refDir 'ref_runner.exe'), (Join-Path $refDir 'bios\panafz1.bin'))

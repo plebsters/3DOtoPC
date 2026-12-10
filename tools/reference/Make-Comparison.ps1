@@ -1,4 +1,4 @@
-<#
+﻿<#
   Make-Comparison.ps1 - makes a side-by-side video of a converted game and the
   same disc on the 3DO (the Opera emulator), lined up on gameplay.
 
@@ -37,7 +37,20 @@ $bios = Join-Path $here 'bios\panafz1.bin'
 foreach ($f in @($runner, $core, $bios)) {
     if (-not (Test-Path $f)) { throw "Missing $f. Run tools\reference\Setup-Reference.ps1 first (and put your BIOS in tools\reference\bios)." }
 }
-$py = if (Get-Command py -ErrorAction SilentlyContinue) { @('py', '-3') } else { @('python') }
+# Python 3, as the app finds it: python first, then the py launcher with -3.
+# Each is tried, since a "py" or "python" on PATH is not always Python 3 (a
+# shim that runs python.exe answered "-3" with "Unknown option", so every
+# -Opera comparison failed). Always an array, even with one element.
+function Find-Python3 {
+    foreach ($c in @(, @('python')) + @(, @('py', '-3'))) {
+        if (-not (Get-Command $c[0] -ErrorAction SilentlyContinue)) { continue }
+        $pre = if ($c.Count -gt 1) { @($c[1..($c.Count - 1)]) } else { @() }
+        & $c[0] @pre -c "import sys; sys.exit(0 if sys.version_info[0] == 3 else 1)" *> $null
+        if ($LASTEXITCODE -eq 0) { return , $c }
+    }
+    return , @('python')
+}
+$py = Find-Python3
 
 $gamesDir = @((Join-Path $root 'games'), (Join-Path $root 'dist\games'),
               (Join-Path $env:LOCALAPPDATA 'Programs\3DO to PC\games')) | Where-Object { Test-Path $_ } | Select-Object -First 1

@@ -1,4 +1,4 @@
-<#
+﻿<#
   Setup-Reference.ps1 - gets everything Make-Comparison needs on Windows, once.
 
     - Python 3 (through winget if missing) and its numpy, scipy, matplotlib, Pillow
@@ -22,14 +22,16 @@ function Step($msg) { Write-Host ''; Write-Host "== $msg" -ForegroundColor Cyan 
 # --- Python ----------------------------------------------------------------
 Step 'Python 3'
 $py = $null
-if (Have 'py') { $py = 'py'; $pyArgs = @('-3') }
-elseif (Have 'python') { $py = 'python'; $pyArgs = @() }
+# python first, as the app does; a "py" on PATH is not always the launcher.
+function Works($c, $a) { if (-not (Have $c)) { return $false }; & $c @a -c "import sys; sys.exit(0 if sys.version_info[0] == 3 else 1)" *> $null; return ($LASTEXITCODE -eq 0) }
+if (Works 'python' @()) { $py = 'python'; $pyArgs = @() }
+elseif (Works 'py' @('-3')) { $py = 'py'; $pyArgs = @('-3') }
 if (-not $py) {
     if (-not (Have 'winget')) { throw 'Python 3 is missing and winget is not available. Install Python 3 from python.org, then run this again.' }
     Write-Host 'Installing Python 3 with winget...'
     winget install --id Python.Python.3.12 -e --accept-source-agreements --accept-package-agreements
     $env:Path = [Environment]::GetEnvironmentVariable('Path', 'User') + ';' + [Environment]::GetEnvironmentVariable('Path', 'Machine')
-    if (Have 'py') { $py = 'py'; $pyArgs = @('-3') } elseif (Have 'python') { $py = 'python'; $pyArgs = @() }
+    if (Works 'python' @()) { $py = 'python'; $pyArgs = @() } elseif (Works 'py' @('-3')) { $py = 'py'; $pyArgs = @('-3') }
     else { throw 'Python was installed; close this window, open a new one and run this again.' }
 }
 & $py @pyArgs --version
