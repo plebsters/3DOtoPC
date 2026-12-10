@@ -606,6 +606,8 @@ Environment variables:
 | `TDORT_OLD_REPORT_NOTES=1` | the diagnosis verdict's "Log problems" also lists missing save files and, for a game waiting for input, failed AllocMem calls |
 | `TDORT_OLD_TURNED_RECT=1` | a rectangular cel turned a quarter (rotated 90 degrees, no perspective) costs the cel engine's per-texel time, as before, instead of its pixels |
 | `TDORT_OLD_OPEN_WAIT=1` | opening or loading a file takes no drive time beyond its data, as before |
+| `TDORT_OLD_DEADLOCK=1` | the diagnosis calls a DEADLOCK even when a thread fell asleep in the last 2 seconds, as before |
+| `TDORT_OLD_DIR_END=1` | reading a disc's directories goes on until an entry flagged as the last, as before, instead of stopping at the block's first free byte |
 | `TDORT_OLD_AUDIO_RULES=1` | audio calls given a wrong item succeed as before (Release/Stop/Pause/Resume/BendInstrument, Start/Release/StopAttachment), and SignalAtTime / AbortTimerCue / SleepUntilTime take any cue, posted any number of times |
 | `TDORT_OLD_CE_CONTROL=1` | draw into every bitmap as with the default CE control word, and ignore the preamble's blue-LSB setting (TLLSB) |
 | `TDORT_OLD_DRAWTO=1` | DrawTo draws a plain one-pixel line instead of the console's skewed one-pixel cel |
@@ -987,6 +989,14 @@ Fixes found by running games (each a difference from the real OS):
   Monster Manor's 46-second walk: 70.7% of frames match the console (52% before both fixes).
   Needs `ref_runner.exe` rebuilt (Setup-Reference.ps1); an older one places buttons screen by
   screen as before.
+* Discs whose directories don't flag their last entry (Mortal Kombat II v12.0, The Eye of
+  Typhoon) failed to convert with "corrupt directory entry": the reader went on past the
+  last entry into unused bytes. It now stops at the directory block's first free byte, as
+  the 3DO's file system does. `TDORT_OLD_DIR_END`.
+* The diagnosis no longer calls a DEADLOCK when a thread fell asleep in the last 2 seconds:
+  it was woken a moment ago and will be again. ESPN Baseball waits for a sound cue about
+  every 66 frames, and a test that ended 64 frames into one wait was reported as a
+  deadlock. `TDORT_OLD_DEADLOCK`.
 * Escape from Monster Manor's 3D draws at the console's pace. Its two facing walls are
   rectangles turned a quarter, which the cel engine (and the Opera reference) draws span by
   span, at the cost of their pixels; they were charged per texel, 100,000 texels a picture

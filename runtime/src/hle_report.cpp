@@ -185,9 +185,21 @@ std::string Portfolio::write_report(const std::string& ended, uint32_t screen_ch
                 if (p && p->owner_task == t->item && (p->signal & t->r[0])) input_wakes = true;
             }
         }
+        // A thread that went to sleep only a moment ago was woken a moment
+        // ago, by something that can wake it again (a sound ending, a timer
+        // in the audio folio). ESPN Baseball's main thread waits for a sound
+        // cue about every 66 frames; the test ended 64 frames into one wait
+        // and the report called it a DEADLOCK. A deadlock is called only when
+        // every thread has been waiting 2 seconds or more.
+        // TDORT_OLD_DEADLOCK=1: any wait counts.
+        static const bool old_deadlock = std::getenv("TDORT_OLD_DEADLOCK") != nullptr;
+        bool woke_lately = false;
+        if (!old_deadlock)
+            for (const HleTask* t : live)
+                if (t->st == HleTask::St::Blocked && frame < t->blocked_since + 120) woke_lately = true;
         if (!frozen) {
             verdict = "RUNNING: the picture was still changing at the end";
-        } else if (all_blocked && timed_signals_.empty() && vbl_io_.empty() && !input_wakes) {
+        } else if (all_blocked && timed_signals_.empty() && vbl_io_.empty() && !input_wakes && !woke_lately) {
             verdict = "DEADLOCK: every thread is waiting and nothing will wake them:";
             for (const HleTask* t : live) verdict += " " + t->name + " in " + (t->calls.empty() ? "?" : t->calls.back().name) + ";";
         } else {

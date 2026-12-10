@@ -13,6 +13,7 @@
 #include "tdo/opera_fs.h"
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <map>
@@ -92,8 +93,17 @@ bool OperaDisc::read_dir(const std::string& prefix, uint32_t first_block, uint32
         std::vector<uint8_t> blk;
         if (!read_blocks(first_block + bi, 1, blk)) { err = "cannot read directory block"; return false; }
         uint32_t off = be32(&blk[16]);
+        // A directory block's entries end at its first free byte (header
+        // offset 12). Discs mastered by the 3DO tools also flag the last
+        // entry, which is where reading stopped; some later discs (Mortal
+        // Kombat II v12.0, The Eye of Typhoon) leave the flag off, and the
+        // bytes after the last entry read as a corrupt one.
+        // TDORT_OLD_DIR_END=1: read on until the flagged entry, as before.
+        static const bool old_end = std::getenv("TDORT_OLD_DIR_END") != nullptr;
+        const uint32_t first_free = be32(&blk[12]);
+        const uint32_t end = (!old_end && first_free >= 20 && first_free <= 2048) ? first_free : 2048;
         bool last_in_dir = false;
-        while (off + 68 <= 2048) {
+        while (off + 68 <= end) {
             const uint8_t* e = &blk[off];
             const uint32_t flags = be32(e);
             OperaEntry ent;
