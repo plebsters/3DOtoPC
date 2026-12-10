@@ -579,7 +579,10 @@ static void hi_raster_row(const HiRow& r, const HiPix* pix, uint16_t* hi, int W,
         // corners cut to whole shadow pixels, both ends of each row's span
         // drawn. TDORT_OLD_QUAD_CENTRES=1: pixel centres, as before.
         static const bool old_centres = std::getenv("TDORT_OLD_QUAD_CENTRES") != nullptr;
-        const bool aligned = Y[0] == Y[1] && Y[2] == Y[3] && X[0] == X[3] && X[1] == X[2];
+        static const bool old_turned_fill = std::getenv("TDORT_OLD_TURNED_FILL") != nullptr;
+        // An upright texel, or one of a cel turned a quarter (see fill_quad).
+        const bool aligned = (Y[0] == Y[1] && Y[2] == Y[3] && X[0] == X[3] && X[1] == X[2]) ||
+                             (!old_turned_fill && X[0] == X[1] && X[2] == X[3] && Y[0] == Y[3] && Y[1] == Y[2]);
         if (!old_centres && !aligned) {
             int64_t IX[4], IY[4];
             for (int k = 0; k < 4; ++k) { IX[k] = X[k] >> 16; IY[k] = Y[k] >> 16; }
@@ -620,9 +623,9 @@ static void hi_raster_row(const HiRow& r, const HiPix* pix, uint16_t* hi, int W,
         const uint16_t flat = nfb ? 0 : row_blend(b, ps, 0, r.pixc, r.flags);
         auto qb = [&](uint16_t fb) { return row_blend(b, ps, fb, r.pixc, r.flags); };
         auto row_ok = [&](int yy) { return T <= 1 || owner[size_t(yy)] == w; };
-        if (Y[0] == Y[1] && Y[2] == Y[3] && X[0] == X[3] && X[1] == X[2]) {
-            const int64_t xa = std::min(X[0], X[1]), xb = std::max(X[0], X[1]);
-            const int64_t ya = std::min(Y[0], Y[3]), yb = std::max(Y[0], Y[3]);
+        if (aligned) {
+            const int64_t xa = min4(X), xb = max4(X);
+            const int64_t ya = min4(Y), yb = max4(Y);
             const int px0 = int(std::clamp<int64_t>((xa + 0x7FFF) >> 16, cx0, cx1)), px1 = int(std::clamp<int64_t>((xb + 0x7FFF) >> 16, cx0, cx1));
             const int py0 = int(std::clamp<int64_t>((ya + 0x7FFF) >> 16, cy0, cy1)), py1 = int(std::clamp<int64_t>((yb + 0x7FFF) >> 16, cy0, cy1));
             for (int yy = py0; yy < py1; ++yy) {
@@ -1069,7 +1072,16 @@ void Gfx::fill_quad(const CelTarget& t, const Pixel& px, const int32_t (&x)[4], 
     // slanted pieces and lines came out thinner than the console's, with gaps.
     // TDORT_OLD_QUAD_CENTRES=1: test pixel centres, as before.
     static const bool old_centres = std::getenv("TDORT_OLD_QUAD_CENTRES") != nullptr;
-    const bool aligned = y[0] == y[1] && y[2] == y[3] && x[0] == x[3] && x[1] == x[2];
+    // A texel of a cel turned a quarter (HDX and VDY zero) is an upright
+    // rectangle too, its corners in the other order. The engine draws it as
+    // one, pixels whose centres it covers; drawn row by row with both span
+    // ends, neighbouring texels smaller than a pixel wrote every pixel twice
+    // (Escape from Monster Manor's facing walls: 22,684 pixels where the Opera
+    // reference draws 11,342, the same picture). TDORT_OLD_TURNED_FILL=1: as before.
+    static const bool old_turned_fill = std::getenv("TDORT_OLD_TURNED_FILL") != nullptr;
+    const bool upright = y[0] == y[1] && y[2] == y[3] && x[0] == x[3] && x[1] == x[2];
+    const bool turned = !old_turned_fill && x[0] == x[1] && x[2] == x[3] && y[0] == y[3] && y[1] == y[2];
+    const bool aligned = upright || turned;
     const bool by_rows = !old_centres && !aligned;
     if (by_rows) {
         const int32_t X0 = x[0] >> 16, Y0 = y[0] >> 16;
@@ -1135,10 +1147,10 @@ void Gfx::fill_quad(const CelTarget& t, const Pixel& px, const int32_t (&x)[4], 
         return;
     }
 
-    // Axis-aligned fast path (the common unrotated sprite)
-    if (y[0] == y[1] && y[2] == y[3] && x[0] == x[3] && x[1] == x[2]) {
-        int32_t xa = std::min(x[0], x[1]), xb = std::max(x[0], x[1]);
-        int32_t ya = std::min(y[0], y[3]), yb = std::max(y[0], y[3]);
+    // Axis-aligned fast path (the common unrotated sprite, or turned a quarter)
+    if (aligned) {
+        int32_t xa = std::min({x[0], x[1], x[2], x[3]}), xb = std::max({x[0], x[1], x[2], x[3]});
+        int32_t ya = std::min({y[0], y[1], y[2], y[3]}), yb = std::max({y[0], y[1], y[2], y[3]});
         // pixel n is covered if its centre n+0.5 lies in [a, b)
         int px0 = int((int64_t(xa) + 0x7FFF) >> 16), px1 = int((int64_t(xb) + 0x7FFF) >> 16);
         int py0 = int((int64_t(ya) + 0x7FFF) >> 16), py1 = int((int64_t(yb) + 0x7FFF) >> 16);
