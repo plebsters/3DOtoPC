@@ -608,6 +608,7 @@ Environment variables:
 | `TDORT_OLD_OPEN_WAIT=1` | opening or loading a file takes no drive time beyond its data, as before |
 | `TDORT_OLD_DEADLOCK=1` | the diagnosis calls a DEADLOCK even when a thread fell asleep in the last 2 seconds, as before |
 | `TDORT_OLD_DIR_END=1` | reading a disc's directories goes on until an entry flagged as the last, as before, instead of stopping at the block's first free byte |
+| `TDORT_OLD_SPORT_WAIT=1` | a synchronous SPORT request (DoIO: screen clears and VRAM copies) returns at once, as before, instead of waiting for the next vertical blank |
 | `TDORT_OLD_AUDIO_RULES=1` | audio calls given a wrong item succeed as before (Release/Stop/Pause/Resume/BendInstrument, Start/Release/StopAttachment), and SignalAtTime / AbortTimerCue / SleepUntilTime take any cue, posted any number of times |
 | `TDORT_OLD_CE_CONTROL=1` | draw into every bitmap as with the default CE control word, and ignore the preamble's blue-LSB setting (TLLSB) |
 | `TDORT_OLD_DRAWTO=1` | DrawTo draws a plain one-pixel line instead of the console's skewed one-pixel cel |
@@ -989,6 +990,12 @@ Fixes found by running games (each a difference from the real OS):
   Monster Manor's 46-second walk: 70.7% of frames match the console (52% before both fixes).
   Needs `ref_runner.exe` rebuilt (Setup-Reference.ps1); an older one places buttons screen by
   screen as before.
+* A synchronous SPORT request (DoIO on the VRAM mover: screen clears, page copies) waits
+  for the next vertical blank, when the console moves the data. Mortal Kombat II (v12.0)
+  clears its screen that way every frame while a music thread one priority below starts the
+  music; returning at once, the main thread never slept, the music never started, and the
+  game sat on a black screen waiting for it. It now plays through its story, character
+  select and fights. `TDORT_OLD_SPORT_WAIT`.
 * Discs whose directories don't flag their last entry (Mortal Kombat II v12.0, The Eye of
   Typhoon) failed to convert with "corrupt directory entry": the reader went on past the
   last entry into unused bytes. It now stops at the directory block's first free byte, as

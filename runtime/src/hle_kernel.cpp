@@ -2091,6 +2091,17 @@ int32_t Portfolio::do_io(int32_t ior_num, uint32_t info, bool* quick) {
 // SPORT: the VRAM block mover. CLONE repeats one source page across the
 // destination (how games clear the screen); COPY moves pages. ioi_Offset is
 // a write mask applied to every 32-bit word.
+// A synchronous SPORT request (DoIO) waits for the vertical blank in which
+// the transfer happens, as on the console. Mortal Kombat II (v12.0) clears
+// its screen with DoIO each frame while its music thread, one priority below,
+// starts the music; finishing at once, the main thread never slept, the music
+// thread never ran, and the game waited on a black screen for music that
+// never started. TDORT_OLD_SPORT_WAIT=1: DoIO on the SPORT device returns at once.
+void Portfolio::sport_sync_wait() {
+    static const bool old_wait = std::getenv("TDORT_OLD_SPORT_WAIT") != nullptr;
+    if (io_quick_ && !old_wait && !old_io() && multitasking()) sleep_until(frame_no_ + 1);
+}
+
 void Portfolio::sport_io(HleItem& ior, uint32_t info) {
     const uint8_t cmd = r8(info + ioinfo::Command);
     const uint32_t mask = r32(info + ioinfo::Offset);
@@ -2106,6 +2117,7 @@ void Portfolio::sport_io(HleItem& ior, uint32_t info) {
         rt.mem.invalidate(dst, dlen);
         rt.gfx->note_write(dst, dlen);
         complete_io(ior, 0, dlen);
+        sport_sync_wait();
         return;
     }
     if ((cmd != 4 && cmd != 5) || !slen || !guest_range_ok(src, slen) || !guest_range_ok(dst, dlen)) {
@@ -2132,6 +2144,7 @@ void Portfolio::sport_io(HleItem& ior, uint32_t info) {
         return;
     }
     complete_io(ior, 0, n);
+    sport_sync_wait();
 }
 
 // An asynchronous (SendIO) request that completes `frames` frames from now,
