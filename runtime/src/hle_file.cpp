@@ -372,6 +372,7 @@ int32_t Portfolio::open_file(const std::string& path, const std::string& base_di
 #else
         f.fp = std::fopen(host.c_str(), "rb");
 #endif
+        cd_open_cost();
     }
     if (rt.cfg.trace) rt.log("OpenDiskFile(\"%s\") -> %d (%s, %llu bytes)", path.c_str(), f.num, norm.c_str(),
                              (unsigned long long)f.file_size);
@@ -661,6 +662,7 @@ void Portfolio::install_file() {
         w32(st + kStBlockCount, uint32_t((size + kBlock - 1) / kBlock));
         w32(st + kStFileLength, uint32_t(size));
         streams_[st] = {fp, uint32_t(size), 0, host};
+        cd_open_cost();
         rt.log("OpenDiskStream(\"%s\") -> %08X (%ld bytes)", path.c_str(), st, size);
         c.r[0] = st;
     };
@@ -1054,6 +1056,24 @@ void Portfolio::file_io(HleItem& ior, HleItem& f, uint32_t info) {
     }
 }
 
+
+// Finding a file costs the drive time before its data comes: the file
+// system reads directory blocks, the head moves to the file, and the last
+// sector of every read comes whole. Measured in the Opera reference while
+// Escape from Monster Manor loads its first level (36 files, 1.3 MB): the
+// drive read 670 sectors and started 170 separate requests, which took 324
+// frames where the data alone takes 252. Charging 1.5 frames (7.5 KB of
+// drive time) a file brings the level's ready point to within 3 frames of
+// the console's; without it the level was ready a second early, so the
+// comparison's first walk started before the console's.
+// TDORT_CD_OPEN_BYTES=<bytes of drive time a file>; TDORT_OLD_OPEN_WAIT=1: free, as before.
+void Portfolio::cd_open_cost() {
+    static const uint64_t open_bytes = [] { const char* e = std::getenv("TDORT_CD_OPEN_BYTES"); return e ? uint64_t(std::strtoull(e, nullptr, 10)) : 7680ull; }();
+    static const uint32_t cd_bpf = [] { const char* e = std::getenv("TDORT_CD_SPEED"); return e ? uint32_t(std::strtoul(e, nullptr, 10)) : 5120u; }();
+    static const bool old_open = std::getenv("TDORT_OLD_OPEN_WAIT") != nullptr;
+    if (old_open || !open_bytes || !cd_bpf || old_io() || !multitasking()) return;
+    cd_free_pos_ = std::max<uint64_t>(cd_free_pos_, uint64_t(frame_no_) * cd_bpf) + open_bytes;
+}
 
 void Portfolio::cd_load_wait(uint32_t bytes, const std::string& what) {
     if (const uint32_t due = cd_load_due(bytes, what)) sleep_until(due);

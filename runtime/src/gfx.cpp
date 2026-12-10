@@ -1280,8 +1280,16 @@ void Gfx::draw_one(const CelTarget& t, uint32_t src) {
     };
 
     // A cel that is rotated, skewed or in perspective goes through the engine's
-    // per-texel path; a rectangle (scaled or not) is drawn span by span.
-    const bool mapped = r_.hdy != 0 || r_.vdx != 0 || r_.hddx != 0 || r_.hddy != 0;
+    // per-texel path; a rectangle (scaled or not) is drawn span by span. A
+    // rectangle turned a quarter (HDX and VDY zero, no perspective) is still a
+    // rectangle: the Opera reference draws it span by span and charges its
+    // pixels, not its texels. Counted as texels, the two walls that face
+    // Escape from Monster Manor's player cost 100,000 texels more a picture
+    // than on the console, and its 3D drew 90 pictures where the console
+    // draws 108. TDORT_OLD_TURNED_RECT=1: quarter-turned rectangles count texels.
+    static const bool old_turned = std::getenv("TDORT_OLD_TURNED_RECT") != nullptr;
+    const bool turned_rect = !old_turned && r_.hddx == 0 && r_.hddy == 0 && r_.hdx == 0 && r_.vdy == 0;
+    const bool mapped = !turned_rect && (r_.hdy != 0 || r_.vdx != 0 || r_.hddx != 0 || r_.hddy != 0);
     uint32_t row_addr = src;
     for (int row = 0; row < rows; ++row) {
         const int64_t nox = ox + vx, noy = oy + vy, nhx = hx + r_.hddx, nhy = hy + r_.hddy;

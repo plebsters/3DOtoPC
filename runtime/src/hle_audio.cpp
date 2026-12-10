@@ -532,9 +532,9 @@ void Portfolio::install_audio(std::map<int32_t, HleFn>& av) {
     };
 
     // ---- samples
-    av[-3]  = [this](Cpu*) { last_load_bytes_ = 0; const std::string n = rstr(arg(0)); c.r[0] = uint32_t(load_sample(n, false, 0)); if (last_load_bytes_) cd_load_wait(last_load_bytes_, n); };     // LoadSample
-    av[-38] = [this](Cpu*) { last_load_bytes_ = 0; const std::string n = rstr(arg(0)); c.r[0] = uint32_t(load_sample(n, false, 0)); if (last_load_bytes_) cd_load_wait(last_load_bytes_, n); };     // LoadSampleHere
-    av[-12] = [this](Cpu*) { last_load_bytes_ = 0; const std::string n = rstr(arg(0)); c.r[0] = uint32_t(load_sample(n, true, arg(1))); if (last_load_bytes_) cd_load_wait(last_load_bytes_, n); }; // ScanSample(name, bufsize)
+    av[-3]  = [this](Cpu*) { last_load_bytes_ = 0; const std::string n = rstr(arg(0)); c.r[0] = uint32_t(load_sample(n, false, 0)); if (last_load_bytes_) { cd_open_cost(); cd_load_wait(last_load_bytes_, n); } };     // LoadSample
+    av[-38] = [this](Cpu*) { last_load_bytes_ = 0; const std::string n = rstr(arg(0)); c.r[0] = uint32_t(load_sample(n, false, 0)); if (last_load_bytes_) { cd_open_cost(); cd_load_wait(last_load_bytes_, n); } };     // LoadSampleHere
+    av[-12] = [this](Cpu*) { last_load_bytes_ = 0; const std::string n = rstr(arg(0)); c.r[0] = uint32_t(load_sample(n, true, arg(1))); if (last_load_bytes_) { cd_open_cost(); cd_load_wait(last_load_bytes_, n); } }; // ScanSample(name, bufsize)
     // DefineSampleHere(image, numbytes, alloc, free): the folio copies the
     // sound out of the image into memory from the caller's alloc function
     // (size + 4 bytes, MEMTYPE_AUDIO; the size is kept in the first word), and

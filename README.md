@@ -604,6 +604,8 @@ Environment variables:
 | `TDORT_OLD_GFX_PRIMS=1` | FillRect plots the rectangle directly instead of drawing it as a cel, as the console does (a rectangle given right to left drew nothing) |
 | `TDORT_OLD_STREAM_WAIT=1` | disk stream reads (ReadDiskStream) take no time, as before, instead of waiting for the drive |
 | `TDORT_OLD_REPORT_NOTES=1` | the diagnosis verdict's "Log problems" also lists missing save files and, for a game waiting for input, failed AllocMem calls |
+| `TDORT_OLD_TURNED_RECT=1` | a rectangular cel turned a quarter (rotated 90 degrees, no perspective) costs the cel engine's per-texel time, as before, instead of its pixels |
+| `TDORT_OLD_OPEN_WAIT=1` | opening or loading a file takes no drive time beyond its data, as before |
 | `TDORT_OLD_AUDIO_RULES=1` | audio calls given a wrong item succeed as before (Release/Stop/Pause/Resume/BendInstrument, Start/Release/StopAttachment), and SignalAtTime / AbortTimerCue / SleepUntilTime take any cue, posted any number of times |
 | `TDORT_OLD_CE_CONTROL=1` | draw into every bitmap as with the default CE control word, and ignore the preamble's blue-LSB setting (TLLSB) |
 | `TDORT_OLD_DRAWTO=1` | DrawTo draws a plain one-pixel line instead of the console's skewed one-pixel cel |
@@ -669,6 +671,7 @@ Environment variables:
 | `TDORT_OLD_IO=1` | old I/O behaviour (timer `SendIO` sleeps the caller, `WaitIO` returns at once), as a fallback |
 | `TDORT_DEBUG_IO=1` | log deferred I/O completions and `AbortIO` |
 | `TDORT_CD_SPEED=5120` | disc read speed in bytes per frame for asynchronous reads (default 5120, a 2x drive; 0 = instant) |
+| `TDORT_CD_OPEN_BYTES=7680` | drive time charged for each file opened or loaded, in bytes of reading (finding the file, moving the head, whole last sectors; default 7680, 1.5 frames; 0 = free, as before) |
 | `TDORT_CD_SYNC=0` | synchronous disc reads (`DoIO`) finish at once instead of waiting for the drive |
 | `TDORT_OS_CYCLES=200` | CPU clocks charged for each OS call (default 200; 0 = OS calls are free) |
 | `TDORT_OLD_BITMAP=1` | `CreateItem` of a bitmap makes a bare item, as before (fallback) |
@@ -984,6 +987,17 @@ Fixes found by running games (each a difference from the real OS):
   Monster Manor's 46-second walk: 70.7% of frames match the console (52% before both fixes).
   Needs `ref_runner.exe` rebuilt (Setup-Reference.ps1); an older one places buttons screen by
   screen as before.
+* Escape from Monster Manor's 3D draws at the console's pace. Its two facing walls are
+  rectangles turned a quarter, which the cel engine (and the Opera reference) draws span by
+  span, at the cost of their pixels; they were charged per texel, 100,000 texels a picture
+  more than the console, and the first walk drew 90 pictures where the console draws 108
+  (now 112). Pictures per held direction now match the console within 3 to 6% (the corridor
+  walk was 150 against 126, now 151 against 142). `TDORT_OLD_TURNED_RECT`.
+* Opening a file costs drive time (finding it, moving the head, whole last sectors): 1.5
+  frames of reading a file, measured in Opera while Monster Manor loads its first level (670
+  sectors in 170 requests took 324 frames where the data alone takes 252). That level now
+  becomes ready within 3 frames of the console's (it was a second early). Every game's loads
+  are a little slower, as on the console. `TDORT_OLD_OPEN_WAIT` (`TDORT_CD_OPEN_BYTES` sets the amount).
 * Disk stream reads (ReadDiskStream) wait for the drive, as synchronous reads already did.
   Escape from Monster Manor loads each level (about 1 MB) through disk streams; that took
   no time here, so its first level opened 3.8 s sooner than on the console (now 0.9 s), and a
