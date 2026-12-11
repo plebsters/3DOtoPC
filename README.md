@@ -669,7 +669,8 @@ Environment variables:
 | `TDORT_OLD_FILL_QUAD=1` | the 1x cel engine fills polygons pixel by pixel as before |
 | `TDORT_SCALE=1..4` | internal resolution, overriding the F12 setting (headless snapshots are taken at that size too) |
 | `TDORT_TRACE_FROM=<frame>` | turns on `--trace` logging at that frame (debugging a long session) |
-| `TDORT_SMALL_ALLOC_FLOOR_KB=0` | no 32 KB floor for small allocations (the size in KB; 0 turns it off) |
+| `TDORT_SMALL_ALLOC_FLOOR_KB=0` | no floor for small allocations (the size in KB; default 32 KB plus `TDORT_OS_RESERVE_KB`; 0 turns it off) |
+| `TDORT_OLD_SMALL_FLOOR=1` | small (under 256-byte) requests can use the memory left out of what games are told is free (`TDORT_OS_RESERVE_KB`), as before; the floor is 32 KB only |
 | `TDORT_OLD_SCREEN_DELETE=1` | deleting a screen group keeps its screens, bitmaps and frame buffers |
 | `TDORT_OLD_CSG_BITMAPS=1` | `CreateScreenGroup` makes as many bitmaps per screen as asked, instead of one as the OS does |
 | `TDORT_OLD_STACK_FREE=1` | a thread's tag 24 value is freed as its stack when it dies, whatever it points to |
@@ -999,6 +1000,12 @@ Fixes found by running games (each a difference from the real OS):
   Monster Manor's 46-second walk: 70.7% of frames match the console (52% before both fixes).
   Needs `ref_runner.exe` rebuilt (Setup-Reference.ps1); an older one places buttons screen by
   screen as before.
+* Olympic Games (the demo) sat on a black screen for 25 s; the console shows its menu
+  after 6. It takes the memory left after its pool in 52-byte blocks until AllocMem fails,
+  then bubble-sorts its list of them. Here the 128 KB that games aren't told about could
+  be taken that way too, so it got 4,100 blocks where the console has at most 1,750, and
+  the sort took 20 s. Small requests now stop short of that memory as well; its black
+  screen lasts 4.4 s. `TDORT_OLD_SMALL_FLOOR`.
 * Loads of many small files ran long. Opening a file waited for its own drive time and
   then the first read waited again, so each file took 3 to 4 frames where the console
   takes 1.5. Quarantine's level load took 644 frames (the console's: 488); now 571, and

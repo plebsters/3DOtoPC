@@ -442,9 +442,17 @@ uint32_t Portfolio::alloc(uint32_t size, uint32_t flags) {
     // SDK's CreateThread couldn't get a 1 KB stack and the game waited forever
     // for that thread. Requests of 256 bytes or more can still use it.
     // TDORT_SMALL_ALLOC_FLOOR_KB sets the size (0: off).
+    // The memory left out of what games are told is free (TDORT_OS_RESERVE_KB,
+    // see update_free_page_bits) is kept from these small requests too: on
+    // the console it isn't there to take. Olympic Games (the demo) took it in
+    // 52-byte blocks, 4,100 where the console has at most 1,750, then bubble-
+    // sorted its list of them; that took 20 s on a black screen where the
+    // console showed its menu in 6. TDORT_OLD_SMALL_FLOOR=1: 32 KB only.
     static const uint32_t floor_bytes = [] {
         const char* e = std::getenv("TDORT_SMALL_ALLOC_FLOOR_KB");
-        return (e ? uint32_t(std::strtoul(e, nullptr, 10)) : 32u) * 1024u;
+        const char* r = std::getenv("TDORT_OS_RESERVE_KB");
+        const uint32_t reserve = std::getenv("TDORT_OLD_SMALL_FLOOR") ? 0u : (r ? uint32_t(std::strtoul(r, nullptr, 10)) : 128u);
+        return e ? uint32_t(std::strtoul(e, nullptr, 10)) * 1024u : (32u + reserve) * 1024u;
     }();
     // A probe loop stops at its first failure, so one refusal is enough; after
     // it the floor is lifted and ordinary small requests can use that memory.
