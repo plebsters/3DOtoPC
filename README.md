@@ -614,6 +614,8 @@ Environment variables:
 | `TDORT_OLD_INS_LOAD=1` | loading an instrument (LoadInstrument, LoadInsTemplate) costs no disc time, as before |
 | `TDORT_OLD_FIRST_UPDATE=1` | a new event listener gets a "control button update" at once, as before, instead of at the pad's first change |
 | `TDORT_OLD_QUICK_SENDIO=1` | SendIO with IO_QUICK on a disc read makes the sender sleep until the read ends, as before, instead of letting it run in the background |
+| `TDORT_OLD_SAMPLE_BITS=1` | fixedstereosample and the other "...sample" players read data in the sample's own format, as before (a 1-channel buffer then played twice as long) |
+| `TDORT_OLD_SOLO_LOAD=1` | a game's disc reads are instant while it has only one task, as before |
 | `TDORT_OLD_AUDIO_RULES=1` | audio calls given a wrong item succeed as before (Release/Stop/Pause/Resume/BendInstrument, Start/Release/StopAttachment), and SignalAtTime / AbortTimerCue / SleepUntilTime take any cue, posted any number of times |
 | `TDORT_OLD_CE_CONTROL=1` | draw into every bitmap as with the default CE control word, and ignore the preamble's blue-LSB setting (TLLSB) |
 | `TDORT_OLD_DRAWTO=1` | DrawTo draws a plain one-pixel line instead of the console's skewed one-pixel cel |
@@ -995,6 +997,19 @@ Fixes found by running games (each a difference from the real OS):
   Monster Manor's 46-second walk: 70.7% of frames match the console (52% before both fixes).
   Needs `ref_runner.exe` rebuilt (Setup-Reference.ps1); an older one places buttons screen by
   screen as before.
+* Music streamed through fixedstereosample (Slayer, Escape from Monster Manor, Fun 'n Games,
+  Creature Shock) played at the wrong speed. That player reads 16-bit stereo whatever the
+  sample says, and these games stream 44.1 kHz stereo music through 1-channel sample
+  buffers; read in the sample's format, each 20 KB buffer lasted twice as long. Slayer now
+  refills its music buffers every 7 frames, as on the console (it was every 14). The
+  "...sample" players are 16-bit and read in the instrument's channels.
+  `TDORT_OLD_SAMPLE_BITS`. And a game's disc reads take the drive's time even before it
+  starts a second task (`TDORT_OLD_SOLO_LOAD`).
+* Comparisons keep short taps short: a release that comes within half a second of its
+  press is placed the same time after the press on the console, not by picture (a menu
+  changes on the press, not the release). Slayer's 6-frame menu taps had become 1 to 74
+  frames long on the console, so some were missed and some repeated. `COMPARE_OLD_TAPS=1`:
+  releases are placed like presses.
 * Film and loading timing, found with the -Opera batch scores (Gex 8.6%, Casper 29.9%):
   - Gex skipped its intro film and went straight to its menu, 50 seconds ahead of the
     console. Its film player sends its disc reads with SendIO and IO_QUICK; a read the drive

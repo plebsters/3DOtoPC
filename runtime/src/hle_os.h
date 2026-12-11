@@ -277,6 +277,7 @@ private:
     uint32_t cd_load_due(uint32_t bytes, const std::string& what);   // when such a load ends (0: within this frame)
     void     cd_open_cost();
     void     cd_wait_drive();
+    bool     disc_can_wait() const;                                  // disc reads may put the task to sleep
     void     ins_load_wait();                                        // an instrument's .dsp read from the disc (after setting r0)                                        // an open waits for the drive's queued reads (after setting r0)
     void     sport_sync_wait();                                      // DoIO on SPORT: sleep to the next vertical blank                                         // drive time to find a file and get to it
     uint32_t last_load_bytes_ = 0;

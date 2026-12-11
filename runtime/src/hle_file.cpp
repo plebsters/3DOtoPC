@@ -925,7 +925,7 @@ void Portfolio::file_io(HleItem& ior, HleItem& f, uint32_t info) {
         // A synchronous read (DoIO) makes its task wait for the drive too
         // (TDORT_CD_SYNC=0: synchronous reads are instant, as before).
         static const bool sync_wait = [] { const char* e = std::getenv("TDORT_CD_SYNC"); return !(e && e[0] == '0'); }();
-        const bool timed = cd_bpf && !old_io() && (!io_quick_ || (sync_wait && multitasking()));
+        const bool timed = cd_bpf && !old_io() && (!io_quick_ || (sync_wait && disc_can_wait()));
         if (timed) {
             const uint64_t now = uint64_t(frame_no_) * cd_bpf;
             const uint64_t begin = std::max(cd_free_pos_, now);
@@ -1077,11 +1077,21 @@ void Portfolio::file_io(HleItem& ior, HleItem& f, uint32_t info) {
 // the console's; without it the level was ready a second early, so the
 // comparison's first walk started before the console's.
 // TDORT_CD_OPEN_BYTES=<bytes of drive time a file>; TDORT_OLD_OPEN_WAIT=1: free, as before.
+// A disc read takes the drive's time even when the game has only one task:
+// that task sleeps until the data is in, as on the console. Slayer reads its
+// 1 MB opening animation before its other tasks exist; that read was instant,
+// and its logo came up 3.5 s before the console's. TDORT_OLD_SOLO_LOAD=1: a
+// lone task's disc reads are instant, as before.
+bool Portfolio::disc_can_wait() const {
+    static const bool old_solo = std::getenv("TDORT_OLD_SOLO_LOAD") != nullptr;
+    return multitasking() || !old_solo;
+}
+
 void Portfolio::cd_open_cost() {
     static const uint64_t open_bytes = [] { const char* e = std::getenv("TDORT_CD_OPEN_BYTES"); return e ? uint64_t(std::strtoull(e, nullptr, 10)) : 7680ull; }();
     static const uint32_t cd_bpf = [] { const char* e = std::getenv("TDORT_CD_SPEED"); return e ? uint32_t(std::strtoul(e, nullptr, 10)) : 5120u; }();
     static const bool old_open = std::getenv("TDORT_OLD_OPEN_WAIT") != nullptr;
-    if (old_open || !open_bytes || !cd_bpf || old_io() || !multitasking()) return;
+    if (old_open || !open_bytes || !cd_bpf || old_io() || !disc_can_wait()) return;
     cd_free_pos_ = std::max<uint64_t>(cd_free_pos_, uint64_t(frame_no_) * cd_bpf) + open_bytes;
 }
 
@@ -1097,7 +1107,7 @@ void Portfolio::cd_wait_drive() {
     static const uint32_t cd_bpf = [] { const char* e = std::getenv("TDORT_CD_SPEED"); return e ? uint32_t(std::strtoul(e, nullptr, 10)) : 5120u; }();
     static const bool old_block = std::getenv("TDORT_OLD_OPEN_BLOCK") != nullptr;
     static const bool old_open = std::getenv("TDORT_OLD_OPEN_WAIT") != nullptr;
-    if (old_block || old_open || !cd_bpf || old_io() || !multitasking()) return;
+    if (old_block || old_open || !cd_bpf || old_io() || !disc_can_wait()) return;
     const uint64_t now = uint64_t(frame_no_) * cd_bpf;
     if (cd_free_pos_ <= now + cd_bpf) return;
     sleep_until(uint32_t((cd_free_pos_ + cd_bpf - 1) / cd_bpf));
@@ -1118,7 +1128,7 @@ uint32_t Portfolio::cd_load_due(uint32_t bytes, const std::string& what) {
         const char* e = std::getenv("TDORT_CD_SYNC"); if (e && e[0] == '0') return false;
         return std::getenv("TDORT_OLD_LOADWAIT") == nullptr;
     }();
-    if (!on || !cd_bpf || old_io() || !multitasking()) return 0;
+    if (!on || !cd_bpf || old_io() || !disc_can_wait()) return 0;
     const uint64_t now = uint64_t(frame_no_) * cd_bpf;
     cd_free_pos_ = std::max(cd_free_pos_, now) + bytes;
     if (cd_free_pos_ <= now + cd_bpf) return 0;             // finished within this frame

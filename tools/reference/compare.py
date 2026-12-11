@@ -910,8 +910,24 @@ def place_live(a, conv, items, lag, ref_dir, emu_frames, fps_ref=59.94, win=90, 
     events = mask_events(items)
     placed, cur, mask, anchored = [], 0, 0, 0
     try:
+        prev_f = None
         for i, (f, m) in enumerate(events):
             progress(15 + 50 * i / max(1, len(events)))
+            # A short tap is let go after the same time on the console: the
+            # picture can't say when (a menu changes on the press, not on the
+            # release). Placed by picture, Slayer's 6-frame menu taps became
+            # 1 to 74 frames long on the console, so some were missed and
+            # some repeated, and its menu went another way.
+            # COMPARE_OLD_TAPS=1: releases are placed like presses.
+            if (prev_f is not None and mask and (m & ~mask) == 0 and m != mask and f - prev_f <= 30
+                    and not os.environ.get("COMPARE_OLD_TAPS")):
+                k = max(cur + 1, cur + int(round((f - prev_f) * fps_ref / 60.0)))
+                send(f"run {k} {mask}")
+                cur, mask, prev_f = k, m, f
+                placed.append((k, m))
+                if os.environ.get("COMPARE_VERBOSE"):
+                    print(f"  frame {f}: console frame {k} (same length as the press, delay {lag:.2f} s)")
+                continue
             k0 = int(round((f / 60.0 + lag) * fps_ref))
             lo = max(cur, k0 - win)
             hi = min(emu_frames - 1, max(lo + 1, k0 + win))
@@ -943,7 +959,7 @@ def place_live(a, conv, items, lag, ref_dir, emu_frames, fps_ref=59.94, win=90, 
                         anchored += 1
             send("load")
             send(f"run {k} {mask}")
-            cur, mask = k, m
+            cur, mask, prev_f = k, m, f
             placed.append((k, m))
             if os.environ.get("COMPARE_VERBOSE"):
                 print(f"  frame {f}: console frame {k} ({how}, delay {lag:.2f} s)")

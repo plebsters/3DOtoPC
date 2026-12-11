@@ -114,6 +114,15 @@ void Audio::add_instrument(int32_t item, const std::string& tmpl_name) {
         if (has(n, "var")) in.freq_unit = 0x8000;
         else if (n.size() >= 2 && n.compare(n.size() - 2, 2, "16") == 0) in.data_bits = 16;
         else if (!n.empty() && n.back() == '8') in.data_bits = 8;
+        // fixedstereosample, fixedmonosample...: the 16-bit players, named
+        // without the width. The instrument reads the data in its own format
+        // (stereo for fixedstereosample), whatever the sample says. Slayer
+        // streams its 44.1 kHz stereo music into 1-channel sample buffers;
+        // read as mono, each 20 KB buffer lasted twice as long, so its music
+        // played at half speed and its opening took 3.7 s longer than the
+        // console's. TDORT_OLD_SAMPLE_BITS=1: these take the sample's format.
+        else if (n.size() >= 6 && n.compare(n.size() - 6, 6, "sample") == 0 && !std::getenv("TDORT_OLD_SAMPLE_BITS"))
+            in.data_bits = 16;
     }
     ins_[item] = in;
 }
