@@ -106,6 +106,10 @@ the first time). It installs Python 3 and ffmpeg with winget if you don't have t
 numpy, scipy, matplotlib and Pillow, takes the Opera core from RetroArch (or downloads it
 from the libretro buildbot), and builds `ref_runner.exe` with the compiler 3DO to PC ships.
 Then put your console's FZ-1 BIOS in `tools\reference\bios\panafz1.bin`.
+For Japanese games, also put a Japanese console's Kanji ROM there as `panafz1-kanji.bin`
+(or `panafz1j-kanji.bin`, `panafz10ja-anvil-kanji.bin`): games such as Sword & Sorcery
+check for it and stop on a "no Kanji ROM" message on the emulator without it, so their
+comparison scores nothing. `--font none` or `COMPARE_NO_FONT=1` leaves it out.
 
 **Each video:** double-click `Make-Comparison.bat` and choose:
 

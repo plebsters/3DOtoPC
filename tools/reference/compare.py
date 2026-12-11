@@ -825,7 +825,7 @@ def shift_press(press, local, lag, conv=None, ref=None, fps_ref=59.94):
 
 def run_emulator(a, rec, frames, press=None, offset=0, snaps=None):
     cmd = [a.runner, a.core, a.disc, rec, "--system", a.system, "--frames", str(frames),
-           "--opt", "opera_dsp_threaded=disabled", "--opt", f"opera_bios={a.bios}", "--offset", str(offset)]
+           "--opt", "opera_dsp_threaded=disabled", "--opt", f"opera_bios={a.bios}", *font_opts(a), "--offset", str(offset)]
     if press:
         cmd += ["--press", press_arg(press)]
     if snaps:
@@ -833,7 +833,7 @@ def run_emulator(a, rec, frames, press=None, offset=0, snaps=None):
     with open(os.path.join(rec, "run.log") if os.path.isdir(rec) else os.devnull, "w") as log:
         subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, check=True)
     with open(os.path.join(rec, "info.txt"), "a") as f:
-        f.write(f"bios\t{a.bios}\n")
+        f.write(f"bios\t{a.bios}{(' + ' + font_opts(a)[1].split('=', 1)[1]) if font_opts(a) else ''}\n")
 
 
 BUTTONS = "UDLRABCPXlr"
@@ -890,7 +890,7 @@ def place_live(a, conv, items, lag, ref_dir, emu_frames, fps_ref=59.94, win=90, 
     Where the converted game's picture is still (nothing to match), the
     press goes by the measured delay. Returns (console presses, delay)."""
     cmd = [a.runner, a.core, a.disc, ref_dir, "--system", a.system, "--frames", str(emu_frames),
-           "--opt", "opera_dsp_threaded=disabled", "--opt", f"opera_bios={a.bios}", "--control"]
+           "--opt", "opera_dsp_threaded=disabled", "--opt", f"opera_bios={a.bios}", *font_opts(a), "--control"]
     log = open(os.path.join(ref_dir, "run.log"), "w")
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, text=True)
 
@@ -974,7 +974,7 @@ def place_live(a, conv, items, lag, ref_dir, emu_frames, fps_ref=59.94, win=90, 
         proc.wait()
         log.close()
     with open(os.path.join(ref_dir, "info.txt"), "a") as fh:
-        fh.write(f"bios\t{a.bios}\n")
+        fh.write(f"bios\t{a.bios}{(' + ' + font_opts(a)[1].split('=', 1)[1]) if font_opts(a) else ''}\n")
     print(f"  {anchored} of {len(events)} button changes placed by the picture, the rest by the delay")
     return events_press(placed, emu_frames - 1), lag
 
@@ -1156,7 +1156,7 @@ def record_video_converted(a, frames, scale, out_mp4, w, h):
 def record_video_emulator(a, frames, press, out_mp4, w, h, rec):
     os.makedirs(rec, exist_ok=True)
     cmd = [a.runner, a.core, a.disc, rec, "--system", a.system, "--frames", str(frames),
-           "--opt", "opera_dsp_threaded=disabled", "--opt", f"opera_bios={a.bios}", "--video", "-"]
+           "--opt", "opera_dsp_threaded=disabled", "--opt", f"opera_bios={a.bios}", *font_opts(a), "--video", "-"]
     if press:
         cmd += ["--press", press_arg(press)]
     emu = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
@@ -1500,6 +1500,22 @@ def default_system():
     return os.path.join(HERE, "bios") if os.path.isdir(os.path.join(HERE, "bios")) else "."
 
 
+# Japanese games that check for the Kanji ROM (Sword & Sorcery: "this machine has
+# no Kanji ROM") stop on that message on a US FZ-1. With one of these files next
+# to the BIOS, the emulator is given it, as a Japanese console has it.
+# COMPARE_NO_FONT=1 (or --font none): no font ROM, as before.
+FONT_ROMS = ("panafz1-kanji.bin", "panafz1j-kanji.bin", "panafz10ja-anvil-kanji.bin")
+
+
+def font_opts(a):
+    font = getattr(a, "font", "") or ""
+    if font == "none" or os.environ.get("COMPARE_NO_FONT"):
+        return []
+    if not font:
+        font = next((f for f in FONT_ROMS if os.path.isfile(os.path.join(a.system, f))), "")
+    return ["--opt", f"opera_font={font}"] if font else []
+
+
 def add_common(r):
     r.add_argument("--game", required=True, help="the converted game's executable")
     r.add_argument("--disc", default="", help="the disc image (.iso, .cue, .chd); not needed for --layout pc-*")
@@ -1509,6 +1525,7 @@ def add_common(r):
     r.add_argument("--runner", default=default_runner())
     r.add_argument("--system", default=default_system(), help="folder with the BIOS")
     r.add_argument("--bios", default="panafz1.bin")
+    r.add_argument("--font", default="", help="Kanji font ROM in the system folder (default: the first of %s found; none: no font ROM)" % ", ".join(FONT_ROMS))
     r.add_argument("--title", default="")
     r.add_argument("--out", required=True)
 

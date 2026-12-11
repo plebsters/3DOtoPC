@@ -111,6 +111,15 @@ else {
     Write-Host "  $biosDir\panafz1.bin"
     Write-Host '(Panasonic FZ-1 BIOS, dumped from your own console. 3DO to PC does not include it.)'
 }
+# Japanese games that check for the Kanji ROM stop on a "no Kanji ROM" message
+# without it; the comparison gives Opera the first of these it finds here.
+$fonts = @('panafz1-kanji.bin', 'panafz1j-kanji.bin', 'panafz10ja-anvil-kanji.bin')
+$font = $fonts | Where-Object { Test-Path (Join-Path $biosDir $_) } | Select-Object -First 1
+if ($font) { Write-Host "Found bios\$font (Kanji ROM, for Japanese games)" }
+else {
+    Write-Host 'Optional: a Japanese console''s Kanji ROM, named panafz1-kanji.bin, in the same folder.'
+    Write-Host '(Some Japanese games, such as Sword & Sorcery, stop on a "no Kanji ROM" message without it.)'
+}
 
 Write-Host ''
 Write-Host 'Setup finished. Run Make-Comparison.bat to make a side-by-side video.' -ForegroundColor Green
