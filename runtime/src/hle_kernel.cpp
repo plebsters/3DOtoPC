@@ -2061,7 +2061,7 @@ int32_t Portfolio::do_io(int32_t ior_num, uint32_t info, bool* quick) {
     w32(ior->addr + ioreq::Actual, 0);
     // DoIO (quick == nullptr) always asks for synchronous completion.
     io_quick_ = !quick || (r8(info + ioinfo::Flags) & kIoQuick) != 0;
-    if (quick) *quick = io_quick_;
+    io_doio_ = !quick;
 
     if (dev->kind == ItemKind::File) file_io(*ior, *dev, ior->addr + ioreq::Info);
     else if (lower(dev->name) == "timer") timer_io(*ior, ior->addr + ioreq::Info);
@@ -2085,6 +2085,9 @@ int32_t Portfolio::do_io(int32_t ior_num, uint32_t info, bool* quick) {
         stub("IO on device \"" + dev->name + "\" cmd " + std::to_string(r8(info + ioinfo::Command)));
         complete_io(*ior, 0, 0);
     }
+    // Whether it finished at once: a device may decline IO_QUICK (a disc read
+    // the drive can't finish this frame goes on in the background).
+    if (quick) *quick = io_quick_;
     return int32_t(r32(ior->addr + ioreq::Error));
 }
 
@@ -2099,7 +2102,7 @@ int32_t Portfolio::do_io(int32_t ior_num, uint32_t info, bool* quick) {
 // never started. TDORT_OLD_SPORT_WAIT=1: DoIO on the SPORT device returns at once.
 void Portfolio::sport_sync_wait() {
     static const bool old_wait = std::getenv("TDORT_OLD_SPORT_WAIT") != nullptr;
-    if (io_quick_ && !old_wait && !old_io() && multitasking()) sleep_until(frame_no_ + 1);
+    if (io_quick_ && io_doio_ && !old_wait && !old_io() && multitasking()) sleep_until(frame_no_ + 1);
 }
 
 void Portfolio::sport_io(HleItem& ior, uint32_t info) {

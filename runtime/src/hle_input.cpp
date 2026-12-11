@@ -160,14 +160,21 @@ void Portfolio::broker_post(Listener& l, uint32_t pad) {
     // As the broker: a message goes out only when a pad event is in the
     // listener's trigger mask; events it only captures ride along with it.
     const uint32_t mask = old_broker() ? wants : l.trigger;
+    // "Control button update" is news of a change: a new listener gets none
+    // until the pad changes. Gex's film player listens for updates and stops
+    // the film on the first one; sent one as it started, it quit before its
+    // first picture and the game went straight to its menu, 50 seconds ahead
+    // of the console. TDORT_OLD_FIRST_UPDATE=1: a new listener gets one at once.
+    static const bool old_first = std::getenv("TDORT_OLD_FIRST_UPDATE") != nullptr;
+    const bool upd = pad != last_pad_ || (old_first && l.fresh);
     const bool trig = (mask & ev_bit(kEvControlArrived)) || ((mask & ev_bit(kEvControlPressed)) && pressed) ||
                       ((mask & ev_bit(kEvControlReleased)) && released) ||
-                      ((mask & ev_bit(kEvControlUpdate)) && (pad != last_pad_ || l.fresh));
+                      ((mask & ev_bit(kEvControlUpdate)) && upd);
     if (trig || focus_news) {
     if (wants & ev_bit(kEvControlArrived)) events.push_back(kEvControlArrived);
     if ((wants & ev_bit(kEvControlPressed)) && pressed) events.push_back(kEvControlPressed);
     if ((wants & ev_bit(kEvControlReleased)) && released) events.push_back(kEvControlReleased);
-    if ((wants & ev_bit(kEvControlUpdate)) && (pad != last_pad_ || l.fresh)) events.push_back(kEvControlUpdate);
+    if ((wants & ev_bit(kEvControlUpdate)) && upd) events.push_back(kEvControlUpdate);
     }
     // Buttons already held when the listener starts are left out of its
     // update frames until they are let go: the console's broker only reports
@@ -211,6 +218,11 @@ void Portfolio::broker_post(Listener& l, uint32_t pad) {
     } else { l.lost = true; return; }   // game is not consuming events: drop (queue overflow)
 
     const uint32_t buf = broker_buf_[m];
+    if (rt.cfg.trace) {
+        std::string ev_list;
+        for (uint32_t ev : events) ev_list += " " + std::to_string(ev);
+        rt.log("event broker: to port %d events%s (pad %08X)", l.port, ev_list.c_str(), pad);
+    }
     w32(buf, kEbEventRecord);
     uint32_t off = 4;
     for (uint32_t ev : events) {

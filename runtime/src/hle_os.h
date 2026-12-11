@@ -276,6 +276,8 @@ private:
     void     cd_load_wait(uint32_t bytes, const std::string& what);   // a whole-file load from the disc (LoadSample): the caller waits for the drive
     uint32_t cd_load_due(uint32_t bytes, const std::string& what);   // when such a load ends (0: within this frame)
     void     cd_open_cost();
+    void     cd_wait_drive();
+    void     ins_load_wait();                                        // an instrument's .dsp read from the disc (after setting r0)                                        // an open waits for the drive's queued reads (after setting r0)
     void     sport_sync_wait();                                      // DoIO on SPORT: sleep to the next vertical blank                                         // drive time to find a file and get to it
     uint32_t last_load_bytes_ = 0;
     uint64_t cd_free_pos_ = 0;                        // when the CD drive is free, in bytes of drive time (frame * bytes per frame)                      // when the simulated CD drive finishes its queued reads
@@ -338,6 +340,7 @@ private:
     uint32_t blocked_streak_ = 0;
     uint32_t thread_exit_trap_ = 0, idle_trap_ = 0;
     bool     io_quick_ = false;                       // current request completes synchronously
+    bool     io_doio_ = false;                        // current request came from DoIO (not SendIO with IO_QUICK)
     bool     idle_ = false;                           // CPU holds no task's registers
 
     // NVRAM

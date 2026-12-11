@@ -177,6 +177,20 @@ int32_t Portfolio::audio_instrument(int32_t tmpl) {
     return ins;
 }
 
+// Loading an instrument reads its .dsp file from the disc (the system's
+// audio folder): a file open and a sector, behind any reads already queued
+// on the drive. Casper's film player loads the stereo decoder when the film's
+// sound starts; in the Opera reference that read waits behind eight 128 KB
+// stream reads, so the film starts 4.4 s after the screen goes black. Loaded
+// at once, it started after 1.2 s. Called after the result is set.
+// TDORT_OLD_INS_LOAD=1: instruments load at once, as before.
+void Portfolio::ins_load_wait() {
+    static const bool old_ins = std::getenv("TDORT_OLD_INS_LOAD") != nullptr;
+    if (old_ins || int32_t(c.r[0]) <= 0) return;
+    cd_open_cost();
+    cd_load_wait(2048, "an instrument");
+}
+
 int32_t Portfolio::audio_template(const std::string& name) {
     const int32_t t = audio_new(kAuTemplate, name);
     templates_[t] = name;
@@ -460,8 +474,9 @@ void Portfolio::install_audio(std::map<int32_t, HleFn>& av) {
         const int32_t t = audio_template(name);
         c.r[0] = uint32_t(audio_instrument(t));
         rt.log("LoadInstrument(\"%s\") -> %d", name.c_str(), int32_t(c.r[0]));
+        ins_load_wait();
     };
-    av[-1]  = [this](Cpu*) { c.r[0] = uint32_t(audio_template(rstr(arg(0)))); };            // LoadInsTemplate
+    av[-1]  = [this](Cpu*) { c.r[0] = uint32_t(audio_template(rstr(arg(0)))); ins_load_wait(); };   // LoadInsTemplate
     av[-2]  = [this](Cpu*) { c.r[0] = uint32_t(audio_instrument(int32_t(arg(0)))); };       // AllocInstrument
     av[-24] = [this](Cpu*) { c.r[0] = uint32_t(game_delete_item(int32_t(arg(0)))); };            // UnloadInstrument
     av[-23] = [this](Cpu*) { c.r[0] = uint32_t(game_delete_item(int32_t(arg(0)))); };            // UnloadInsTemplate
@@ -857,6 +872,7 @@ void Portfolio::install_audio_swis() {
             c.r[0] = uint32_t(int64_t(double(int64_t(a->pos)) * rt.audio->attachment_bytes_per_frame(int32_t(arg(0)))));
         else
             c.r[0] = uint32_t(a->pos);
+        if (rt.cfg.trace) rt.log("WhereAttachment(%d) -> %u (frame %lld of %s)", int32_t(arg(0)), c.r[0], (long long)a->pos, a->sample ? "a sample" : "an envelope");
     });
     A(32, "BendInstrumentPitch", [this, bad](Cpu*) {
         if (bad(int32_t(arg(0)), kAuInstrument, "BendInstrumentPitch")) return;

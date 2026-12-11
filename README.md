@@ -610,6 +610,10 @@ Environment variables:
 | `TDORT_OLD_DIR_END=1` | reading a disc's directories goes on until an entry flagged as the last, as before, instead of stopping at the block's first free byte |
 | `TDORT_OLD_SPORT_WAIT=1` | a synchronous SPORT request (DoIO: screen clears and VRAM copies) returns at once, as before, instead of waiting for the next vertical blank |
 | `TDORT_OLD_TURNED_FILL=1` | each texel of a cel turned a quarter is drawn row by row with both ends of each span, as before, instead of as an upright rectangle |
+| `TDORT_OLD_OPEN_BLOCK=1` | opening a file returns at once, as before, instead of waiting for disc reads already queued on the drive |
+| `TDORT_OLD_INS_LOAD=1` | loading an instrument (LoadInstrument, LoadInsTemplate) costs no disc time, as before |
+| `TDORT_OLD_FIRST_UPDATE=1` | a new event listener gets a "control button update" at once, as before, instead of at the pad's first change |
+| `TDORT_OLD_QUICK_SENDIO=1` | SendIO with IO_QUICK on a disc read makes the sender sleep until the read ends, as before, instead of letting it run in the background |
 | `TDORT_OLD_AUDIO_RULES=1` | audio calls given a wrong item succeed as before (Release/Stop/Pause/Resume/BendInstrument, Start/Release/StopAttachment), and SignalAtTime / AbortTimerCue / SleepUntilTime take any cue, posted any number of times |
 | `TDORT_OLD_CE_CONTROL=1` | draw into every bitmap as with the default CE control word, and ignore the preamble's blue-LSB setting (TLLSB) |
 | `TDORT_OLD_DRAWTO=1` | DrawTo draws a plain one-pixel line instead of the console's skewed one-pixel cel |
@@ -991,6 +995,20 @@ Fixes found by running games (each a difference from the real OS):
   Monster Manor's 46-second walk: 70.7% of frames match the console (52% before both fixes).
   Needs `ref_runner.exe` rebuilt (Setup-Reference.ps1); an older one places buttons screen by
   screen as before.
+* Film and loading timing, found with the -Opera batch scores (Gex 8.6%, Casper 29.9%):
+  - Gex skipped its intro film and went straight to its menu, 50 seconds ahead of the
+    console. Its film player sends its disc reads with SendIO and IO_QUICK; a read the drive
+    can't finish at once runs in the background on the console, but here the player slept
+    through each 116 KB read, fell 23 frames behind its own sound and gave the film up. It
+    also got a "control button update" as it started, which the console's broker only sends
+    on a change. The film now plays in step with the console. `TDORT_OLD_QUICK_SENDIO`,
+    `TDORT_OLD_FIRST_UPDATE`.
+  - Casper started its logo and intro films 1.9 s and 3.2 s early. Loading an instrument
+    reads its .dsp file from the disc, behind any reads already queued: the film's sound
+    decoder waited behind the film's own eight 128 KB buffer reads. Instrument loads now cost
+    their disc time, and a file opened while the drive is busy waits its turn. Casper's
+    intro now stays within a frame or two of the console from the first logo to the film.
+    `TDORT_OLD_INS_LOAD`, `TDORT_OLD_OPEN_BLOCK`.
 * A texel of a cel turned a quarter (HDX and VDY zero) is drawn as the upright rectangle it
   is, the pixels whose centres it covers. Drawn row by row with both span ends included,
   texels smaller than a pixel wrote each pixel twice: Escape from Monster Manor's facing

@@ -665,6 +665,7 @@ void Portfolio::install_file() {
         cd_open_cost();
         rt.log("OpenDiskStream(\"%s\") -> %08X (%ld bytes)", path.c_str(), st, size);
         c.r[0] = st;
+        cd_wait_drive();
     };
     fv[-2] = [this](Cpu*) {                                  // ReadDiskStream(stream, buffer, nBytes)
         auto it = streams_.find(arg(0));
@@ -715,11 +716,12 @@ void Portfolio::install_file() {
     make_folio("File", kSubsysFile, 128, fv);
 
     auto F = [this](uint32_t n, const char* name, HleFn fn) { rt.register_swi(kFileSwi + n, name, std::move(fn)); };
-    F(kOpenDiskFile, "OpenDiskFile", [this](Cpu*) { c.r[0] = uint32_t(open_file(rstr(arg(0)), "")); });
+    F(kOpenDiskFile, "OpenDiskFile", [this](Cpu*) { c.r[0] = uint32_t(open_file(rstr(arg(0)), "")); if (int32_t(c.r[0]) > 0) cd_wait_drive(); });
     F(kOpenDiskFileInDir, "OpenDiskFileInDir", [this](Cpu*) {
         HleItem* d = item(int32_t(arg(0)));
         if (!d || d->kind != ItemKind::File) { c.r[0] = uint32_t(kErrBadItem); return; }
         c.r[0] = uint32_t(open_file(rstr(arg(1)), d->guest_path));
+        if (int32_t(c.r[0]) > 0) cd_wait_drive();
     });
     F(kCloseDiskFile, "CloseDiskFile", [this](Cpu*) { c.r[0] = uint32_t(delete_item(int32_t(arg(0)))); });
     F(kCreateFile, "CreateFile", [this](Cpu*) {
@@ -929,6 +931,14 @@ void Portfolio::file_io(HleItem& ior, HleItem& f, uint32_t info) {
             const uint64_t begin = std::max(cd_free_pos_, now);
             cd_free_pos_ = begin + rlen;
             const uint32_t due = std::max<uint32_t>(frame_no_ + 1, uint32_t((cd_free_pos_ + cd_bpf - 1) / cd_bpf));
+            // SendIO with IO_QUICK asks for completion at once if the device
+            // can; a read the drive can't finish this frame goes on in the
+            // background, as the kernel does (only DoIO waits). Gex's film
+            // player sends its 116 KB reads that way; made to sleep for each,
+            // it fell 23 frames behind its own sound and gave the film up.
+            // TDORT_OLD_QUICK_SENDIO=1: the sender sleeps until the read ends.
+            static const bool old_qs = std::getenv("TDORT_OLD_QUICK_SENDIO") != nullptr;
+            if (io_quick_ && !io_doio_ && !old_qs && cd_free_pos_ > now + cd_bpf) io_quick_ = false;
             if (!io_quick_) {
                 w32(ior.addr + ioreq::Flags, r32(ior.addr + ioreq::Flags) & ~kIoDone);
                 vbl_io_.push_back({ior.num, cur().item, 0, rlen, due});
@@ -1073,6 +1083,24 @@ void Portfolio::cd_open_cost() {
     static const bool old_open = std::getenv("TDORT_OLD_OPEN_WAIT") != nullptr;
     if (old_open || !open_bytes || !cd_bpf || old_io() || !multitasking()) return;
     cd_free_pos_ = std::max<uint64_t>(cd_free_pos_, uint64_t(frame_no_) * cd_bpf) + open_bytes;
+}
+
+// Opening a file is a disc operation: the file system reads its directory
+// blocks, and the drive serves requests in order, so an open made while the
+// drive is busy waits behind the reads already queued. Casper opens its intro
+// film a second time while eight 128 KB stream reads are queued; in the Opera
+// reference that open's directory read comes after them and the film starts
+// 4.4 s after the screen goes black. Returning at once, the film started after
+// 1.2 s and the comparison fell 3 s behind. Called after the result is set.
+// TDORT_OLD_OPEN_BLOCK=1: opens return at once, as before.
+void Portfolio::cd_wait_drive() {
+    static const uint32_t cd_bpf = [] { const char* e = std::getenv("TDORT_CD_SPEED"); return e ? uint32_t(std::strtoul(e, nullptr, 10)) : 5120u; }();
+    static const bool old_block = std::getenv("TDORT_OLD_OPEN_BLOCK") != nullptr;
+    static const bool old_open = std::getenv("TDORT_OLD_OPEN_WAIT") != nullptr;
+    if (old_block || old_open || !cd_bpf || old_io() || !multitasking()) return;
+    const uint64_t now = uint64_t(frame_no_) * cd_bpf;
+    if (cd_free_pos_ <= now + cd_bpf) return;
+    sleep_until(uint32_t((cd_free_pos_ + cd_bpf - 1) / cd_bpf));
 }
 
 void Portfolio::cd_load_wait(uint32_t bytes, const std::string& what) {
