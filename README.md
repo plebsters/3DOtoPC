@@ -616,6 +616,8 @@ Environment variables:
 | `TDORT_OLD_QUICK_SENDIO=1` | SendIO with IO_QUICK on a disc read makes the sender sleep until the read ends, as before, instead of letting it run in the background |
 | `TDORT_OLD_SAMPLE_BITS=1` | fixedstereosample and the other "...sample" players read data in the sample's own format, as before (a 1-channel buffer then played twice as long) |
 | `TDORT_OLD_SOLO_LOAD=1` | a game's disc reads are instant while it has only one task, as before |
+| `TDORT_OLD_OPEN_SELF=1` | opening a file also waits for that open's own drive time, as before (each file in a load costs a frame more) |
+| `TDORT_OLD_SPORT_BLANK=1` | every synchronous SPORT transfer waits for the next vertical blank, as before (not the blank of the frame it is made in) |
 | `TDORT_OLD_AUDIO_RULES=1` | audio calls given a wrong item succeed as before (Release/Stop/Pause/Resume/BendInstrument, Start/Release/StopAttachment), and SignalAtTime / AbortTimerCue / SleepUntilTime take any cue, posted any number of times |
 | `TDORT_OLD_CE_CONTROL=1` | draw into every bitmap as with the default CE control word, and ignore the preamble's blue-LSB setting (TLLSB) |
 | `TDORT_OLD_DRAWTO=1` | DrawTo draws a plain one-pixel line instead of the console's skewed one-pixel cel |
@@ -997,6 +999,17 @@ Fixes found by running games (each a difference from the real OS):
   Monster Manor's 46-second walk: 70.7% of frames match the console (52% before both fixes).
   Needs `ref_runner.exe` rebuilt (Setup-Reference.ps1); an older one places buttons screen by
   screen as before.
+* Loads of many small files ran long. Opening a file waited for its own drive time and
+  then the first read waited again, so each file took 3 to 4 frames where the console
+  takes 1.5. Quarantine's level load took 644 frames (the console's: 488); now 571, and
+  its Opera match went from 92.5% to 95.3%. An open still waits for reads queued before
+  it (Casper's film), and Escape from Monster Manor's loads still match the console's.
+  `TDORT_OLD_OPEN_SELF`.
+* The first SPORT transfer in a frame goes in that frame's vertical blank. V-Goal Soccer
+  '96 waits for the blank with a timer and then clears its next buffer; that clear waited
+  for another blank, so its 60-a-second title scene ran at 30. Its Opera match went from
+  54.1% to 72.8%. A second transfer in the same frame still waits, as Mortal Kombat II
+  needs. `TDORT_OLD_SPORT_BLANK`.
 * Music streamed through fixedstereosample (Slayer, Escape from Monster Manor, Fun 'n Games,
   Creature Shock) played at the wrong speed. That player reads 16-bit stereo whatever the
   sample says, and these games stream 44.1 kHz stereo music through 1-channel sample

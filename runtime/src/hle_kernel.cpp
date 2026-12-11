@@ -2100,9 +2100,20 @@ int32_t Portfolio::do_io(int32_t ior_num, uint32_t info, bool* quick) {
 // starts the music; finishing at once, the main thread never slept, the music
 // thread never ran, and the game waited on a black screen for music that
 // never started. TDORT_OLD_SPORT_WAIT=1: DoIO on the SPORT device returns at once.
+// The first transfer in a frame goes in that frame's blank: V-Goal Soccer '96's
+// frame-buffer thread waits for the vertical blank with a timer, then clears
+// the next buffer with DoIO, which the console does in the blank it woke in.
+// Waiting for the following blank, each frame took two and its 60-a-second
+// title scene ran at 30. A second transfer in the same frame waits, so Mortal
+// Kombat II's loop (clear, draw, clear) still sleeps once a frame.
+// TDORT_OLD_SPORT_BLANK=1: every synchronous transfer waits for the next blank.
 void Portfolio::sport_sync_wait() {
     static const bool old_wait = std::getenv("TDORT_OLD_SPORT_WAIT") != nullptr;
-    if (io_quick_ && io_doio_ && !old_wait && !old_io() && multitasking()) sleep_until(frame_no_ + 1);
+    static const bool old_blank = std::getenv("TDORT_OLD_SPORT_BLANK") != nullptr;
+    if (!io_quick_ || !io_doio_ || old_wait || old_io() || !multitasking()) return;
+    if (!old_blank && sport_blank_ != frame_no_) { sport_blank_ = frame_no_; return; }
+    sport_blank_ = frame_no_ + 1;
+    sleep_until(frame_no_ + 1);
 }
 
 void Portfolio::sport_io(HleItem& ior, uint32_t info) {

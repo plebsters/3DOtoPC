@@ -1092,7 +1092,8 @@ void Portfolio::cd_open_cost() {
     static const uint32_t cd_bpf = [] { const char* e = std::getenv("TDORT_CD_SPEED"); return e ? uint32_t(std::strtoul(e, nullptr, 10)) : 5120u; }();
     static const bool old_open = std::getenv("TDORT_OLD_OPEN_WAIT") != nullptr;
     if (old_open || !open_bytes || !cd_bpf || old_io() || !disc_can_wait()) return;
-    cd_free_pos_ = std::max<uint64_t>(cd_free_pos_, uint64_t(frame_no_) * cd_bpf) + open_bytes;
+    cd_open_from_ = std::max<uint64_t>(cd_free_pos_, uint64_t(frame_no_) * cd_bpf);
+    cd_free_pos_ = cd_open_from_ + open_bytes;
 }
 
 // Opening a file is a disc operation: the file system reads its directory
@@ -1103,14 +1104,23 @@ void Portfolio::cd_open_cost() {
 // 4.4 s after the screen goes black. Returning at once, the film started after
 // 1.2 s and the comparison fell 3 s behind. Called after the result is set.
 // TDORT_OLD_OPEN_BLOCK=1: opens return at once, as before.
+// The open waits for the reads queued before it, not for its own drive time:
+// that time is already queued ahead of the file's first read. Waiting for it
+// too rounded each open up to a whole frame and then the first read up to
+// another. Quarantine loads a level from 73 small files; each file took 3 to
+// 4 frames where the console takes 1.5, and the load ran 2.5 s long (644
+// frames, the console's 488). TDORT_OLD_OPEN_SELF=1: the open also waits for
+// its own drive time, as before.
 void Portfolio::cd_wait_drive() {
     static const uint32_t cd_bpf = [] { const char* e = std::getenv("TDORT_CD_SPEED"); return e ? uint32_t(std::strtoul(e, nullptr, 10)) : 5120u; }();
     static const bool old_block = std::getenv("TDORT_OLD_OPEN_BLOCK") != nullptr;
     static const bool old_open = std::getenv("TDORT_OLD_OPEN_WAIT") != nullptr;
     if (old_block || old_open || !cd_bpf || old_io() || !disc_can_wait()) return;
     const uint64_t now = uint64_t(frame_no_) * cd_bpf;
-    if (cd_free_pos_ <= now + cd_bpf) return;
-    sleep_until(uint32_t((cd_free_pos_ + cd_bpf - 1) / cd_bpf));
+    static const bool old_self = std::getenv("TDORT_OLD_OPEN_SELF") != nullptr;
+    const uint64_t until = old_self ? cd_free_pos_ : cd_open_from_;
+    if (until <= now + cd_bpf) return;
+    sleep_until(uint32_t((until + cd_bpf - 1) / cd_bpf));
 }
 
 void Portfolio::cd_load_wait(uint32_t bytes, const std::string& what) {
