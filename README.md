@@ -671,6 +671,7 @@ Environment variables:
 | `TDORT_TRACE_FROM=<frame>` | turns on `--trace` logging at that frame (debugging a long session) |
 | `TDORT_SMALL_ALLOC_FLOOR_KB=0` | no floor for small allocations (the size in KB; default 32 KB plus `TDORT_OS_RESERVE_KB`; 0 turns it off) |
 | `TDORT_OLD_SMALL_FLOOR=1` | small (under 256-byte) requests can use the memory left out of what games are told is free (`TDORT_OS_RESERVE_KB`), as before; the floor is 32 KB only |
+| `TDORT_OLD_REC_FPS=1` | a recording (`TDORT_RECORD`) says 60 frames a second and takes thumbnails from the picture's own height, as before, even for a PAL game |
 | `TDORT_OLD_SCREEN_DELETE=1` | deleting a screen group keeps its screens, bitmaps and frame buffers |
 | `TDORT_OLD_CSG_BITMAPS=1` | `CreateScreenGroup` makes as many bitmaps per screen as asked, instead of one as the OS does |
 | `TDORT_OLD_STACK_FREE=1` | a thread's tag 24 value is freed as its stack when it dies, whatever it points to |
@@ -1000,6 +1001,15 @@ Fixes found by running games (each a difference from the real OS):
   Monster Manor's 46-second walk: 70.7% of frames match the console (52% before both fixes).
   Needs `ref_runner.exe` rebuilt (Setup-Reference.ps1); an older one places buttons screen by
   screen as before.
+* Comparisons of PAL games: the recording said 60 frames a second for a game running at
+  50, and the console ran at 60 (NTSC), so Syndicate's PAL demo looked 20% fast and its
+  film drifted 10 s ahead. The recording now gives the game's rate, the console is run in
+  PAL mode for a PAL game, and thumbnails take a 240-line picture from a 288-line field as
+  a PAL console shows it. Syndicate went from 26.6% to 97.6%. `TDORT_OLD_REC_FPS`,
+  `COMPARE_OLD_PAL`.
+* Japanese games that check for the Kanji ROM (Sword & Sorcery) stopped on a "no Kanji
+  ROM" message on the emulator and scored nothing. Comparisons give Opera a Kanji ROM when
+  one is next to the BIOS (`panafz1-kanji.bin`; see tools/reference/README.md).
 * Olympic Games (the demo) sat on a black screen for 25 s; the console shows its menu
   after 6. It takes the memory left after its pool in 52-byte blocks until AllocMem fails,
   then bubble-sorts its list of them. Here the 128 KB that games aren't told about could

@@ -99,6 +99,13 @@ struct NullPlatform : Platform {
             if (!rec_frames || !rec_thumbs) { rec_dir.clear(); return; }
         }
         constexpr int TW = 40, TH = 30;
+        // A PAL console shows 288 lines; a 240-line picture fills the top
+        // and the rest is black. The thumbnail is taken from that whole field
+        // so it lines up with the console's: Syndicate's PAL demo matched in
+        // 8% of frames with its picture stretched over the full height.
+        // TDORT_OLD_REC_FPS=1: the picture's own height, as before.
+        static const bool old_rec = std::getenv("TDORT_OLD_REC_FPS") != nullptr;
+        const int th = (hz == 50 && h < 288 && !old_rec) ? 288 : h;
         uint64_t hash = 1469598103934665603ull;
         std::vector<uint32_t> acc(TW * TH * 3, 0), cnt(TW * TH, 0);
         for (int y = 0; y < h; ++y)
@@ -106,7 +113,7 @@ struct NullPlatform : Platform {
                 const uint32_t p = px[size_t(y) * w + x];
                 const uint8_t c[3] = {uint8_t(p >> 16), uint8_t(p >> 8), uint8_t(p)};
                 for (uint8_t v : c) { hash ^= v; hash *= 1099511628211ull; }
-                const int t = (y * TH / h) * TW + x * TW / w;
+                const int t = (y * TH / th) * TW + x * TW / w;
                 acc[t * 3] += c[0]; acc[t * 3 + 1] += c[1]; acc[t * 3 + 2] += c[2]; ++cnt[t];
             }
         uint8_t thumb[TW * TH * 3];
@@ -200,7 +207,11 @@ struct NullPlatform : Platform {
         if (rec_thumbs) std::fclose(rec_thumbs);
         if (!rec_dir.empty()) {
             if (FILE* f = std::fopen((rec_dir + "/info.txt").c_str(), "w")) {
-                std::fprintf(f, "source\tconverted\nfps\t60\nframes\t%d\nsamples\t%u\noffset\t0\n", frame, wav_bytes / 4);
+                // A PAL game records 50 frames a second (TDORT_OLD_REC_FPS=1: always
+                // written as 60, as before). Syndicate's PAL demo looked 20% fast
+                // beside the console with its 50 frames taken as 60.
+                const unsigned fps = std::getenv("TDORT_OLD_REC_FPS") ? 60u : unsigned(hz);
+                std::fprintf(f, "source\tconverted\nfps\t%u\nframes\t%d\nsamples\t%u\noffset\t0\n", fps, frame, wav_bytes / 4);
                 std::fclose(f);
             }
         }
@@ -211,7 +222,9 @@ struct NullPlatform : Platform {
         le32(h + 4, 36 + wav_bytes); le32(h + 24, 44100); le32(h + 28, 44100 * 4); le32(h + 40, wav_bytes);
         std::fseek(wav, 0, SEEK_SET); std::fwrite(h, 1, 44, wav); std::fclose(wav);
     }
-    void wait_frame(uint32_t) override {}
+    // The game's field rate, for the recording's info: a PAL game runs at 50.
+    uint32_t hz = 60;
+    void wait_frame(uint32_t h) override { if (h) hz = h; }
 };
 } // namespace
 

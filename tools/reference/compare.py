@@ -33,6 +33,32 @@ import wave
 
 import numpy as np
 
+# Frame rates of the two sides. A PAL game (display=pal in its game.cfg) runs
+# at 50 frames a second, and the console is then run in PAL mode too; taken as
+# 60, Syndicate's PAL demo looked 20% fast beside the console's 60 Hz run.
+# Set by use_game(); COMPARE_OLD_PAL=1: both sides at 60, as before.
+CONV_FPS = 60.0
+REF_FPS = 59.94
+
+
+def game_is_pal(exe):
+    if os.environ.get("COMPARE_OLD_PAL"):
+        return False
+    if os.environ.get("TDORT_PAL"):
+        return os.environ["TDORT_PAL"] not in ("", "0")
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(exe)), "game.cfg")) as f:
+            return any(l.strip() == "display=pal" for l in f)
+    except OSError:
+        return False
+
+
+def use_game(exe):
+    global CONV_FPS, REF_FPS
+    pal = game_is_pal(exe)
+    CONV_FPS, REF_FPS = (50.0, 50.0) if pal else (60.0, 59.94)
+    return pal
+
 TW, TH = 40, 30
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -763,11 +789,11 @@ def first_picture_lag(ref, conv, length_s=3.0, max_s=30.0, pre=30):
         return None
     j0 = int(lit[0])
     js = max(0, j0 - pre)
-    n = int(length_s * 60) + (j0 - js)
+    n = int(length_s * conv.fps) + (j0 - js)
     seq = conv.thumbs[js:js + n]
     if len(seq) < n:
         return None
-    idx = np.round(np.arange(n) * ref.fps / 60).astype(int)
+    idx = np.round(np.arange(n) * ref.fps / conv.fps).astype(int)
     hi = min(ref.n - idx[-1] - 1, int(max_s * ref.fps))
     if hi <= 0:
         return None
@@ -775,7 +801,7 @@ def first_picture_lag(ref, conv, length_s=3.0, max_s=30.0, pre=30):
     i0 = int(np.argmin(dists))
     far = np.abs(np.arange(hi) - i0) > ref.fps / 2
     other = float(dists[far].min()) if far.any() else None
-    return i0 / ref.fps - js / 60.0, float(dists[i0]), other
+    return i0 / ref.fps - js / conv.fps, float(dists[i0]), other
 
 
 def press_items(press):
@@ -789,43 +815,47 @@ def press_items(press):
 
 
 def anchor_of(frame, cuts):
-    prior = [c for c in cuts if c <= frame and frame - c < 60 * 60]
+    prior = [c for c in cuts if c <= frame and frame - c < 60 * CONV_FPS]
     return prior[-1] if prior else None
 
 
-def place_frame(frame, conv, ref, local, lag, cuts, cache, fps_ref=59.94):
+def place_frame(frame, conv, ref, local, lag, cuts, cache, fps_ref=None):
     """Where converted frame `frame` falls on the console: after the same screen
     change (anchor) if the console reached it, else by the measured lag."""
+    fps_ref = fps_ref or REF_FPS
+    cf = conv.fps if conv is not None else CONV_FPS
     j0 = anchor_of(frame, cuts)
     if j0 is not None:
         if j0 not in cache:
-            pred = (j0 / 60.0 + float(lag_at(local, lag, np.array([j0 / 60.0]))[0])) * ref.fps
+            pred = (j0 / cf + float(lag_at(local, lag, np.array([j0 / cf]))[0])) * ref.fps
             cache[j0] = match_scene(conv, ref, j0, pred)
         if cache[j0] is not None:
-            return int(round(cache[j0] * fps_ref / ref.fps + (frame - j0) * fps_ref / 60.0)), j0
-    t = frame / 60.0
+            return int(round(cache[j0] * fps_ref / ref.fps + (frame - j0) * fps_ref / cf)), j0
+    t = frame / cf
     return int(round((t + float(lag_at(local, lag, np.array([t]))[0])) * fps_ref)), None
 
 
-def shift_press(press, local, lag, conv=None, ref=None, fps_ref=59.94):
+def shift_press(press, local, lag, conv=None, ref=None, fps_ref=None):
     """All presses at once, by anchors where they match, else by the lag (used
     for a quick estimate; record_pair places them screen by screen)."""
+    fps_ref = fps_ref or REF_FPS
+    cf = CONV_FPS
     cuts = scene_cuts(conv) if conv is not None and ref is not None else []
     cache, out = {}, []
     for a0, b0, btn in press_items(press):
         ra, anc_a = place_frame(a0, conv, ref, local, lag, cuts, cache, fps_ref) if cuts else \
-            (int(round((a0 / 60.0 + float(lag_at(local, lag, np.array([a0 / 60.0]))[0])) * fps_ref)), None)
+            (int(round((a0 / cf + float(lag_at(local, lag, np.array([a0 / cf]))[0])) * fps_ref)), None)
         rb, anc_b = place_frame(b0, conv, ref, local, lag, cuts, cache, fps_ref) if cuts else \
-            (int(round((b0 / 60.0 + float(lag_at(local, lag, np.array([b0 / 60.0]))[0])) * fps_ref)), None)
+            (int(round((b0 / cf + float(lag_at(local, lag, np.array([b0 / cf]))[0])) * fps_ref)), None)
         if b0 - a0 < 60 or rb < ra or anc_a == anc_b:
-            rb = ra + int(round((b0 - a0) * fps_ref / 60.0))
+            rb = ra + int(round((b0 - a0) * fps_ref / cf))
         out.append(f"{ra}-{rb}:{btn}")
     return ",".join(out)
 
 
 def run_emulator(a, rec, frames, press=None, offset=0, snaps=None):
     cmd = [a.runner, a.core, a.disc, rec, "--system", a.system, "--frames", str(frames),
-           "--opt", "opera_dsp_threaded=disabled", "--opt", f"opera_bios={a.bios}", *font_opts(a), "--offset", str(offset)]
+           "--opt", "opera_dsp_threaded=disabled", "--opt", f"opera_bios={a.bios}", *emu_opts(a), "--offset", str(offset)]
     if press:
         cmd += ["--press", press_arg(press)]
     if snaps:
@@ -879,7 +909,7 @@ def events_press(events, last_frame):
     return ",".join(out)
 
 
-def place_live(a, conv, items, lag, ref_dir, emu_frames, fps_ref=59.94, win=90, length=24):
+def place_live(a, conv, items, lag, ref_dir, emu_frames, fps_ref=None, win=90, length=24):
     """Records the console with each press and release placed where its
     picture matches the converted game's at that moment, not just at the same
     time: ref_runner --control runs ahead to see the next stretch, goes back
@@ -890,7 +920,7 @@ def place_live(a, conv, items, lag, ref_dir, emu_frames, fps_ref=59.94, win=90, 
     Where the converted game's picture is still (nothing to match), the
     press goes by the measured delay. Returns (console presses, delay)."""
     cmd = [a.runner, a.core, a.disc, ref_dir, "--system", a.system, "--frames", str(emu_frames),
-           "--opt", "opera_dsp_threaded=disabled", "--opt", f"opera_bios={a.bios}", *font_opts(a), "--control"]
+           "--opt", "opera_dsp_threaded=disabled", "--opt", f"opera_bios={a.bios}", *emu_opts(a), "--control"]
     log = open(os.path.join(ref_dir, "run.log"), "w")
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, text=True)
 
@@ -907,6 +937,8 @@ def place_live(a, conv, items, lag, ref_dir, emu_frames, fps_ref=59.94, win=90, 
         n = len(raw) // (TW * TH * 3)
         return raw[: n * TW * TH * 3].reshape(n, TH, TW, 3).astype(np.float32)
 
+    fps_ref = fps_ref or REF_FPS
+    cf = conv.fps
     events = mask_events(items)
     placed, cur, mask, anchored = [], 0, 0, 0
     try:
@@ -921,14 +953,14 @@ def place_live(a, conv, items, lag, ref_dir, emu_frames, fps_ref=59.94, win=90, 
             # COMPARE_OLD_TAPS=1: releases are placed like presses.
             if (prev_f is not None and mask and (m & ~mask) == 0 and m != mask and f - prev_f <= 30
                     and not os.environ.get("COMPARE_OLD_TAPS")):
-                k = max(cur + 1, cur + int(round((f - prev_f) * fps_ref / 60.0)))
+                k = max(cur + 1, cur + int(round((f - prev_f) * fps_ref / cf)))
                 send(f"run {k} {mask}")
                 cur, mask, prev_f = k, m, f
                 placed.append((k, m))
                 if os.environ.get("COMPARE_VERBOSE"):
                     print(f"  frame {f}: console frame {k} (same length as the press, delay {lag:.2f} s)")
                 continue
-            k0 = int(round((f / 60.0 + lag) * fps_ref))
+            k0 = int(round((f / cf + lag) * fps_ref))
             lo = max(cur, k0 - win)
             hi = min(emu_frames - 1, max(lo + 1, k0 + win))
             send(f"run {lo} {mask}")
@@ -947,7 +979,7 @@ def place_live(a, conv, items, lag, ref_dir, emu_frames, fps_ref=59.94, win=90, 
                     if d[j] <= 18 and d[j] < 0.7 * float(np.median(d)):
                         k, how = ks[j], "by the picture"
                         anchored += 1
-                        lag = 0.7 * lag + 0.3 * (k / fps_ref - f / 60.0)
+                        lag = 0.7 * lag + 0.3 * (k / fps_ref - f / cf)
                 elif len(ks) > 5:
                     # A still picture (stopped at a wall, a menu): press once
                     # the console shows it too, not before (it may still be
@@ -1042,11 +1074,11 @@ def record_pair(a):
             ra, anc_a = place_frame(a0, conv, ref, [], current_lag, cuts, cache)
             rb, anc_b = place_frame(b0, conv, ref, [], current_lag, cuts, cache)
             if b0 - a0 < 60 or rb < ra or anc_a == anc_b:
-                rb = ra + int(round((b0 - a0) * 59.94 / 60.0))
+                rb = ra + int(round((b0 - a0) * REF_FPS / CONV_FPS))
             placed.append(f"{ra}-{rb}:{btn}")
         matched = anc is not None and cache.get(anc) is not None
         if matched:                        # carry this screen's delay forward
-            current_lag = cache[anc] / ref.fps - anc / 60.0
+            current_lag = cache[anc] / ref.fps - anc / conv.fps
         how = f"after the matching screen, console {current_lag:.2f} s later" if matched else "by the measured delay"
         print(f"  step {g + 1}: {', '.join(placed[-len(group):])} ({how})")
         shutil.rmtree(ref_dir, ignore_errors=True)
@@ -1059,6 +1091,8 @@ def record_pair(a):
 
 
 def cmd_run(a):
+    if use_game(a.game):
+        print("a PAL game: the console runs in PAL mode (50 Hz)")
     with SavesAside(a.game):
         ref_dir, conv_dir, ref_press, title = record_pair(a)
 
@@ -1156,7 +1190,7 @@ def record_video_converted(a, frames, scale, out_mp4, w, h):
 def record_video_emulator(a, frames, press, out_mp4, w, h, rec):
     os.makedirs(rec, exist_ok=True)
     cmd = [a.runner, a.core, a.disc, rec, "--system", a.system, "--frames", str(frames),
-           "--opt", "opera_dsp_threaded=disabled", "--opt", f"opera_bios={a.bios}", *font_opts(a), "--video", "-"]
+           "--opt", "opera_dsp_threaded=disabled", "--opt", f"opera_bios={a.bios}", *emu_opts(a), "--video", "-"]
     if press:
         cmd += ["--press", press_arg(press)]
     emu = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
@@ -1299,10 +1333,11 @@ def filter_script_args(ffmpeg, script):
 def press_start_s(press):
     """Seconds into the converted game of the first press, or None."""
     items = press_items(press) if press else []
-    return min(it[0] for it in items) / 60.0 if items else None
+    return min(it[0] for it in items) / CONV_FPS if items else None
 
 
 def cmd_video_pc_only(a):
+    use_game(a.game)
     """3DO to PC on its own (no console): 1x, 4x, or 1x next to 4x. The game is
     recorded once for its sound and length, then once per panel; it runs the
     same each time, so the panels match frame for frame."""
@@ -1325,7 +1360,7 @@ def cmd_video_pc_only(a):
     vids = os.path.join(a.out, "video")
     os.makedirs(vids, exist_ok=True)
     cw, ch = frame_size(conv_dir)
-    frames = int((clip[1] + 1) * 60)
+    frames = int((clip[1] + 1) * CONV_FPS)
     parts = []
     if a.layout in ("pc-1x", "pc-both"):
         progress(30, "recording 3DO to PC at 1x...")
@@ -1359,7 +1394,7 @@ def parting_point(ref, conv, clip, lag, search_s=10.0, length=12, worst=7.0, dri
     bad, first, why = 0, None, ""
     t = math.ceil(clip[0])
     while t <= clip[1]:
-        j = int(t * 60)
+        j = int(t * conv.fps)
         if j - length + 1 < 0 or j >= conv.n:
             t += 1
             continue
@@ -1390,6 +1425,7 @@ def parting_point(ref, conv, clip, lag, search_s=10.0, length=12, worst=7.0, dri
 
 
 def cmd_video(a):
+    use_game(a.game)
     os.makedirs(a.out, exist_ok=True)
     if a.layout.startswith("pc-"):
         with SavesAside(a.game):
@@ -1423,7 +1459,7 @@ def cmd_video(a):
         os.makedirs(vids, exist_ok=True)
         cw, ch = frame_size(conv_dir)
         ew, eh = frame_size(ref_dir)
-        conv_frames = int((clip[1] + 1) * 60)
+        conv_frames = int((clip[1] + 1) * CONV_FPS)
         nudge_s = a.nudge / 59.94
         if a.no_sync:
             sync = None
@@ -1514,6 +1550,13 @@ def font_opts(a):
     if not font:
         font = next((f for f in FONT_ROMS if os.path.isfile(os.path.join(a.system, f))), "")
     return ["--opt", f"opera_font={font}"] if font else []
+
+
+def emu_opts(a):
+    opts = font_opts(a)
+    if CONV_FPS == 50.0:
+        opts += ["--opt", "opera_region=pal1"]   # 50 fields a second, as a PAL console
+    return opts
 
 
 def add_common(r):

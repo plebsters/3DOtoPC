@@ -110,6 +110,8 @@ For Japanese games, also put a Japanese console's Kanji ROM there as `panafz1-ka
 (or `panafz1j-kanji.bin`, `panafz10ja-anvil-kanji.bin`): games such as Sword & Sorcery
 check for it and stop on a "no Kanji ROM" message on the emulator without it, so their
 comparison scores nothing. `--font none` or `COMPARE_NO_FONT=1` leaves it out.
+A PAL game (`display=pal` in its game.cfg) is compared with the console in PAL mode,
+both at 50 frames a second. `COMPARE_OLD_PAL=1`: both at 60, as before.
 
 **Each video:** double-click `Make-Comparison.bat` and choose:
 
