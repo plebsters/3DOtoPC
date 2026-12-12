@@ -55,6 +55,10 @@
                     </ComboBox>
                     <Button x:Name="BoxArtButton" Content="Get box art" Click="GetBoxArt_Click"
                             ToolTip="Download covers for games that have none (libretro thumbnails on GitHub)"/>
+                    <Button x:Name="UpdateButton" Content="Update games" Click="UpdateGames_Click" Visibility="Collapsed"
+                            Background="{StaticResource Accent}" Foreground="#16161C" FontWeight="SemiBold"
+                            ToolTip="Rebuild the games an older version of 3DO to PC made, so they get this version's fixes"/>
+                    <Button Content="Buttons…" Click="Buttons_Click" ToolTip="Choose the keys and controller buttons for every game (or, with a game selected, for that game)"/>
                     <Button Content="Games folder…" Click="ChooseFolder_Click" ToolTip="Choose the folder that holds your converted games"/>
                     <Button Content="Refresh" Click="Refresh_Click" ToolTip="Scan the folder again (F5)"/>
                 </StackPanel>

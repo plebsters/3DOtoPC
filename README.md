@@ -89,7 +89,8 @@ pill at the top right says which compiler was found (normally the bundled zig/cl
 
 **Single game**
 
-- **Choose disc…** (or drop a .cue, .iso or .bin onto the window). The game name and
+- **Choose disc…** (or drop a .cue, .iso, .bin or .chd, or a .zip, .7z or .rar holding one,
+  onto the window; see [Disc formats](#disc-formats)). The game name and
   **Save to** folder fill in as `games\<title>\` in the app's folder (title from the file
   name, tags like "(1994)(EU-US)[!]" left out), which is where the launcher looks. A name or
   folder you type yourself is kept.
@@ -140,6 +141,28 @@ Explorer, the taskbar and the launcher) and of its window. The converter looks, 
 With none of these the game keeps the 3DO to PC icon. Nothing is looked up online.
 `"3DO to PC CLI" cover game.cue cover.png` saves the cover a conversion would use.
 
+## Disc formats
+
+3DO to PC reads a disc as:
+
+* a disc image: `.iso`, `.bin` or `.img` (2048- or 2352-byte sectors), or a `.cue` sheet
+  pointing at one (Redump and TOSEC sets both work);
+* a **`.chd`** (MAME's compressed disc format, as made by `chdman createcd`): its first data
+  track is unpacked to an `.iso`;
+* a **`.zip`**, **`.7z`** or **`.rar`** holding a disc: the archive is unpacked and the `.cue`
+  inside is used (else a `.chd` inside, else the largest `.iso` / `.bin` / `.img`). Of a
+  multi-part RAR (`Game.part1.rar`, `Game.part2.rar`, ...) give any part, with all parts
+  in the same folder;
+* a folder holding the disc's files (the one with `LaunchMe` in it).
+
+A packed disc is unpacked into a temporary folder inside the output folder (the system's
+temporary folder for `inspect` and `cover`) and deleted as soon as the game files are out,
+so converting needs the disc's unpacked size free for a moment. A `.7z` is unpacked in
+memory, so it also needs that much free memory. Password-protected archives can't be read.
+`"3DO to PC CLI" unpack game.7z folder\` unpacks one for use elsewhere and prints the
+image's path. The Opera comparison (Compare tab, `-Opera`) unpacks `.zip` / `.7z` / `.rar`
+discs the same way; Opera reads a `.chd` itself.
+
 ## Multi-disc games
 
 Drop disc 1 on **Convert-3DO.bat**: discs named like `Game (Disc 1 of 2).cue` find their
@@ -156,7 +179,8 @@ window to put in the next disc. (The 3DO to PC window converts single discs for 
 
 ## Batch testing a whole library
 
-Drag the folder that holds your 3DO disc images (`.iso` / `.cue` / `.bin`) or extracted
+Drag the folder that holds your 3DO disc images (`.iso` / `.cue` / `.bin` / `.chd`, or `.zip`
+/ `.7z` / `.rar` holding them) or extracted
 game folders onto **Batch-Test.bat** and leave it running (overnight works well).
 For each game it:
 
@@ -176,7 +200,7 @@ Each game's folder in `batch-results\` also holds its `tdort_report.txt` (see
 
 Copies of the same disc (an `.iso` and a `.cue` of one game, two releases, or a folder from
 an earlier extract) count as one disc: the batch tester keeps the best copy (`.cue`, then
-`.iso`, then a folder, then `.bin`) and lists the skipped ones. Only a different disc
+`.iso`, then a folder, then `.bin`, then a `.chd`, then an archive) and lists the skipped ones. Only a different disc
 number (`(Disc 2 of 2)`) makes another disc.
 
 Results come from the runtime's own verdict on the whole run: **Running** (still going and
@@ -285,6 +309,17 @@ double-click, Enter, or the A button on an Xbox controller.
 - Controller: D-pad or left stick to move, A or Start to play, Y to rescan,
   B to clear the search. The launcher minimises while a game runs and comes back
   when it exits.
+- **Play** on a game closed mid-way asks **Continue** or **Start over** (see
+  [Pause menu and continuing later](#pause-menu-and-continuing-later)).
+- **Buttons…**: keys and controller buttons for every game or the selected one.
+- **Update N games** shows when games were built by an older 3DO to PC: each game's
+  `game.cfg` records the converter's fingerprint (`converter=`, the hash of the converter's and
+  runtime's sources; `"3DO to PC CLI" version` prints the installed one). It rebuilds them one at
+  a time from their own `data` folders with the CLI next to the launcher (same name, other
+  discs, `interp_hits.txt` and cover), writing `update.log` in each game's folder. Save states
+  and resume places from before are dropped or refused; the games' NVRAM saves stay.
+  Converting again from `data` keeps the original disc in `game.cfg`, so its "(PAL)" / region
+  tags still decide PAL or NTSC.
 - Play count and last-played time are kept in `%AppData%\3DO to PC\launcher.json`.
   Nothing goes online except box art, and only when you ask for it.
 
@@ -307,7 +342,7 @@ double-click, Enter, or the A button on an Xbox controller.
 1. Install **Build Tools for Visual Studio 2022** (free) with the **Desktop development with C++**
    workload. That's the only requirement; nothing else is downloaded.
 2. Unzip this folder anywhere.
-3. Drag a disc image (`.iso`, `.bin`, `.cue`) or a folder of extracted game files (the one
+3. Drag a disc image (`.iso`, `.bin`, `.cue`, `.chd`, `.zip`, `.7z`, `.rar`) or a folder of extracted game files (the one
    containing `LaunchMe`) onto **`Convert-3DO.bat`**.
 
 The script builds the converter (first time only), converts the game into `games\<Name>\`,
@@ -374,6 +409,7 @@ Drop the same game again and the code it had to interpret is recompiled (`interp
 | `runtime/` | `tdort`, linked into every converted game: CPU, memory map, interpreter, dispatcher, HLE, gfx, platform |
 | `cli/` | `3DO to PC CLI` command line |
 | `gui/TdoConverter/` | C# WPF front end (P/Invoke into `tdocore.dll`) |
+| `third_party/` | Disc unpacking, built from source: libchdr (CHD, BSD-3-Clause, with miniz and zstd), the LZMA SDK's 7z decoder (public domain), UnRAR (freeware licence: unpacking only); licences are next to each |
 | `tests/` | Unit tests; end-to-end tests on synthetic discs: a hand-assembled ARM program, and a C program (`tests/guest/`) compiled for the 3DO CPU that exercises the OS replacement |
 
 ## Building (Windows)
@@ -432,8 +468,11 @@ shows how much was shared ("Other programs: N blocks, M different").
 "3DO to PC CLI" inspect  game.iso
 "3DO to PC CLI" convert  game.iso out\ [--name N] [--hints interp_hits.txt] [--cover pic.png] [--no-build] [--debug]
 "3DO to PC CLI" cover    game.iso cover.png
+"3DO to PC CLI" unpack   game.7z folder\
+"3DO to PC CLI" version
 "3DO to PC CLI" toolchain
 ```
+`game.iso` can be any disc the converter reads ([Disc formats](#disc-formats)), packed ones included.
 To re-convert a game after updating 3DO to PC, convert its own `data` folder into the same
 folder: `"3DO to PC CLI" convert out\data out\ --name N` (add `--disc out\data_disc2` and so
 on for multi-disc games). The game files are reused in place, not copied again.
@@ -451,12 +490,37 @@ once with its arguments, so the log is the to-do list for that game.
 | Play/Pause (Start) | Enter |
 | X (Stop) | Backspace |
 | Next disc | F4 |
+| Pause menu | Esc (controller: Back + Start) |
 
 An Xbox controller works too (XInput): D-pad or left stick, A / B / X for 3DO A / B / C,
 LB / RB for L / R, Start for Play and Back for Stop.
 
-Press **F2** in the game window to see this mapping on screen (keyboard and controller side
-by side); press F2 again to hide it.
+Press **F2** in the game window to see the mapping in use on screen (keyboard and controller
+side by side); press F2 again to hide it.
+
+**Changing the buttons:** in the launcher, **Buttons…** (every game, or the selected game
+only: click a box, press the key or controller button). In a game, **Shift+F2** asks for each 3DO button in turn: press a key or a
+controller button for it; only the kind you press changes (Esc keeps it, Delete clears the key,
+F2 stops). Then Enter saves it
+for every game (`%APPDATA%\3DO to PC\controls.cfg`), G for this game only (`controls.cfg`
+next to its `.exe`, which wins), D goes back to the standard buttons. One key and one controller
+button per 3DO button; the triggers, Y and the stick clicks can be used; the left stick is always
+the D-pad and F1-F12 / Esc stay the window's keys. The file is plain text (`key.A=0x5A`,
+`pad.A=A`); delete it for the standard buttons.
+
+### Pause menu and continuing later
+
+**Esc**, or **Back+Start** together on the controller, pauses the game and shows a menu with
+everything the F-keys do: Resume, Save / Load state (left/right picks the slot, which shows
+when it was saved), Change buttons, Fullscreen, Picture shape, Look, Detail, Next disc and
+Quit. Keyboard: arrows, Enter / Space, Esc. Controller: D-pad or stick, A, B. The game's time
+stands still while the menu (or Shift+F2) is up.
+
+Closing a game (Quit, or the window's close button) saves where it is as
+`savestates\resume.state`, except in its first five seconds, after a crash or when the game
+ended itself. The launcher's **Play** then offers **Continue** or **Start over**; `<game>.exe
+--resume` continues by hand. A place from another conversion is refused and the game starts
+over. `TDORT_OLD_QUIT=1`: closing saves nothing.
 
 ### Save states
 
@@ -672,6 +736,7 @@ Environment variables:
 | `TDORT_SMALL_ALLOC_FLOOR_KB=0` | no floor for small allocations (the size in KB; default 32 KB plus `TDORT_OS_RESERVE_KB`; 0 turns it off) |
 | `TDORT_OLD_SMALL_FLOOR=1` | small (under 256-byte) requests can use the memory left out of what games are told is free (`TDORT_OS_RESERVE_KB`), as before; the floor is 32 KB only |
 | `TDORT_OLD_REC_FPS=1` | a recording (`TDORT_RECORD`) says 60 frames a second and takes thumbnails from the picture's own height, as before, even for a PAL game |
+| `TDORT_OLD_QUIT=1` | closing the game window saves no place to continue from (`savestates\resume.state`, the launcher's Continue) |
 | `TDORT_OLD_SCREEN_TOP=1` | a screen shorter than the display (192 or 200 lines) shows from the top line, as before, instead of centred as the OS shows it |
 | `TDORT_OLD_PAL_FIELD=1` | a PAL game's 320-wide screens are shown in 240 lines from the top, as before, instead of centred in the 288-line PAL field |
 | `TDORT_OLD_REQ_COST=1` | disc requests cost only their data, an open costs 7680 bytes, and every request starts at its frame, as before |
@@ -699,9 +764,13 @@ Environment variables:
 
 ## Status
 
-**Milestone 1 (done):** Opera FS (2048/2352-byte sectors, nested dirs), AIF parsing,
+**Milestone 1 (done):** Opera FS (2048/2352-byte sectors, nested dirs; discs packed in CHD,
+ZIP, 7z or RAR files are unpacked first, see [Disc formats](#disc-formats)), AIF parsing,
 ARMv3 decode/disassembly/execution, analysis, C++ emission, local build,
-hybrid dispatch, write invalidation, hint feedback, Win32 window/input.
+hybrid dispatch, write invalidation, hint feedback, Win32 window/input (buttons can be
+changed in a game with Shift+F2 or in the launcher, for every game or one; a pause menu on
+Esc / Back+Start; games continue where they were closed; the launcher updates games an
+older version built).
 
 **Milestone 2 (done): Portfolio OS replacement** (`runtime/src/hle_*.cpp`). Numbers come
 from the public Portfolio SDK headers (structure offsets measured by compiling them for
@@ -1636,7 +1705,13 @@ against the local game builds before release.
 1. Speed model: per-call OS costs, disc seek time (instruction, drawing, OS call and drive timing are done).
 2. Cinepak / streaming-movie library, DSP effects, more input devices.
 3. Recompiler optimizations: direct block chaining, register caching, jump-table recovery.
-4. Per-game patch files (widescreen, 60 fps, input remaps) and an Xbox UWP platform layer.
+4. Per-game patch files (widescreen, 60 fps; button remapping is done) and an Xbox UWP platform layer.
 5. Picture: (done: 2x-4x internal resolution, F12) texture filtering for the finer picture, a Direct3D 11 presenter with
    scaling filters (integer, xBR, CRT, FSR 1), which also lets driver frame generation
    (NVIDIA Smooth Motion, AMD AFMF) work.
+6. HD texture packs: a dump mode that saves every distinct cel picture a game draws as a PNG
+   named by a fingerprint of its pixels and palette, and replacement pictures
+   (`textures\<fingerprint>.png` next to the game) drawn in their place at the F12 detail
+   level, with the 3DO's blending still applied. First a prototype on one game (Gex or
+   Crash 'n Burn) with an AI-upscaled dump, to see how much of a game the cel engine covers.
+   Movies and pictures a game draws with the CPU aren't cels and stay as they are.

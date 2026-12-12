@@ -7,12 +7,18 @@ next to `3DO to PC.exe`.
 "3DO to PC CLI" inspect   game.iso
 "3DO to PC CLI" convert   game.iso out\ [--name N] [--hints interp_hits.txt] [--cover pic.png] [--no-build] [--debug]
 "3DO to PC CLI" cover     game.iso cover.png
+"3DO to PC CLI" unpack    game.7z folder\
 "3DO to PC CLI" toolchain
 ```
+
+`game.iso` can be any disc 3DO to PC reads: an `.iso`, `.bin`, `.img` or `.cue`, a `.chd`, a
+`.zip`, `.7z` or `.rar` holding one, or a folder of the disc's files
+([Disc formats](Converting-games#disc-formats)).
 
 | Command | Does |
 |---|---|
 | `inspect` | Lists the disc's volume and files, and the main program's header |
+| `unpack` | Unpacks a `.chd`, `.zip`, `.7z` or `.rar` disc into a folder and prints the path of the disc image in it (for other tools; `convert` unpacks by itself) |
 | `convert` | Converts a disc (or an extracted folder) into `out\` and builds the game |
 | `cover` | Saves the cover a conversion would use |
 | `toolchain` | Shows which compiler would build the games |

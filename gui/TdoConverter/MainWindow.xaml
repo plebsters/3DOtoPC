@@ -96,7 +96,7 @@
                                         <StackPanel Margin="240,0,0,0" VerticalAlignment="Top">
                                             <TextBlock x:Name="CoverTitle" Text="No disc yet" FontSize="19" FontWeight="Bold"
                                                        TextWrapping="Wrap" />
-                                            <TextBlock x:Name="CoverInfo" Text="Choose a .cue, .iso or .bin image, or drop one onto this window."
+                                            <TextBlock x:Name="CoverInfo" Text="Choose a disc image (.cue, .iso, .bin, .chd, or a .zip, .7z or .rar holding one), or drop one onto this window."
                                                        Style="{StaticResource Muted}" Margin="0,6,0,0" TextWrapping="Wrap" />
                                             <StackPanel x:Name="CoverSourceRow" Orientation="Horizontal" Margin="0,12,0,0" Visibility="Collapsed">
                                                 <TextBlock x:Name="CoverSourceIcon" Text="&#xE73E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"

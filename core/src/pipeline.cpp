@@ -18,6 +18,8 @@
 #include <set>
 #include <iterator>
 #include "changed_file.h"
+#include "disc_source.h"
+#include "tdo_build_id.h"
 
 namespace fs = std::filesystem;
 
@@ -59,6 +61,22 @@ struct Ctx {
     void error(const std::string& s) const { if (log) log(TDO_LOG_ERROR, s.c_str(), user); }
     void progress(int stage, float f) const { if (prog) prog(stage, f, user); }
 };
+
+// A disc packed in a CHD, ZIP, 7z or RAR file is unpacked into `holder` (a
+// temporary folder inside `work`, or the system's temporary folder), and
+// `input` becomes the image found there. Other inputs are left as they are.
+bool unpack_if_packed(fs::path& input, tdo::UnpackedDisc& holder, const Ctx& cx, const fs::path& work = {}) {
+    std::error_code ec;
+    if (fs::is_directory(input, ec) || !tdo::is_packed_disc(input)) return true;
+    std::string err;
+    if (!holder.open(input, err, [&](const std::string& m) { cx.info(m); }, work)) {
+        cx.error(err);
+        return false;
+    }
+    input = holder.path();
+    return true;
+}
+
 
 std::string fmt(const char* f, ...) {
     char b[1024]; va_list ap; va_start(ap, f); std::vsnprintf(b, sizeof b, f, ap); va_end(ap); return b;
@@ -205,7 +223,8 @@ int convert(const tdo_convert_options& opt, const Ctx& cx) {
     std::error_code ec;
     fs::create_directories(out, ec);
 
-    // 1. Input: a disc image (.iso/.bin/.cue) or a folder of extracted disc files
+    // 1. Input: a disc image (.iso/.bin/.cue), a packed disc (.chd/.zip/.7z/.rar)
+    //    or a folder of extracted disc files
     cx.progress(TDO_STAGE_OPEN, 0);
     std::string err;
     const std::string launch = opt.launch_me ? opt.launch_me : "LaunchMe";
@@ -213,6 +232,8 @@ int convert(const tdo_convert_options& opt, const Ctx& cx) {
     std::vector<uint8_t> exe_bytes;
     std::string volume_label;
     fs::path input = fs::u8path(opt.disc_path);
+    tdo::UnpackedDisc unpacked;   // a .chd/.zip/.7z/.rar, unpacked next to the output; deleted afterwards
+    if (!unpack_if_packed(input, unpacked, cx, out)) return 2;
 
     if (fs::is_directory(input, ec)) {
         // Folder input: find the executable (here or one level down), copy the tree.
@@ -269,6 +290,7 @@ int convert(const tdo_convert_options& opt, const Ctx& cx) {
             cx.error(err); return 3;
         }
         cx.info("Extracted disc contents to " + data.u8string());
+        unpacked.close();   // the unpacked image isn't needed for the build
         for (const auto& sk : disc.skipped())
             cx.info("skipped " + sk + ": another entry has the same name apart from case (the console uses the first)");
 
@@ -328,6 +350,9 @@ int convert(const tdo_convert_options& opt, const Ctx& cx) {
     std::string label = volume_label;
     if (label.empty() || ieq(label, "CD-ROM")) {
         std::string stem = fs::u8path(opt.disc_path).stem().u8string();
+        if (size_t part = stem.rfind(".part"); part != std::string::npos && part + 5 < stem.size() &&
+            stem.find_first_not_of("0123456789", part + 5) == std::string::npos)
+            stem.erase(part);   // "Game.part1" of a multi-part RAR
         if (size_t cut = stem.find_first_of("(["); cut != std::string::npos && cut > 0) stem.erase(cut);
         while (!stem.empty() && stem.back() == ' ') stem.pop_back();
         if (!stem.empty()) label = stem;
@@ -338,7 +363,24 @@ int convert(const tdo_convert_options& opt, const Ctx& cx) {
     // second and is told it is on a PAL console (Way of the Warrior's European
     // disc refuses an NTSC one).
     {
-        std::string stem = fs::u8path(opt.disc_path).filename().u8string();
+        // Converting a game again from its own data folder (Update games in the
+        // launcher, or by hand): the disc it first came from is in the old
+        // game.cfg; its name's tags ("(PAL)", "(EU)") still decide, and it stays
+        // the recorded disc.
+        std::string disc_for_tags = opt.disc_path;
+        std::string old_disc;
+        {
+            std::error_code ec;
+            std::ifstream old(out / "game.cfg");
+            std::string line;
+            while (std::getline(old, line))
+                if (line.rfind("disc=", 0) == 0) old_disc = line.substr(5);
+            if (!old_disc.empty() && fs::is_directory(fs::u8path(opt.disc_path), ec) &&
+                fs::equivalent(fs::u8path(opt.disc_path), data, ec))
+                disc_for_tags = old_disc;
+            else old_disc.clear();
+        }
+        std::string stem = fs::u8path(disc_for_tags).filename().u8string();
         for (char& ch : stem) ch = char(std::toupper((unsigned char)ch));
         // ...or a program that refuses NTSC in so many words: Powers Kingdom
         // (tagged only "(EU)") quits with "Unknown screen refresh rate 60".
@@ -385,7 +427,11 @@ int convert(const tdo_convert_options& opt, const Ctx& cx) {
         std::error_code ec;
         const fs::path disc_abs = fs::absolute(fs::u8path(opt.disc_path), ec);
         gc << "# disc: the disc image this game was converted from.\n";
-        gc << "disc=" << (ec ? opt.disc_path : disc_abs.u8string()) << "\n";
+        gc << "disc=" << (!old_disc.empty() ? old_disc : ec ? opt.disc_path : disc_abs.u8string()) << "\n";
+        // name and converter: for converting it again (the launcher's Update
+        // games); converter is the fingerprint of the 3DO to PC that built it.
+        gc << "name=" << eopt.game_name << "\n";
+        gc << "converter=" << TDO_BUILD_ID << "\n";
         if (pal) cx.info("PAL disc: the game will run at 50 Hz");
     }
     // 5a. Other programs on the disc(s): anything else in AIF format (movie
@@ -563,7 +609,29 @@ int convert(const tdo_convert_options& opt, const Ctx& cx) {
 
 extern "C" {
 
-TDO_API const char* tdo_version(void) { return "3DO to PC 0.1.0"; }
+TDO_API const char* tdo_version(void) { return "3DO to PC build " TDO_BUILD_ID; }
+TDO_API const char* tdo_build_id(void) { return TDO_BUILD_ID; }
+
+TDO_API int32_t tdo_unpack_disc(const char* packed_path, const char* dest_dir, char* image_buf, int32_t image_len,
+                                tdo_log_cb log, void* user) {
+    Ctx cx{log, nullptr, user};
+    if (image_buf && image_len > 0) image_buf[0] = 0;
+    if (!packed_path || !dest_dir) { cx.error("packed_path and dest_dir are required"); return 2; }
+    try {
+        const fs::path in = fs::u8path(packed_path);
+        if (!tdo::is_packed_disc(in)) { cx.error("not a .chd, .zip, .7z or .rar file: " + in.u8string()); return 1; }
+        tdo::UnpackedDisc d; std::string err;
+        if (!d.open(in, err, [&](const std::string& m) { cx.info(m); }, fs::absolute(fs::u8path(dest_dir)), true)) {
+            cx.error(err); return 2;
+        }
+        const std::string img = d.path().u8string();
+        if (image_buf && image_len > 0) {
+            const size_t n = std::min<size_t>(img.size(), size_t(image_len - 1));
+            std::memcpy(image_buf, img.data(), n); image_buf[n] = 0;
+        }
+        return 0;
+    } catch (const std::exception& e) { cx.error(std::string("internal error: ") + e.what()); return 2; }
+}
 
 TDO_API int32_t tdo_find_cover(const char* disc_path, const char* out_png, char* source_buf, int32_t source_len) {
     auto give = [&](const std::string& src) {
@@ -586,6 +654,8 @@ TDO_API int32_t tdo_find_cover(const char* disc_path, const char* out_png, char*
                 std::ifstream bf(input / "BannerScreen", std::ios::binary);
                 banner.assign(std::istreambuf_iterator<char>(bf), std::istreambuf_iterator<char>());
             } else {
+                tdo::UnpackedDisc unpacked;
+                if (!unpack_if_packed(input, unpacked, Ctx{nullptr, nullptr, nullptr})) return 1;
                 if (lower(input.extension().u8string()) == ".cue") {
                     fs::path img = cue_image(input);
                     if (!img.empty()) input = img;
@@ -605,8 +675,15 @@ TDO_API int32_t tdo_find_cover(const char* disc_path, const char* out_png, char*
 
 TDO_API int32_t tdo_inspect(const char* disc_path, tdo_log_cb log, void* user) {
     Ctx cx{log, nullptr, user};
+    fs::path input = fs::u8path(disc_path ? disc_path : "");
+    tdo::UnpackedDisc unpacked;
+    if (!unpack_if_packed(input, unpacked, cx)) return 2;
+    if (lower(input.extension().u8string()) == ".cue") {
+        fs::path img = cue_image(input);
+        if (!img.empty()) input = img;
+    }
     tdo::OperaDisc disc; std::string err;
-    if (!disc.open(disc_path ? disc_path : "", err)) { cx.error(err); return 2; }
+    if (!disc.open(input.u8string(), err)) { cx.error(err); return 2; }
     const auto& v = disc.volume();
     cx.info(fmt("Label: %s", v.label.c_str()));
     cx.info(fmt("Volume id %08X, %u blocks of %u bytes", v.volume_id, v.block_count, v.block_size));
@@ -637,6 +714,8 @@ TDO_API int32_t tdo_extract_disc(const char* disc_path, const char* dest_dir, td
         ec.clear();
         fs::remove_all(dest, ec);
         fs::create_directories(dest, ec);
+        tdo::UnpackedDisc unpacked;   // next to dest, deleted afterwards
+        if (!unpack_if_packed(input, unpacked, cx, dest.parent_path())) return 2;
         if (fs::is_directory(input, ec)) {
             // the folder holding a LaunchMe, here or one level down; else the folder itself
             fs::path root = input;

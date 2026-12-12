@@ -545,9 +545,45 @@ int Runtime::run(Platform* platform) {
     std::vector<int16_t> mixbuf;
     const int audio_frames = Audio::kRate / int(cfg.refresh_hz);
     mixbuf.resize(size_t(audio_frames) * 2);
+    const std::filesystem::path state_dir = std::filesystem::u8path(cfg.data_dir).parent_path() / "savestates";
+    platform->state_folder(state_dir.u8string());
+    // Save states, between frames: a key in the window (F5 save, F6 load, or the
+    // pause menu), TDORT_STATE_SAVE / TDORT_STATE_LOAD=<frame>:<slot> (tests,
+    // headless), or --resume at the start (slot 0: resume.state, which the
+    // window saves on quitting). False if the game can't go on.
+    bool resume_pending = cfg.resume;
+    auto handle_states = [&]() -> bool {
+        int slot = 1;
+        int req = platform->take_state_request(slot);
+        static const char* env_save = std::getenv("TDORT_STATE_SAVE");
+        static const char* env_load = std::getenv("TDORT_STATE_LOAD");
+        unsigned ef = 0; int es = 1;
+        if (!req && env_save && std::sscanf(env_save, "%u:%d", &ef, &es) >= 1 && ef == frames_) { req = 1; slot = es; }
+        if (!req && env_load && std::sscanf(env_load, "%u:%d", &ef, &es) >= 1 && ef == frames_) { req = 2; slot = es; }
+        if (!req && resume_pending) { req = 2; slot = 0; }
+        resume_pending = false;
+        if (!req || !os) return true;
+        const std::string file = (state_dir / (slot == 0 ? std::string("resume.state") : "slot" + std::to_string(slot) + ".state")).u8string();
+        std::string err;
+        if (req == 1) {
+            platform->notify(save_state(file, err) ? "Saved to slot " + std::to_string(slot) : "Save failed: " + err);
+            return true;
+        }
+        stop_input_recording("save state loaded");
+        const bool ok = load_state(file, err);
+        if (slot == 0) platform->notify(ok ? "Continuing where you left off" : "Couldn't continue (" + err + "): starting the game over");
+        else platform->notify(ok ? "Loaded slot " + std::to_string(slot) : "Slot " + std::to_string(slot) + ": " + err);
+        if (!ok) log("load state %s: %s", file.c_str(), err.c_str());
+        return !crashed;
+    };
     while (!cpu.halted) {
         if (!platform->pump()) break;
         pad_state = platform->pad();
+        if (platform->paused()) {   // pause menu: the game's time stands still
+            if (!handle_states()) break;
+            platform->wait_frame(cfg.refresh_hz);
+            continue;
+        }
         {   // TDORT_AUTO_RESUME=1 (batch tests only): Play/Pause is Start on title
             // screens but Pause in play, so a scripted press could leave a game on
             // its pause screen for the rest of the test (Club 3DO, Creature Shock,
@@ -582,30 +618,7 @@ int Runtime::run(Platform* platform) {
             if ((pad_state & PadNextDisc) && !(prev & PadNextDisc) && os) os->next_disc();
             prev = pad_state;
         }
-        {   // Save states, between frames: a key in the window (F5 save, F6 load), or
-            // TDORT_STATE_SAVE / TDORT_STATE_LOAD=<frame>:<slot> (tests, headless).
-            int slot = 1;
-            int req = platform->take_state_request(slot);
-            static const char* env_save = std::getenv("TDORT_STATE_SAVE");
-            static const char* env_load = std::getenv("TDORT_STATE_LOAD");
-            unsigned ef = 0; int es = 1;
-            if (!req && env_save && std::sscanf(env_save, "%u:%d", &ef, &es) >= 1 && ef == frames_) { req = 1; slot = es; }
-            if (!req && env_load && std::sscanf(env_load, "%u:%d", &ef, &es) >= 1 && ef == frames_) { req = 2; slot = es; }
-            if (req && os) {
-                const std::filesystem::path dir = std::filesystem::u8path(cfg.data_dir).parent_path() / "savestates";
-                const std::string file = (dir / ("slot" + std::to_string(slot) + ".state")).u8string();
-                std::string err;
-                if (req == 1) platform->notify(save_state(file, err) ? "Saved to slot " + std::to_string(slot)
-                                                                       : "Save failed: " + err);
-                else {
-                    stop_input_recording("save state loaded");
-                    const bool ok = load_state(file, err);
-                    platform->notify(ok ? "Loaded slot " + std::to_string(slot) : "Slot " + std::to_string(slot) + ": " + err);
-                    if (!ok) log("load state %s: %s", file.c_str(), err.c_str());
-                    if (crashed) break;
-                }
-            }
-        }
+        if (!handle_states()) break;
         mem.host_call = "a device completing at the frame start";
         if (os) os->frame(pad_state);
         // Debugging aid: TDORT_TRACE_FROM=<frame> turns on --trace at that frame
@@ -668,6 +681,14 @@ int Runtime::run(Platform* platform) {
         audio->mix(mixbuf.data(), audio_frames);
         platform->queue_audio(mixbuf.data(), audio_frames);
         platform->wait_frame(cfg.refresh_hz);
+    }
+    // Closing the window keeps the player's place: the launcher's Continue
+    // starts from it (--resume). Not after a crash or the game ending itself,
+    // nor in the first five seconds (a game closed straight after starting
+    // shouldn't replace a place further in).
+    if (os && !crashed && !cpu.halted && frames_ >= 300 && platform->wants_resume_save()) {
+        std::string err;
+        if (!save_state((state_dir / "resume.state").u8string(), err)) log("resume state: %s", err.c_str());
     }
     if (os) {
         const std::string verdict = os->write_report(crashed ? "crashed" : cpu.halted ? "exited" : "stopped", screen_change_frame_);

@@ -1,7 +1,7 @@
 # 3DO to PC
 
 **3DO to PC turns a 3DO disc you own into a native Windows program.** You give it a disc image
-(`.cue`, `.iso` or `.bin`), and it reads the disc, translates the game's ARM code into C++,
+(`.cue`, `.iso`, `.bin` or `.chd`, or a `.zip`, `.7z` or `.rar` holding one), and it reads the disc, translates the game's ARM code into C++,
 compiles it, and gives you a `.exe` that runs on any Windows 10 or 11 PC.
 
 Everything happens on your own PC. There is no network code in the converter or in the

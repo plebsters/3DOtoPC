@@ -44,6 +44,8 @@ struct Win32Platform : Platform {
     //   F7  window size 2x..6x        F8  picture shape: 4:3 / pixel-perfect / stretch
     //   F9  look: sharp / smooth / scanlines     F11 or Alt+Enter  fullscreen
     //   F1  show these keys          F2  show the button mapping (again to hide)
+    //   Shift+F2  change the button mapping (controls.cfg, see "Button mapping" below)
+    //   Esc (or Back+Start on the controller)  pause menu, see "Pause menu" below
     //   F4  put in the next disc of a multi-disc game
     //   F10 screenshot: the game picture (320x240, or finer with F12) as a PNG in screenshots\ next to the game
     //   F12 detail: draw the game at 1x..4x its resolution (smoother 3D and scaled sprites)
@@ -70,7 +72,8 @@ struct Win32Platform : Platform {
     bool controls_shown = false;          // F2 panel is up
     std::chrono::steady_clock::time_point osd_until{};
 
-    static std::wstring settings_path() {
+    static std::wstring settings_path() { return settings_dir() + L"\\display.cfg"; }
+    static std::wstring settings_dir() {
         wchar_t buf[MAX_PATH];
         DWORD n = GetEnvironmentVariableW(L"APPDATA", buf, MAX_PATH);
         std::wstring dir;
@@ -79,7 +82,7 @@ struct Win32Platform : Platform {
             GetModuleFileNameW(nullptr, buf, MAX_PATH);
             dir = buf; size_t k = dir.find_last_of(L"\\/"); dir = k == std::wstring::npos ? L"." : dir.substr(0, k);
         }
-        return dir + L"\\display.cfg";
+        return dir;
     }
     void load_settings() {
         FILE* f = _wfopen(settings_path().c_str(), L"r");
@@ -109,19 +112,322 @@ struct Win32Platform : Platform {
     }
     // F2: which key or controller button plays each 3DO button. Stays up until
     // F2 is pressed again (or another message replaces it).
-    static const char* controls_text() {
-        return "Controls  \xC2\xB7  F2 to close\n"
-               "3DO pad\tKeyboard\tController\n"
-               "D-pad\tArrow keys\tD-pad or left stick\n"
-               "A\tZ\tA\n"
-               "B\tX\tB\n"
-               "C\tC\tX\n"
-               "L  /  R\tA  /  S\tLB  /  RB\n"
-               "Play (Start)\tEnter\tStart\n"
-               "Stop (X)\tBackspace\tBack\n"
-               "Next disc\tF4\n"
-               "Screenshot\tF10\n"
-               "Other keys\tF1";
+    std::string controls_text() const {
+        std::string t = "Controls  \xC2\xB7  F2 to close  \xC2\xB7  Shift+F2 to change"
+                        + std::string(map_scope == ScopeGame ? "  (this game's own)" : "") + "\n"
+                        "3DO pad\tKeyboard\tController\n";
+        for (int i = 0; i < kMapButtons; ++i)
+            t += std::string(kMapNames[i]) + "\t" + key_name(key_map[i]) + "\t" + joy_name(joy_map[i]) + "\n";
+        t += "D-pad\t\tor left stick\nNext disc\tF4\nScreenshot\tF10\nOther keys\tF1";
+        return t;
+    }
+
+    // ---- Button mapping ------------------------------------------------------
+    // Which keyboard key and which controller button play each 3DO button: one
+    // of each per button. Kept in controls.cfg, for every converted game
+    // (%APPDATA%\3DO to PC\controls.cfg) or for one game (controls.cfg next to
+    // its .exe, which wins). Shift+F2 in a game walks through the buttons and
+    // asks which of the two to save to. The left stick always works as the
+    // D-pad, and F1-F12 and Esc stay the window's own keys.
+    //   key.A=0x5A        (a Windows virtual-key code; 0 = none)
+    //   pad.A=A           (A B X Y LB RB LT RT Start Back LS RS Up Down Left Right, or none)
+    enum { kMapButtons = 11 };
+    static constexpr const char* kMapNames[kMapButtons] = {"Up", "Down", "Left", "Right", "A", "B", "C", "L", "R", "Play", "Stop"};
+    static constexpr const char* kMapIds[kMapButtons] = {"Up", "Down", "Left", "Right", "A", "B", "C", "L", "R", "P", "X"};
+    static constexpr uint32_t kMapBits[kMapButtons] = {PadUp, PadDown, PadLeft, PadRight, PadA, PadB, PadC, PadL, PadR, PadP, PadX};
+    static constexpr uint32_t kDefaultKeys[kMapButtons] = {VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, 'Z', 'X', 'C', 'A', 'S', VK_RETURN, VK_BACK};
+    // XInput's buttons, plus the triggers as two more (pressed past half way)
+    static constexpr uint32_t kJoyLT = 0x10000, kJoyRT = 0x20000;
+    static constexpr uint32_t kDefaultJoy[kMapButtons] = {
+        XINPUT_GAMEPAD_DPAD_UP, XINPUT_GAMEPAD_DPAD_DOWN, XINPUT_GAMEPAD_DPAD_LEFT, XINPUT_GAMEPAD_DPAD_RIGHT,
+        XINPUT_GAMEPAD_A, XINPUT_GAMEPAD_B, XINPUT_GAMEPAD_X, XINPUT_GAMEPAD_LEFT_SHOULDER, XINPUT_GAMEPAD_RIGHT_SHOULDER,
+        XINPUT_GAMEPAD_START, XINPUT_GAMEPAD_BACK};
+    struct JoyName { uint32_t bit; const char* name; };
+    static constexpr JoyName kJoyNames[] = {
+        {XINPUT_GAMEPAD_A, "A"}, {XINPUT_GAMEPAD_B, "B"}, {XINPUT_GAMEPAD_X, "X"}, {XINPUT_GAMEPAD_Y, "Y"},
+        {XINPUT_GAMEPAD_LEFT_SHOULDER, "LB"}, {XINPUT_GAMEPAD_RIGHT_SHOULDER, "RB"}, {kJoyLT, "LT"}, {kJoyRT, "RT"},
+        {XINPUT_GAMEPAD_START, "Start"}, {XINPUT_GAMEPAD_BACK, "Back"},
+        {XINPUT_GAMEPAD_LEFT_THUMB, "LS"}, {XINPUT_GAMEPAD_RIGHT_THUMB, "RS"},
+        {XINPUT_GAMEPAD_DPAD_UP, "Up"}, {XINPUT_GAMEPAD_DPAD_DOWN, "Down"},
+        {XINPUT_GAMEPAD_DPAD_LEFT, "Left"}, {XINPUT_GAMEPAD_DPAD_RIGHT, "Right"}};
+    enum Scope { ScopeDefault, ScopeAll, ScopeGame };
+    uint32_t key_map[kMapButtons], joy_map[kMapButtons];
+    int map_scope = ScopeDefault;          // where the mapping in use came from
+    // Shift+F2: -1 = not changing; 0..10 = asking for that button; kMapButtons = asking where to save
+    int remap_step = -1;
+    uint32_t new_key[kMapButtons], new_joy[kMapButtons];
+    uint32_t joy_prev = 0;                 // controller buttons held last frame (to catch new presses)
+
+    static std::string key_name(uint32_t vk) {
+        if (!vk) return "-";
+        switch (vk) {   // keys GetKeyNameText names badly or not at all
+        case VK_UP: return "Up arrow"; case VK_DOWN: return "Down arrow";
+        case VK_LEFT: return "Left arrow"; case VK_RIGHT: return "Right arrow";
+        case VK_RETURN: return "Enter"; case VK_BACK: return "Backspace"; case VK_SPACE: return "Space";
+        case VK_PRIOR: return "Page Up"; case VK_NEXT: return "Page Down";
+        case VK_HOME: return "Home"; case VK_END: return "End"; case VK_INSERT: return "Insert"; case VK_DELETE: return "Delete";
+        }
+        LONG sc = LONG(MapVirtualKeyW(vk, MAPVK_VK_TO_VSC)) << 16;
+        wchar_t w[64];
+        if (sc && GetKeyNameTextW(sc, w, 64) > 0) {
+            char u[192];
+            if (WideCharToMultiByte(CP_UTF8, 0, w, -1, u, sizeof u, nullptr, nullptr) > 0) return u;
+        }
+        char b[16]; std::snprintf(b, sizeof b, "Key %02X", unsigned(vk)); return b;
+    }
+    static std::string joy_name(uint32_t bit) {
+        for (const auto& j : kJoyNames) if (j.bit == bit) return j.name;
+        return "-";
+    }
+    static uint32_t joy_from_name(const char* n) {
+        for (const auto& j : kJoyNames) if (_stricmp(j.name, n) == 0) return j.bit;
+        return 0;
+    }
+    static std::wstring game_controls_path() {
+        wchar_t buf[MAX_PATH];
+        const DWORD n = GetModuleFileNameW(nullptr, buf, MAX_PATH);
+        std::wstring exe(buf, n);
+        const size_t k = exe.find_last_of(L"\\/");
+        return (k == std::wstring::npos ? std::wstring(L".") : exe.substr(0, k)) + L"\\controls.cfg";
+    }
+    static std::wstring all_controls_path() { return settings_dir() + L"\\controls.cfg"; }
+    static bool exists(const std::wstring& p) { return GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES; }
+
+    bool read_controls(const std::wstring& path) {
+        FILE* f = _wfopen(path.c_str(), L"r");
+        if (!f) return false;
+        char line[160];
+        while (std::fgets(line, sizeof line, f)) {
+            char kind[8] = {}, id[16] = {}, val[32] = {};
+            if (std::sscanf(line, " %7[a-z].%15[A-Za-z] = %31[A-Za-z0-9]", kind, id, val) != 3) continue;
+            int i = 0;
+            while (i < kMapButtons && _stricmp(kMapIds[i], id) != 0) ++i;
+            if (i == kMapButtons) continue;
+            if (std::strcmp(kind, "key") == 0) key_map[i] = uint32_t(std::strtoul(val, nullptr, 0)) & 0xFF;
+            else if (std::strcmp(kind, "pad") == 0) joy_map[i] = joy_from_name(val);
+        }
+        std::fclose(f);
+        return true;
+    }
+    void load_controls() {
+        std::copy(std::begin(kDefaultKeys), std::end(kDefaultKeys), key_map);
+        std::copy(std::begin(kDefaultJoy), std::end(kDefaultJoy), joy_map);
+        map_scope = ScopeDefault;
+        if (read_controls(game_controls_path())) map_scope = ScopeGame;
+        else if (read_controls(all_controls_path())) map_scope = ScopeAll;
+    }
+    bool write_controls(const std::wstring& path) const {
+        FILE* f = _wfopen(path.c_str(), L"w");
+        if (!f) return false;
+        std::fprintf(f, "# 3DO to PC button mapping (Shift+F2 in a game changes it)\n"
+                        "# key.<button>=<Windows virtual-key code, 0 = none>   pad.<button>=<controller button, or none>\n");
+        for (int i = 0; i < kMapButtons; ++i)
+            std::fprintf(f, "key.%s=0x%02X    # %s\n", kMapIds[i], unsigned(key_map[i]), key_name(key_map[i]).c_str());
+        for (int i = 0; i < kMapButtons; ++i)
+            std::fprintf(f, "pad.%s=%s\n", kMapIds[i], joy_map[i] ? joy_name(joy_map[i]).c_str() : "none");
+        std::fclose(f);
+        return true;
+    }
+
+    void remap_start() {
+        std::copy(key_map, key_map + kMapButtons, new_key);
+        std::copy(joy_map, joy_map + kMapButtons, new_joy);
+        keys = 0;
+        remap_step = 0;
+        remap_prompt();
+    }
+    void remap_prompt() {
+        if (remap_step < kMapButtons) {
+            say("Change buttons  \xC2\xB7  " + std::to_string(remap_step + 1) + " of " + std::to_string(kMapButtons) + "\n\n"
+                "Press the key or controller button for  3DO " + kMapNames[remap_step] + "\n"
+                "now:\t" + key_name(new_key[remap_step]) + "  /  " + joy_name(new_joy[remap_step]) + "\n\n"
+                "Esc\tkeep it and go on\nDelete\tno key for it\nF2\tstop without saving", 3600 * 1000, 7);
+        } else {
+            say("Change buttons  \xC2\xB7  save\n\n"
+                "Enter\tfor every game\nG\tfor this game only\nD\tback to the standard buttons (every game)\n"
+                "Esc or F2\tdon't save", 3600 * 1000, 11);
+        }
+    }
+    // A button can have one key and one controller button; a key or button
+    // taken from another 3DO button leaves that one without.
+    void remap_set_key(uint32_t vk) {
+        for (int i = 0; i < kMapButtons; ++i) if (new_key[i] == vk) new_key[i] = 0;
+        new_key[remap_step] = vk;
+        remap_next();
+    }
+    void remap_set_joy(uint32_t bit) {
+        for (int i = 0; i < kMapButtons; ++i) if (new_joy[i] == bit) new_joy[i] = 0;
+        new_joy[remap_step] = bit;
+        remap_next();
+    }
+    void remap_next() { ++remap_step; remap_prompt(); }
+    void remap_finish(int how) {   // how: 0 cancel, 1 all games, 2 this game, 3 standard
+        remap_step = -1;
+        if (how == 0) { load_controls(); say("Buttons not changed"); return; }
+        if (how == 3) {
+            DeleteFileW(all_controls_path().c_str());
+            const bool own = exists(game_controls_path());
+            load_controls();
+            say(own ? "Standard buttons for every game. This game keeps its own (delete controls.cfg next to it)"
+                    : "Standard buttons for every game", 4000);
+            return;
+        }
+        std::copy(new_key, new_key + kMapButtons, key_map);
+        std::copy(new_joy, new_joy + kMapButtons, joy_map);
+        const bool ok = write_controls(how == 1 ? all_controls_path() : game_controls_path());
+        // saving for every game: a game's own mapping would still win, so it goes
+        if (ok && how == 1) DeleteFileW(game_controls_path().c_str());
+        map_scope = how == 1 ? ScopeAll : ScopeGame;
+        say(!ok ? "Couldn't save the buttons (folder not writable?)"
+                : how == 1 ? "Buttons saved for every game  (F2 shows them)" : "Buttons saved for this game  (F2 shows them)", 3000);
+    }
+    // ---- Pause menu ----------------------------------------------------------
+    // Esc, or Back+Start on the controller: the game stops (paused()) and a menu
+    // shows everything the F-keys do, so a controller alone can reach it all.
+    // Keyboard: arrows, Enter / Space, Esc. Controller: D-pad or stick, A, B.
+    enum MenuItem { MResume, MSave, MLoad, MButtons, MFull, MShape, MLook, MDetail, MDisc, MQuit, kMenuItems };
+    bool menu_open = false;
+    int menu_sel = 0;
+    std::string menu_note;                 // last result (saved, loaded), shown under the menu
+    std::string game_title;
+    std::wstring state_dir;
+    bool next_disc_pulse = false;          // "Next disc" chosen: one PadNextDisc for the game
+    uint32_t menu_joy_prev = 0;
+    std::chrono::steady_clock::time_point menu_repeat{};
+
+    void state_folder(const std::string& dir) override {
+        wchar_t w[MAX_PATH];
+        if (MultiByteToWideChar(CP_UTF8, 0, dir.c_str(), -1, w, MAX_PATH) > 0) state_dir = w;
+    }
+    bool paused() override { return menu_open || remap_step >= 0; }
+    bool wants_resume_save() override {
+        // TDORT_OLD_QUIT=1: quitting keeps no place to continue from (as before)
+        static const bool off = std::getenv("TDORT_OLD_QUIT") != nullptr;
+        return !off;
+    }
+    // "Dec 12, 5:40 PM" for a slot's file, or "empty".
+    std::string slot_info(int slot) const {
+        if (state_dir.empty()) return "";
+        const std::wstring f = state_dir + L"\\slot" + std::to_wstring(slot) + L".state";
+        WIN32_FILE_ATTRIBUTE_DATA a{};
+        if (!GetFileAttributesExW(f.c_str(), GetFileExInfoStandard, &a)) return "empty";
+        FILETIME local; SYSTEMTIME t;
+        FileTimeToLocalFileTime(&a.ftLastWriteTime, &local);
+        FileTimeToSystemTime(&local, &t);
+        static const char* mon[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+        char b[64];
+        std::snprintf(b, sizeof b, "%s %u, %u:%02u %s", mon[(t.wMonth + 11) % 12], t.wDay,
+                      (t.wHour + 11) % 12 + 1, t.wMinute, t.wHour < 12 ? "AM" : "PM");
+        return b;
+    }
+    void menu_show() {
+        static const char* sel = "\xE2\x96\xB8  ";   // the pointer
+        auto line = [&](int i, const std::string& text) {
+            return std::string(menu_sel == i ? sel : "     ") + text + "\n";
+        };
+        const std::string slot = "\xE2\x80\xB9 " + std::to_string(state_slot) + " \xE2\x80\xBA";   // < n >
+        std::string t = "Paused" + (game_title.empty() ? std::string() : "  \xC2\xB7  " + game_title) + "\n\n";
+        t += line(MResume, "Resume");
+        t += line(MSave, "Save state\tslot " + slot + "   " + slot_info(state_slot));
+        t += line(MLoad, "Load state\tslot " + slot + "   " + slot_info(state_slot));
+        t += line(MButtons, "Change buttons");
+        t += line(MFull, std::string("Fullscreen\t") + (fullscreen ? "on" : "off"));
+        t += line(MShape, std::string("Picture shape\t") + fit_name(fit));
+        t += line(MLook, std::string("Look\t") + look_name(look));
+        t += line(MDetail, "Detail\t" + std::to_string(detail) + "\xC3\x97");
+        t += line(MDisc, "Next disc");
+        t += line(MQuit, "Quit  (Continue in the launcher picks up here)");
+        t += "\n" + (menu_note.empty() ? std::string("Esc / B: back to the game") : menu_note);
+        osd = t; osd_tab = 14; controls_shown = false;
+        osd_until = std::chrono::steady_clock::now() + std::chrono::hours(24);
+        redraw();
+    }
+    void menu_open_now() {
+        if (remap_step >= 0) return;
+        menu_open = true; menu_sel = MResume; menu_note.clear(); keys = 0;
+        menu_show();
+    }
+    void menu_close() {
+        menu_open = false; keys = 0;
+        osd.clear(); redraw();
+    }
+    // Left / right on a line: the slot, or the setting, one step either way.
+    void menu_step(int dir) {
+        switch (menu_sel) {
+        case MSave: case MLoad: state_slot = (state_slot - 1 + dir + 9) % 9 + 1; break;
+        case MFull: set_fullscreen(!fullscreen); save_settings(); break;
+        case MShape: fit = (fit + dir + kFits) % kFits; save_settings(); break;
+        case MLook: look = (look + dir + kLooks) % kLooks; save_settings(); break;
+        case MDetail: detail = (detail - 1 + dir + 4) % 4 + 1; save_settings(); break;
+        default: return;
+        }
+        menu_note.clear();
+        menu_show();
+    }
+    void menu_choose() {
+        switch (menu_sel) {
+        case MResume: menu_close(); return;
+        case MSave: state_req = 1; menu_note = "Saving\xE2\x80\xA6"; menu_show(); return;   // the runtime saves while paused
+        case MLoad:
+            if (slot_info(state_slot) == "empty") { menu_note = "Slot " + std::to_string(state_slot) + " is empty"; menu_show(); return; }
+            state_req = 2; menu_close(); return;
+        case MButtons: menu_close(); remap_start(); return;
+        case MDisc: next_disc_pulse = true; menu_close(); return;
+        case MQuit: menu_close(); quit = true; return;
+        default: menu_step(1); return;
+        }
+    }
+    void menu_move(int dir) { menu_sel = (menu_sel + dir + kMenuItems) % kMenuItems; menu_note.clear(); menu_show(); }
+    // Keys while the menu is up; true if taken (all are).
+    bool menu_key(uint32_t vk) {
+        switch (vk) {
+        case VK_UP: menu_move(-1); break;
+        case VK_DOWN: menu_move(1); break;
+        case VK_LEFT: menu_step(-1); break;
+        case VK_RIGHT: menu_step(1); break;
+        case VK_RETURN: case VK_SPACE: menu_choose(); break;
+        case VK_ESCAPE: case VK_BACK: menu_close(); break;
+        }
+        return true;
+    }
+    // The controller while the menu is up (from pad(), every frame).
+    void menu_pad(uint32_t g, int16_t lx, int16_t ly) {
+        if (ly > 16000) g |= XINPUT_GAMEPAD_DPAD_UP;
+        if (ly < -16000) g |= XINPUT_GAMEPAD_DPAD_DOWN;
+        if (lx < -16000) g |= XINPUT_GAMEPAD_DPAD_LEFT;
+        if (lx > 16000) g |= XINPUT_GAMEPAD_DPAD_RIGHT;
+        const uint32_t dirs = XINPUT_GAMEPAD_DPAD_UP | XINPUT_GAMEPAD_DPAD_DOWN | XINPUT_GAMEPAD_DPAD_LEFT | XINPUT_GAMEPAD_DPAD_RIGHT;
+        uint32_t fresh = g & ~menu_joy_prev;
+        menu_joy_prev = g;
+        // a held direction repeats after 0.4 s, then every 0.12 s
+        const auto now = std::chrono::steady_clock::now();
+        if (fresh & dirs) menu_repeat = now + std::chrono::milliseconds(400);
+        else if ((g & dirs) && now >= menu_repeat) { fresh |= g & dirs; menu_repeat = now + std::chrono::milliseconds(120); }
+        if (fresh & XINPUT_GAMEPAD_DPAD_UP) menu_move(-1);
+        else if (fresh & XINPUT_GAMEPAD_DPAD_DOWN) menu_move(1);
+        else if (fresh & XINPUT_GAMEPAD_DPAD_LEFT) menu_step(-1);
+        else if (fresh & XINPUT_GAMEPAD_DPAD_RIGHT) menu_step(1);
+        else if (fresh & XINPUT_GAMEPAD_A) menu_choose();
+        else if (fresh & (XINPUT_GAMEPAD_B | XINPUT_GAMEPAD_START)) menu_close();
+    }
+
+    // Keys while changing buttons; true if taken.
+    bool remap_key(uint32_t vk) {
+        if (remap_step < 0) return false;
+        if (remap_step == kMapButtons) {
+            if (vk == VK_RETURN) remap_finish(1);
+            else if (vk == 'G') remap_finish(2);
+            else if (vk == 'D') remap_finish(3);
+            else if (vk == VK_ESCAPE || vk == VK_F2) remap_finish(0);
+            return true;
+        }
+        if (vk == VK_F2) { remap_finish(0); return true; }
+        if (vk == VK_ESCAPE) { remap_next(); return true; }
+        if (vk == VK_DELETE) { new_key[remap_step] = 0; remap_next(); return true; }
+        if (vk >= VK_F1 && vk <= VK_F24) return true;              // the window's own keys
+        if (vk == VK_SHIFT || vk == VK_CONTROL || vk == VK_MENU) return true;   // wait for the real key
+        remap_set_key(vk);
+        return true;
     }
     // F10: the current game picture, as the game drew it (no message panel, no
     // scaling), saved as screenshots\<game>_<date>_<time>.png beside the .exe.
@@ -154,7 +460,7 @@ struct Win32Platform : Platform {
     }
     void toggle_controls() {
         if (controls_shown && !osd.empty()) { osd.clear(); controls_shown = false; redraw(); return; }
-        say(controls_text(), 3600 * 1000, 11);
+        say(controls_text(), 3600 * 1000, 13);
         controls_shown = true;
     }
     void redraw() { InvalidateRect(hwnd, nullptr, FALSE); }
@@ -207,11 +513,12 @@ struct Win32Platform : Platform {
         }
         switch (vk) {
         case VK_F1:
-            say("F2\tButton mapping\nF5\tSave state (slot " + std::to_string(state_slot) + ")\nF6\tLoad state\nF3\tChange save slot\n"
+            say("Esc\tMenu (pause)\nF2\tButton mapping\nShift+F2\tChange buttons\nF5\tSave state (slot " + std::to_string(state_slot) + ")\nF6\tLoad state\nF3\tChange save slot\n"
                 "F4\tNext disc\nF7\tWindow size\nF8\tPicture shape\nF9\tLook\nF10\tScreenshot\nF11\tFullscreen\nF12\tDetail (resolution)\nCtrl+F\tFrame counter", 6000);
             return true;
         case VK_F2:
-            toggle_controls();
+            if (GetKeyState(VK_SHIFT) & 0x8000) remap_start();
+            else toggle_controls();
             return true;
         case VK_F3:
             state_slot = state_slot % 9 + 1;
@@ -251,11 +558,18 @@ struct Win32Platform : Platform {
         switch (m) {
         case WM_CLOSE: if (self) self->quit = true; return 0;
         case WM_KEYDOWN:
+            if (self && self->remap_step >= 0) { if (!(l & (1 << 30))) self->remap_key(uint32_t(w)); return 0; }
+            if (self && self->menu_open) {   // arrows repeat when held; the rest only on the first press
+                const bool rep = (l & (1 << 30)) != 0;
+                if (!rep || w == VK_UP || w == VK_DOWN) self->menu_key(uint32_t(w));
+                return 0;
+            }
+            if (self && w == VK_ESCAPE) { if (!(l & (1 << 30))) self->menu_open_now(); return 0; }
             if (self && !(l & (1 << 30)) && self->display_key(uint32_t(w))) return 0;
             if (self) self->key(uint32_t(w), true);
             return 0;
         case WM_KEYUP:
-            if (self) self->key(uint32_t(w), false);
+            if (self && self->remap_step < 0 && !self->menu_open) self->key(uint32_t(w), false);
             return 0;
         case WM_SYSKEYDOWN:
             if (self && w == VK_RETURN && (l & (1 << 29))) {      // Alt+Enter
@@ -283,16 +597,8 @@ struct Win32Platform : Platform {
     }
 
     void key(uint32_t vk, bool down) {
-        uint32_t bit = 0;
-        switch (vk) {
-        case VK_UP: bit = PadUp; break;       case VK_DOWN: bit = PadDown; break;
-        case VK_LEFT: bit = PadLeft; break;   case VK_RIGHT: bit = PadRight; break;
-        case 'Z': bit = PadA; break;          case 'X': bit = PadB; break;
-        case 'C': bit = PadC; break;          case 'A': bit = PadL; break;
-        case 'S': bit = PadR; break;          case VK_BACK: bit = PadX; break;
-        case VK_RETURN: bit = PadP; break;
-        case VK_F4: bit = PadNextDisc; break;
-        }
+        uint32_t bit = vk == VK_F4 ? uint32_t(PadNextDisc) : 0;
+        for (int i = 0; i < kMapButtons; ++i) if (key_map[i] == vk) bit |= kMapBits[i];
         keys = down ? (keys | bit) : (keys & ~bit);
     }
 
@@ -303,6 +609,8 @@ struct Win32Platform : Platform {
         wc.hIcon = LoadIconW(wc.hInstance, MAKEINTRESOURCEW(1));
         RegisterClassW(&wc);
         load_settings();
+        load_controls();
+        game_title = title ? title : "";
         (void)w; (void)h;
         RECT r{0, 0, 320 * scale, 240 * scale};
         AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
@@ -320,7 +628,7 @@ struct Win32Platform : Platform {
         apply_scale();
         if (!std::getenv("TDORT_GDI")) gpu_on = gpu.init(hwnd);
         if (fullscreen) { fullscreen = false; set_fullscreen(true); }
-        say("F1  \xC2\xB7  keys      F2  \xC2\xB7  controls", 3000);
+        say("Esc  \xC2\xB7  menu      F1  \xC2\xB7  keys      F2  \xC2\xB7  controls", 3000);
         timeBeginPeriod(1);
         return true;
     }
@@ -335,16 +643,30 @@ struct Win32Platform : Platform {
         uint32_t b = keys;
         XINPUT_STATE st{};
         if (XInputGetState(0, &st) == ERROR_SUCCESS) {
-            WORD g = st.Gamepad.wButtons;
-            if (g & XINPUT_GAMEPAD_DPAD_UP) b |= PadUp;       if (g & XINPUT_GAMEPAD_DPAD_DOWN) b |= PadDown;
-            if (g & XINPUT_GAMEPAD_DPAD_LEFT) b |= PadLeft;   if (g & XINPUT_GAMEPAD_DPAD_RIGHT) b |= PadRight;
-            if (g & XINPUT_GAMEPAD_A) b |= PadA;              if (g & XINPUT_GAMEPAD_B) b |= PadB;
-            if (g & XINPUT_GAMEPAD_X) b |= PadC;
-            if (g & XINPUT_GAMEPAD_LEFT_SHOULDER) b |= PadL;  if (g & XINPUT_GAMEPAD_RIGHT_SHOULDER) b |= PadR;
-            if (g & XINPUT_GAMEPAD_BACK) b |= PadX;           if (g & XINPUT_GAMEPAD_START) b |= PadP;
+            uint32_t g = st.Gamepad.wButtons;
+            if (st.Gamepad.bLeftTrigger > 128) g |= kJoyLT;
+            if (st.Gamepad.bRightTrigger > 128) g |= kJoyRT;
+            const uint32_t fresh = g & ~joy_prev;
+            joy_prev = g;
+            if (menu_open) { menu_pad(g, st.Gamepad.sThumbLX, st.Gamepad.sThumbLY); return 0; }
+            // Back+Start together: the pause menu (each alone is a 3DO button)
+            const uint32_t combo = XINPUT_GAMEPAD_BACK | XINPUT_GAMEPAD_START;
+            if ((g & combo) == combo && (fresh & combo) && remap_step < 0) {
+                menu_open_now();
+                menu_joy_prev = g;     // the buttons still held don't act in the menu
+                return 0;
+            }
+            if (remap_step >= 0) {     // changing buttons: a newly pressed button is the answer
+                if (remap_step < kMapButtons)
+                    for (const auto& j : kJoyNames) if (fresh & j.bit) { remap_set_joy(j.bit); break; }
+                return 0;
+            }
+            for (int i = 0; i < kMapButtons; ++i) if (joy_map[i] && (g & joy_map[i])) b |= kMapBits[i];
             if (st.Gamepad.sThumbLY > 16000) b |= PadUp;      if (st.Gamepad.sThumbLY < -16000) b |= PadDown;
             if (st.Gamepad.sThumbLX < -16000) b |= PadLeft;   if (st.Gamepad.sThumbLX > 16000) b |= PadRight;
         }
+        if (menu_open || remap_step >= 0) return 0;   // the game sees nothing while paused
+        if (next_disc_pulse) { next_disc_pulse = false; b |= PadNextDisc; }
         return b;
     }
 
@@ -648,7 +970,10 @@ struct Win32Platform : Platform {
     int take_state_request(int& slot) override {
         const int r = state_req; state_req = 0; slot = state_slot; return r;
     }
-    void notify(const std::string& message) override { say(message); }
+    void notify(const std::string& message) override {
+        if (menu_open) { menu_note = message; menu_show(); }   // e.g. "Saved to slot 3", under the menu
+        else say(message);
+    }
     int render_scale() override { return detail; }
 
     void present(const uint32_t* px, int w, int h) override {

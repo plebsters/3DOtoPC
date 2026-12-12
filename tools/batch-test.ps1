@@ -1,7 +1,8 @@
 ﻿# batch-test.ps1 - converts and test-runs a whole folder of 3DO games, unattended
 # (called by Batch-Test.bat). Everything runs on this PC.
 #
-#   1. finds a folder's disc images (.iso / .cue / .bin) and game folders
+#   1. finds a folder's disc images (.iso / .cue / .bin, or packed in .chd / .zip /
+#      .7z / .rar) and game folders
 #   2. converts each one into games\<Name>\ (same as Convert-3DO.bat)
 #   3. runs it without a window for ~90 s of game time: first untouched, then
 #      pressing Start / A / C / directions to get through menus; takes screenshots
@@ -54,8 +55,9 @@ if (-not $Inputs -or $Inputs.Count -eq 0) {
 }
 
 # ---------------------------------------------------------------- games to test
-# A game is a disc image (.iso, .cue, or a .bin with no .cue beside it) or a
-# folder holding a LaunchMe (the 3DO's boot program), at the top or in data\.
+# A game is a disc image (.iso, .cue, or a .bin with no .cue beside it), a disc
+# packed in a .chd, .zip, .7z or .rar (of a multi-part RAR, its first part), or
+# a folder holding a LaunchMe (the 3DO's boot program), at the top or in data\.
 function Test-GameFolder([string]$dir) {
     foreach ($p in @($dir, (Join-Path $dir 'data'))) {
         if (Test-Path -LiteralPath (Join-Path $p 'LaunchMe')) { return $true }
@@ -71,8 +73,10 @@ foreach ($in in $Inputs) {
     if (-not $item.PSIsContainer) { $candidates.Add($item); continue }
     if (Test-GameFolder $item.FullName) { $candidates.Add($item); continue }   # one game folder
     $files = @(Get-ChildItem -LiteralPath $item.FullName -File -Recurse -Depth 2 -ErrorAction SilentlyContinue |
-               Where-Object { $_.Extension -in '.iso', '.cue', '.bin' })
+               Where-Object { $_.Extension -in '.iso', '.cue', '.bin', '.chd', '.zip', '.7z', '.rar' })
     foreach ($f in $files) {
+        # the later parts of a multi-part RAR come along with the first
+        if ($f.Extension -eq '.rar' -and $f.BaseName -match '\.part0*(\d+)$' -and [int]$Matches[1] -ne 1) { continue }
         if ($f.Extension -eq '.bin') {
             # a .bin listed by a .cue is converted through the .cue
             $cue = Join-Path $f.DirectoryName ($f.BaseName + '.cue')
@@ -89,6 +93,7 @@ foreach ($in in $Inputs) {
 # Same short names as convert.ps1, so the results line up with games\<Name>\.
 function Get-ShortName([System.IO.FileSystemInfo]$item) {
     $base = if ($item.PSIsContainer) { $item.Name } else { $item.BaseName }
+    $base = $base -replace '\.part\d+$', ''   # Game.part1.rar: a multi-part RAR
     $short = $base -replace '\s*[\(\[][^\)\]]*[\)\]]', ''
     if ($short -match '^(.+?)\s+-\s+.+$') { $short = $Matches[1] }
     $name = (($short -replace '[^A-Za-z0-9_-]', '_') -replace '_+', '_').Trim('_')
@@ -100,10 +105,11 @@ function Get-ShortName([System.IO.FileSystemInfo]$item) {
 # Discs of one game share its short name ("... (Disc 1 of 2)", "(Disc 2 of 2)"):
 # disc 1 is converted, the others go along with --disc.
 # Which copy of a disc to use when there are several: a .cue first (it knows the
-# track layout), then an .iso, an extracted folder, a bare .bin.
+# track layout), then an .iso, an extracted folder, a bare .bin, then a packed
+# copy (.chd, then an archive), which has to be unpacked first.
 function Get-SourceRank([System.IO.FileSystemInfo]$item) {
     if ($item.PSIsContainer) { return 2 }
-    switch ($item.Extension.ToLower()) { '.cue' { 0 } '.iso' { 1 } default { 3 } }
+    switch ($item.Extension.ToLower()) { '.cue' { 0 } '.iso' { 1 } '.bin' { 3 } '.chd' { 4 } default { 5 } }
 }
 function Get-DiscNumber([System.IO.FileSystemInfo]$item) {
     if ($item.Name -match '\(Disc\s*(\d+)') { return [int]$Matches[1] }
@@ -127,7 +133,7 @@ foreach ($grp in ($candidates | Group-Object { Get-ShortName $_ })) {
 }
 $jobs = @($jobs | Sort-Object Name)
 if ($jobs.Count -eq 0) {
-    Fail 'No 3DO games found there (looked for .iso / .cue / .bin files and folders with a LaunchMe).'
+    Fail 'No 3DO games found there (looked for .iso / .cue / .bin / .chd / .zip / .7z / .rar files and folders with a LaunchMe).'
     Done 1
 }
 Write-Host "Found $($jobs.Count) game(s)."
@@ -438,7 +444,8 @@ foreach ($job in $jobs) {
             $cmpOut = Join-Path $resDir 'opera'
             $pyPre = if ($py.Count -gt 1) { @($py[1..($py.Count - 1)]) } else { @() }
             $cmpArgs = $pyPre + @((Join-Path $refDir 'compare.py'), 'run', '--game', $exe, '--disc', $job.Item.FullName,
-                                                      '--frames', "$Frames", '--press', $pressSpec, '--out', $cmpOut, '--title', $name)
+                                                      '--frames', "$Frames", '--press', $pressSpec, '--out', $cmpOut, '--title', $name,
+                                                      '--converter', $converter)
             $cmpArgs = @($cmpArgs | Where-Object { $_ -ne $null -and $_ -ne '' })
             $qa = ($cmpArgs | ForEach-Object { if ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ } }) -join ' '
             $cmpLog = Join-Path $resDir 'opera.log'

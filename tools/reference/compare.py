@@ -29,6 +29,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import wave
 
 import numpy as np
@@ -1025,7 +1026,7 @@ def record_pair(a):
     for d in (ref_dir, conv_dir):
         shutil.rmtree(d, ignore_errors=True)
         os.makedirs(d)
-    title = a.title or os.path.splitext(os.path.basename(a.disc))[0]
+    title = a.title or os.path.splitext(os.path.basename(getattr(a, "disc_name", "") or a.disc))[0]
     boot_margin = int(40 * 60)            # the console's boot and logo time, generously
     progress(3, "recording the converted game...")
     run_converted(a.game, conv_dir, a.frames, a.press)
@@ -1351,7 +1352,7 @@ def cmd_video_pc_only(a):
     """3DO to PC on its own (no console): 1x, 4x, or 1x next to 4x. The game is
     recorded once for its sound and length, then once per panel; it runs the
     same each time, so the panels match frame for frame."""
-    title = a.title or os.path.splitext(os.path.basename(a.disc or a.game))[0]
+    title = a.title or os.path.splitext(os.path.basename(getattr(a, "disc_name", "") or a.disc or a.game))[0]
     conv_dir = os.path.join(a.out, "converted")
     shutil.rmtree(conv_dir, ignore_errors=True)
     progress(5, "recording 3DO to PC...")
@@ -1540,6 +1541,40 @@ def default_runner():
     return os.path.join(HERE, "ref_runner.exe" if os.name == "nt" else "ref_runner")
 
 
+# Discs in a .zip, .7z or .rar: Opera can't read those (a .chd it reads
+# itself), so the converter's CLI unpacks them to a temporary folder first.
+PACKED_EXTS = (".zip", ".7z", ".rar")
+
+
+def default_converter():
+    if os.environ.get("TDO_CLI"):
+        return os.environ["TDO_CLI"]
+    name = "3DO to PC CLI.exe" if os.name == "nt" else "3DO to PC CLI"
+    root = os.path.dirname(os.path.dirname(HERE))           # tools\reference -> the app or source folder
+    for d in (root, os.path.join(root, "build"), os.path.dirname(HERE), HERE):
+        p = os.path.join(d, name)
+        if os.path.exists(p):
+            return p
+    return name
+
+
+def unpack_packed_disc(a):
+    """For a packed disc, unpacks it and points a.disc at the image inside.
+    Returns the temporary folder to delete afterwards, or None."""
+    if not a.disc or os.path.splitext(a.disc)[1].lower() not in PACKED_EXTS:
+        return None
+    tmp = tempfile.mkdtemp(prefix="tdo_cmp_")
+    r = subprocess.run([a.converter, "unpack", a.disc, tmp], capture_output=True, text=True)
+    m = re.search(r"^Image: (.+)$", r.stdout or "", re.M)
+    if r.returncode != 0 or not m:
+        shutil.rmtree(tmp, ignore_errors=True)
+        sys.exit("could not unpack %s for Opera (%s): %s" % (a.disc, a.converter, (r.stdout + r.stderr).strip()))
+    a.disc_name = a.disc             # titles and the region come from the name the user gave
+    a.disc = m.group(1).strip()
+    print("Unpacked %s for Opera: %s" % (os.path.basename(a.disc_name), a.disc))
+    return tmp
+
+
 def default_system():
     if os.environ.get("OPERA_SYSTEM"):
         return os.environ["OPERA_SYSTEM"]
@@ -1574,7 +1609,7 @@ def choose_bios(a, pal):
     if a.bios:
         return a.bios
     if not os.environ.get("COMPARE_OLD_BIOS"):
-        name = os.path.basename(a.disc or "")
+        name = os.path.basename(getattr(a, "disc_name", "") or a.disc or "")
         want = EU_BIOSES if pal else JP_BIOSES if "(Japan" in name else ()
         for b in want:
             if os.path.isfile(os.path.join(a.system, b)):
@@ -1594,7 +1629,8 @@ def emu_opts(a):
 
 def add_common(r):
     r.add_argument("--game", required=True, help="the converted game's executable")
-    r.add_argument("--disc", default="", help="the disc image (.iso, .cue, .chd); not needed for --layout pc-*")
+    r.add_argument("--disc", default="", help="the disc image (.iso, .cue, .chd, or a .zip/.7z/.rar holding one); not needed for --layout pc-*")
+    r.add_argument("--converter", default=default_converter(), help="3DO to PC CLI, which unpacks a .zip/.7z/.rar disc for Opera")
     r.add_argument("--frames", type=int, default=0, help="converted-game frames to record (60 a second); default: to the end of a recording, else 5 s past the last press, else 1800")
     r.add_argument("--press", default="", help="buttons as for TDORT_PRESS, or @file with them")
     r.add_argument("--core", default=default_core())
@@ -1646,12 +1682,17 @@ def main():
         a.frames = max(ends) + 300 if ends else 1800
     if a.cmd in ("run", "video") and not a.disc and not getattr(a, "layout", "").startswith("pc-"):
         p.error("--disc is needed for the console side (only --layout pc-* works without it)")
-    if a.cmd == "run":
-        cmd_run(a)
-    elif a.cmd == "video":
-        cmd_video(a)
-    else:
-        analyze(a.emulator, a.converted, a.out, a.title)
+    unpacked = unpack_packed_disc(a) if a.cmd in ("run", "video") else None
+    try:
+        if a.cmd == "run":
+            cmd_run(a)
+        elif a.cmd == "video":
+            cmd_video(a)
+        else:
+            analyze(a.emulator, a.converted, a.out, a.title)
+    finally:
+        if unpacked:
+            shutil.rmtree(unpacked, ignore_errors=True)
 
 
 if __name__ == "__main__":

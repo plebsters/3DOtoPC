@@ -12,6 +12,10 @@ add_test(NAME end_to_end COMMAND ${CMAKE_COMMAND}
     "-DCONVERTER_EXE=$<TARGET_FILE:3DOtoPC_cli>" -DISO=${CMAKE_CURRENT_BINARY_DIR}/test.iso
     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/e2e -DRUNTIME=${CMAKE_SOURCE_DIR}/runtime
     -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+add_test(NAME packed_discs COMMAND ${CMAKE_COMMAND}
+    "-DCONVERTER_EXE=$<TARGET_FILE:3DOtoPC_cli>" -DISO=${CMAKE_CURRENT_BINARY_DIR}/test.iso
+    -DPACKED=${CMAKE_CURRENT_SOURCE_DIR}/packed -DOUT=${CMAKE_CURRENT_BINARY_DIR}/packed_e2e
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/packed.cmake)
 
 # ---- Guest C program compiled for the 3DO CPU (big-endian ARM) ----------
 find_program(TDO_GUEST_CLANG NAMES clang)

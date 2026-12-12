@@ -68,6 +68,7 @@ struct RuntimeConfig {
     uint32_t cpu_hz        = 12500000;        // ARM60 at 12.5 MHz
     double   cpi           = 1.0;             // average cycles per instruction (TDORT_CPI overrides)
     uint32_t refresh_hz    = 60;
+    bool resume            = false;           // --resume: start from savestates\resume.state (the launcher's Continue)
 };
 
 struct Stats {

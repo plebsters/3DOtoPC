@@ -24,7 +24,7 @@ function Fail([string]$msg) { Write-Host "ERROR: $msg" -ForegroundColor Red }
 Write-Host '3DO to PC' -ForegroundColor White
 
 if (-not $Inputs -or $Inputs.Count -eq 0) {
-    Write-Host 'Drag a disc image (.iso, .bin, .cue) or a game folder into this window, then press Enter:'
+    Write-Host 'Drag a disc image (.iso, .bin, .cue, .chd, .zip, .7z, .rar) or a game folder into this window, then press Enter:'
     $typed = (Read-Host).Trim().Trim('"')
     if (-not $typed) { Done 1 }
     $Inputs = @($typed)
@@ -128,6 +128,7 @@ foreach ($in in $Inputs) {
     $otherDiscs = @(Find-OtherDiscs $item | Where-Object { (Get-DiscNumber $_.Name) -gt (Get-DiscNumber $item.Name) })
     foreach ($d in $otherDiscs) { $handled[$d.FullName] = $true }
     $base = if ($item.PSIsContainer) { $item.Name } else { $item.BaseName }
+    $base = $base -replace '\.part\d+$', ''   # Game.part1.rar: a multi-part RAR
     # A short name: disc-image names carry tags such as "(1993)(Electronic Arts)(US)[!]"
     # and subtitles, and a long name pushes Visual Studio's object-file paths
     # past its 250-character limit (it appears twice in each path).

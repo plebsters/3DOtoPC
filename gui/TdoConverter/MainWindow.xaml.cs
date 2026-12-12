@@ -89,7 +89,12 @@ public partial class MainWindow : Window
     private static readonly SolidColorBrush TextBrush = (SolidColorBrush)Application.Current.Resources["TextBrush"];
     private static readonly SolidColorBrush FaintBrush = (SolidColorBrush)Application.Current.Resources["FaintBrush"];
 
-    private static readonly string[] DiscExts = { ".cue", ".iso", ".bin" };
+    private static readonly string[] DiscExts = { ".cue", ".iso", ".bin", ".chd", ".zip", ".7z", ".rar" };
+    /// Discs packed in one file: the converter unpacks them first.
+    private static readonly string[] PackedExts = { ".chd", ".zip", ".7z", ".rar" };
+    private const string DiscFilter =
+        "3DO disc images (*.cue;*.iso;*.bin;*.chd;*.zip;*.7z;*.rar)|*.cue;*.iso;*.bin;*.chd;*.zip;*.7z;*.rar|All files|*.*";
+    private static readonly Regex RarPart = new(@"\.part0*(\d+)\.rar$", RegexOptions.IgnoreCase);
 
     /// The "games" folder in the app's folder (the installer makes it, and the
     /// launcher lists what is in it); next to dist\ when run from a build.
@@ -111,6 +116,7 @@ public partial class MainWindow : Window
     private static string GameFolderName(string discPath, bool withDiscNumber = false)
     {
         string name = Path.GetFileNameWithoutExtension(discPath);
+        name = Regex.Replace(name, @"\.part\d+$", "", RegexOptions.IgnoreCase);   // Game.part1.rar
         var disc = DiscTag.Match(name);
         int cut = name.IndexOfAny(new[] { '(', '[' });
         string title = (cut > 0 ? name[..cut] : name).Trim();
@@ -133,7 +139,7 @@ public partial class MainWindow : Window
         {
             string guess = file[..m.Index] + $"(Disc {k} of {count})" + file[(m.Index + m.Length)..];
             string stem = Path.GetFileNameWithoutExtension(guess);
-            foreach (string ext in new[] { Path.GetExtension(file), ".cue", ".iso", ".bin" })
+            foreach (string ext in new[] { Path.GetExtension(file) }.Concat(DiscExts))
             {
                 string candidate = Path.Combine(dir, stem + ext);
                 if (File.Exists(candidate)) return candidate;
@@ -149,9 +155,17 @@ public partial class MainWindow : Window
 
     /// A .bin or .iso with the same name as a .cue that is also chosen is the
     /// same disc (the cue sheet points at it): it is kept once, as the .cue.
+    /// A packed copy (.chd, .zip, .7z, .rar) next to an unpacked one of the same
+    /// name is the same disc too: the unpacked one is kept. Of a multi-part RAR
+    /// only the first part is a disc.
     private static List<string> DropCueTwins(IEnumerable<string> files)
     {
         var picked = files.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        picked.RemoveAll(f => RarPart.Match(f) is { Success: true } m && m.Groups[1].Value != "1");
+        picked.RemoveAll(f => IsPacked(f) &&
+                              picked.Exists(o => !IsPacked(o) &&
+                                                 string.Equals(Path.ChangeExtension(o, null), Path.ChangeExtension(f, null),
+                                                               StringComparison.OrdinalIgnoreCase)));
         picked.RemoveAll(f => (f.EndsWith(".bin", StringComparison.OrdinalIgnoreCase) ||
                                f.EndsWith(".iso", StringComparison.OrdinalIgnoreCase)) &&
                               picked.Exists(c => c.EndsWith(".cue", StringComparison.OrdinalIgnoreCase) &&
@@ -161,6 +175,7 @@ public partial class MainWindow : Window
     }
 
     private static bool IsDiscFile(string f) => DiscExts.Contains(Path.GetExtension(f).ToLowerInvariant());
+    private static bool IsPacked(string f) => PackedExts.Contains(Path.GetExtension(f).ToLowerInvariant());
 
     /// An unpacked disc: a folder holding the disc's files (LaunchMe at the top).
     private static bool IsDiscFolder(string d) => File.Exists(Path.Combine(d, "LaunchMe"));
@@ -329,7 +344,7 @@ public partial class MainWindow : Window
 
     private void BrowseDisc_Click(object sender, RoutedEventArgs e)
     {
-        var dlg = new OpenFileDialog { Filter = "3DO disc images (*.cue;*.iso;*.bin)|*.cue;*.iso;*.bin|All files|*.*" };
+        var dlg = new OpenFileDialog { Filter = DiscFilter };
         if (dlg.ShowDialog(this) == true) SetDisc(dlg.FileName);
     }
 
@@ -614,7 +629,7 @@ public partial class MainWindow : Window
         var dlg = new OpenFileDialog
         {
             Title = "Choose the disc images to convert",
-            Filter = "3DO disc images (*.cue;*.iso;*.bin)|*.cue;*.iso;*.bin|All files|*.*",
+            Filter = DiscFilter,
             Multiselect = true,
         };
         if (dlg.ShowDialog(this) == true) AddToQueue(dlg.FileNames);
@@ -658,7 +673,7 @@ public partial class MainWindow : Window
             ++added;
         }
         if (files.Count > 0 && added == 0) AppendLog(0, "Those discs are already in the queue.");
-        if (files.Count == 0) AppendLog(1, "No disc images (.cue, .iso, .bin) were found there.");
+        if (files.Count == 0) AppendLog(1, "No disc images (.cue, .iso, .bin, .chd, .zip, .7z, .rar) were found there.");
         SortWaiting();
         AssignTitles();
         UpdateQueueSummary();

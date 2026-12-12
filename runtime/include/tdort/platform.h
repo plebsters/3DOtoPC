@@ -28,6 +28,13 @@ struct Platform {
     // Save states: a key asked for one (1 = save, 2 = load) into slot 1..9.
     virtual int      take_state_request(int& /*slot*/) { return 0; }
     virtual void     notify(const std::string& /*message*/) {}   // a short message over the picture
+    // The folder the save states are in (the pause menu shows what each slot holds).
+    virtual void     state_folder(const std::string& /*dir*/) {}
+    // The player paused the game (pause menu, changing buttons): the runtime
+    // keeps the window going but runs no game time.
+    virtual bool     paused() { return false; }
+    // Save a state on quitting, for continuing later (savestates\resume.state).
+    virtual bool     wants_resume_save() { return false; }
     // Internal resolution the player chose (1..4, a hotkey); 0 = no choice.
     virtual int      render_scale() { return 0; }
 };

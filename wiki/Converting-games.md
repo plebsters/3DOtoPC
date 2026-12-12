@@ -9,7 +9,8 @@ at the top right shows which compiler was found (normally "bundled zig/clang").
 
 ## Single game
 
-1. **Choose disc…**, or drop a `.cue`, `.iso` or `.bin` onto the window.
+1. **Choose disc…**, or drop a disc onto the window: a `.cue`, `.iso`, `.bin` or `.chd`, or a
+   `.zip`, `.7z` or `.rar` holding one (see [Disc formats](#disc-formats)).
 2. Check the **Game name** and **Save to** folder. They fill in as `games\<title>\`, with the
    title taken from the file name and tags such as "(1994)(EU-US)[!]" left out. A name or
    folder you type yourself is kept.
@@ -61,6 +62,24 @@ after the current game and leaves the rest out. A conversion in progress is neve
 At the end the log lists what converted, failed or was skipped, and is saved as
 `batch-log.txt` in the games folder.
 
+## Disc formats
+
+A disc can be:
+
+* a disc image: `.iso`, `.bin` or `.img`, or a `.cue` sheet pointing at one (Redump and
+  TOSEC sets both work);
+* a **`.chd`** (MAME's compressed disc format, from `chdman createcd`);
+* a **`.zip`**, **`.7z`** or **`.rar`** holding a disc: the `.cue` inside is used, else a
+  `.chd` inside, else the largest `.iso` / `.bin` / `.img`. For a multi-part RAR
+  (`Game.part1.rar`, `Game.part2.rar`, ...) keep all the parts in one folder;
+* a folder of the disc's files (the one with `LaunchMe` in it).
+
+A packed disc is unpacked into a temporary folder in the game's output folder and deleted as
+soon as the game files are out, so converting needs the disc's unpacked size (up to about
+700 MB) free for a moment. A `.7z` is unpacked in memory and needs that much free memory
+too. Password-protected archives can't be read. When a folder holds both a packed and an
+unpacked copy of a disc, the unpacked one is used.
+
 ## Multi-disc games
 
 Discs named like `Game (Disc 1 of 2).cue` are found by name in the same folder. Choosing any
@@ -73,8 +92,9 @@ the next disc.
 
 ## Converting a game again
 
-After updating 3DO to PC, convert a game again to give it the newer runtime's fixes. Choose
-the same disc and the same folder. Your game's own saves (`nvram\`) stay. Save states made
+After updating 3DO to PC, the launcher's **Update games** button rebuilds every game an older
+version made, without the discs ([The launcher](Playing#the-launcher)). Or convert a game again
+yourself: choose the same disc and the same folder. Your game's own saves (`nvram\`) stay. Save states made
 before are refused afterwards, because the translated code can differ.
 
 From the command line you can also re-convert from the game's own `data` folder, without

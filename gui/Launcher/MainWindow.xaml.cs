@@ -17,6 +17,7 @@ public partial class MainWindow : Window
     List<Game> _all = new();
     string _folder = "";
     bool _gameRunning;
+    string? _runningFolder;
 
     // Controller polling: edge-triggered with key-repeat while held.
     readonly DispatcherTimer _padTimer = new() { Interval = TimeSpan.FromMilliseconds(50) };
@@ -42,6 +43,7 @@ public partial class MainWindow : Window
     {
         string? selected = keepFolder ?? (GameList.SelectedItem as Game)?.Folder;
         _all = GameLibrary.Scan(_folder, _settings);
+        MarkOutdated();
         ApplyView(selected);
     }
 
@@ -89,16 +91,35 @@ public partial class MainWindow : Window
 
     // ---- launching ---------------------------------------------------------
 
+    // Play: a game closed last time with a place saved (savestates\resume.state)
+    // asks whether to continue from it or start over.
     void Launch(Game? g)
     {
         if (g == null || _gameRunning) return;
+        if (IsUpdating(g)) { StatusText.Text = $"{g.Name} is being updated; it can be played when that's done."; return; }
+        bool resume = false;
+        if (g.ResumeTime is { } when)
+        {
+            var dlg = new ResumeDialog(g, when) { Owner = this };
+            dlg.ShowDialog();
+            _padPrev = Gamepad.Read();
+            if (dlg.Result == ResumeDialog.Choice.Cancel) return;
+            resume = dlg.Result == ResumeDialog.Choice.Continue;
+        }
+        StartGame(g, resume);
+    }
+
+    void StartGame(Game g, bool resume)
+    {
         if (!File.Exists(g.ExePath)) { MessageBox.Show(this, $"The game's program is missing:\n{g.ExePath}", "3DO Launcher"); Rescan(); return; }
 
         Process? p;
         try
         {
             // Games read their data\ folder relative to the working directory.
-            p = Process.Start(new ProcessStartInfo(g.ExePath) { WorkingDirectory = g.Folder, UseShellExecute = false });
+            var psi = new ProcessStartInfo(g.ExePath) { WorkingDirectory = g.Folder, UseShellExecute = false };
+            if (resume) psi.ArgumentList.Add("--resume");
+            p = Process.Start(psi);
         }
         catch (Exception ex)
         {
@@ -113,6 +134,7 @@ public partial class MainWindow : Window
         _settings.Save();
 
         _gameRunning = true;
+        _runningFolder = g.Folder;
         UpdateFooter();
         WindowState = WindowState.Minimized;
         var started = DateTime.Now;
@@ -120,6 +142,7 @@ public partial class MainWindow : Window
         p.Exited += (_, _) => Dispatcher.Invoke(() =>
         {
             _gameRunning = false;
+            _runningFolder = null;
             int code = 0;
             try { code = p.ExitCode; } catch { }
             // A game that closes at once failed to start: say so instead of just reappearing.
@@ -189,6 +212,7 @@ public partial class MainWindow : Window
         }
         Item("Play", MenuPlay_Click, bold: true);
         Item("Open game folder", MenuOpenFolder_Click);
+        Item("Buttons…", MenuButtons_Click);
         menu.Items.Add(new Separator());
         Item("Choose box art online…", MenuChooseBoxArt_Click);
         Item("Set cover image from file…", MenuSetCover_Click);
@@ -205,6 +229,16 @@ public partial class MainWindow : Window
 
     Game? MenuGame(object sender) =>
         (sender as FrameworkElement)?.DataContext as Game ?? GameList.SelectedItem as Game;
+
+    // Keys and controller buttons (controls.cfg; see ControlsWindow).
+    void Buttons_Click(object sender, RoutedEventArgs e) => ShowButtons(GameList.SelectedItem as Game);
+    void MenuButtons_Click(object sender, RoutedEventArgs e) => ShowButtons(MenuGame(sender));
+    void ShowButtons(Game? g)
+    {
+        var w = new ControlsWindow(g) { Owner = this };
+        w.ShowDialog();
+        _padPrev = Gamepad.Read();   // the buttons pressed in the window don't act here
+    }
 
     void MenuOpenFolder_Click(object sender, RoutedEventArgs e)
     {

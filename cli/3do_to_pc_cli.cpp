@@ -18,7 +18,11 @@ static void usage() {
               "                 [--launchme PATH] [--no-build] [--debug] [--no-scan] [--cover IMAGE]\n"
               "                 [--disc DISC2] [--disc DISC3] ...   (other discs of the game)\n"
               "  \"3DO to PC CLI\" cover <disc.iso> <cover.png>   (the cover art a conversion would use)\n"
-              "  \"3DO to PC CLI\" toolchain");
+              "  \"3DO to PC CLI\" unpack <disc.chd|.zip|.7z|.rar> <out_dir>   (prints the disc image's path)\n"
+              "  \"3DO to PC CLI\" toolchain\n"
+              "  \"3DO to PC CLI\" version     (\"3DO to PC build <fingerprint>\"; games record it in game.cfg)\n"
+              "A disc can be an .iso, .bin, .img or .cue, a .chd, a .zip, .7z or .rar holding one,\n"
+              "or a folder of the disc's files.");
 }
 
 int main(int argc, char** argv) {
@@ -33,6 +37,13 @@ int main(int argc, char** argv) {
         else std::puts("error: could not read the disc or write the image");
         return rc;
     }
+    if (cmd == "unpack" && argc >= 4) {
+        char img[4096];
+        const int rc = tdo_unpack_disc(argv[2], argv[3], img, sizeof img, on_log, nullptr);
+        if (rc == 0) std::printf("Image: %s\n", img);
+        return rc;
+    }
+    if (cmd == "version") { std::printf("%s\n", tdo_version()); return 0; }
     if (cmd == "toolchain") {
         char buf[1024]; int rc = tdo_detect_toolchain(buf, sizeof buf);
         std::puts(buf); return rc;

@@ -49,7 +49,8 @@ memory by asking until a request fails.
 
 Copies of the same disc (an `.iso` and a `.cue` of one game, or a folder from an earlier
 extract) count as one. The tester keeps the best copy (`.cue`, then `.iso`, then a folder,
-then `.bin`) and lists the skipped ones. Discs of one game (`(Disc 1 of 2)`, `(Disc 2 of 2)`)
+then `.bin`, then a `.chd`, then a `.zip` / `.7z` / `.rar`) and lists the skipped ones.
+Packed discs are found like the others; of a multi-part RAR only `part1` is a game. Discs of one game (`(Disc 1 of 2)`, `(Disc 2 of 2)`)
 are converted together.
 
 ## Options

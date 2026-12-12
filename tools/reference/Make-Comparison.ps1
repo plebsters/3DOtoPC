@@ -55,7 +55,7 @@ $py = Find-Python3
 $gamesDir = @((Join-Path $root 'games'), (Join-Path $root 'dist\games'),
               (Join-Path $env:LOCALAPPDATA 'Programs\3DO to PC\games')) | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $Game) { $Game = PickFile 'Choose the converted game (.exe)' 'Converted game (*.exe)|*.exe' $gamesDir }
-if (-not $Disc) { $Disc = PickFile "Choose the disc image of $([IO.Path]::GetFileNameWithoutExtension($Game))" '3DO disc images (*.cue;*.iso;*.chd)|*.cue;*.iso;*.chd|All files|*.*' '' }
+if (-not $Disc) { $Disc = PickFile "Choose the disc image of $([IO.Path]::GetFileNameWithoutExtension($Game))" '3DO disc images (*.cue;*.iso;*.chd;*.zip;*.7z;*.rar)|*.cue;*.iso;*.chd;*.zip;*.7z;*.rar|All files|*.*' '' }
 if (-not $Press) {
     $presets = Join-Path $here 'presses'
     $answer = [System.Windows.Forms.MessageBox]::Show(

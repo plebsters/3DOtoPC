@@ -11,6 +11,7 @@ int main(int argc, char** argv) {
         if (!std::strcmp(argv[i], "--interp")) cfg.interp_only = true;
         else if (!std::strcmp(argv[i], "--trace")) cfg.trace = true;
         else if (!std::strcmp(argv[i], "--headless")) headless = true;
+        else if (!std::strcmp(argv[i], "--resume")) cfg.resume = true;
         else if (!std::strcmp(argv[i], "--data") && i + 1 < argc) cfg.data_dir = argv[++i];
     }
     tdort::Runtime rt(cfg);

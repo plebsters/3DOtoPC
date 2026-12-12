@@ -41,6 +41,9 @@ typedef struct tdo_convert_options {
 } tdo_convert_options;
 
 TDO_API const char* tdo_version(void);
+/* Fingerprint of the converter and runtime sources; converted games record it
+   in game.cfg (converter=) so an older conversion can be told apart. */
+TDO_API const char* tdo_build_id(void);
 
 /* Lists volume info and files through the log callback. Returns 0 on success. */
 TDO_API int32_t tdo_inspect(const char* disc_path, tdo_log_cb log, void* user);
@@ -59,6 +62,13 @@ TDO_API int32_t tdo_extract_disc(const char* disc_path, const char* dest_dir, td
  * title picture on the disc (BannerScreen; the developer-kit sample is skipped).
  * Writes it to out_png as PNG and its origin ("cover.jpg", "the disc") to
  * source_buf. Returns 0 when one was found, 1 when there is none, 2 on error. */
+/* Unpacks a disc packed in a .chd, .zip, .7z or .rar file into dest_dir (CHD:
+   an .iso of the data track; archives: the files inside) and writes the path of
+   the disc image to convert (an .iso, .bin, .img or .cue) to image_buf.
+   0 = done, 1 = not a packed disc, 2 = failed (reason logged). */
+TDO_API int32_t tdo_unpack_disc(const char* packed_path, const char* dest_dir, char* image_buf, int32_t image_len,
+                                tdo_log_cb log, void* user);
+
 TDO_API int32_t tdo_find_cover(const char* disc_path, const char* out_png, char* source_buf, int32_t source_len);
 
 /* Describes the compiler that would be used, e.g. "Bundled LLVM (C:\...\clang-cl.exe)".

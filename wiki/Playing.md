@@ -1,7 +1,8 @@
 # Playing
 
 **Start a converted game from the launcher, or run its `.exe` directly.** Press **F1** in the
-game window to see every key, and **F2** to see the button mapping.
+game window to see every key, **F2** to see the button mapping, **Shift+F2** to change it, and
+**Esc** (or Back+Start on the controller) for the pause menu.
 
 ## Controls
 
@@ -13,6 +14,58 @@ game window to see every key, and **F2** to see the button mapping.
 | Play (Start) | Enter | Start |
 | X (Stop) | Backspace | Back |
 | Next disc | F4 | |
+| Pause menu | Esc | Back + Start |
+
+### Changing the buttons
+
+**In the launcher:** **Buttons…** at the top (or right-click a game, **Buttons…**). Choose
+*Every game* or *<game> only*, click a box and press the key or controller button for it
+(Delete: none, Esc: leave it), then **Save**. **Standard buttons** puts back the ones above;
+**Remove this game's own buttons** makes a game use the every-game ones again.
+
+**In a game:** press **Shift+F2**. It asks for each 3DO button in turn (Up, Down, Left, Right, A,
+B, C, L, R, Play, Stop): press a key to change its key, or a controller button to change its
+controller button; the other one stays as it was (go through again to change both).
+**Esc** keeps what it has and goes on, **Delete** leaves it without a key, **F2** stops without
+saving. At the end choose where to save:
+
+| Key | Saves |
+|---|---|
+| Enter | for every converted game (`%APPDATA%\3DO to PC\controls.cfg`) |
+| G | for this game only (`controls.cfg` next to its `.exe`; it wins over the one for every game) |
+| D | back to the standard buttons above, for every game |
+| Esc or F2 | nothing |
+
+A key or button you give to one 3DO button is taken off any other. The controller's triggers
+(LT / RT), Y and the stick clicks (LS / RS) can be used too. The left stick always works as
+the D-pad, and F1 to F12 and Esc stay the window's own keys. **F2** shows the mapping in use
+and says when it is the game's own. `controls.cfg` is a text file
+(`key.A=0x5A` is a Windows key code, `pad.A=A` a controller button, `none` for none); delete
+it to go back to the standard buttons.
+
+## Pause menu
+
+Press **Esc**, or **Back and Start together** on the controller. The game stops and a menu
+offers everything the F-keys do, so a controller alone reaches it all:
+
+| Line | Does |
+|---|---|
+| Resume | back to the game (Esc, B or Start do the same) |
+| Save state / Load state | the slot (left/right to choose 1 to 9) and when it was saved |
+| Change buttons | the same as Shift+F2 |
+| Fullscreen, Picture shape, Look, Detail | left/right or A to change |
+| Next disc | for multi-disc games (as F4) |
+| Quit | closes the game, keeping your place (below) |
+
+Keyboard: arrows, Enter or Space, Esc. Controller: D-pad or left stick, A, B.
+
+## Continue where you left off
+
+Closing a game (Quit in the menu, or the window's close button) saves where you are, as
+`savestates\resume.state`. Next time, **Play** in the launcher asks **Continue** or **Start
+over**. A game closed in its first five seconds, one that crashed, or one that ended by
+itself keeps the place it had. Running the game's `.exe` yourself starts it from the beginning
+(add `--resume` to continue).
 
 ## Save states
 
@@ -71,3 +124,11 @@ double-click, Enter, or the A button.
 - **Get box art** downloads covers from the free libretro thumbnails collection. This is the
   only thing in 3DO to PC that goes online, and only when you ask for it.
 - The launcher minimises while a game runs and comes back when it exits.
+- **Play** on a game you closed mid-way asks **Continue** (from where you left off) or
+  **Start over**; with a controller, left/right and A.
+- **Buttons…** sets the keys and controller buttons (see [Changing the buttons](#changing-the-buttons)).
+- **Update N games** appears when games were made by an older version of 3DO to PC. It
+  rebuilds them from their own `data` folders with this version (a few minutes each; other games
+  can be played meanwhile), keeping their covers and the games' own saves. Save states and
+  places to continue from, saved before, don't load in the rebuilt games. Each game's
+  `update.log` says what happened.

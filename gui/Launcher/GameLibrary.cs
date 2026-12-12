@@ -23,9 +23,19 @@ public sealed class Game
                                                 .Where(w => char.IsUpper(w[0]) || char.IsDigit(w[0])).Take(3).Select(w => char.ToUpperInvariant(w[0])));
     public DateTime? LastPlayed { get; set; }
     public int PlayCount { get; set; }
-    public string Subtitle => LastPlayed is { } t ? $"Played {Ago(t)}" : "Never played";
+    /// From game.cfg: the name it was converted with, and the fingerprint of the
+    /// 3DO to PC that built it (none before December 2026's builds).
+    public string? ConvertedName { get; init; }
+    public string? ConverterId { get; init; }
+    /// Built by another version of 3DO to PC than the one installed (Update games).
+    public bool Outdated { get; set; }
+    /// Where the player left off: savestates\resume.state, saved when the game closes.
+    public string ResumePath => Path.Combine(Folder, "savestates", "resume.state");
+    public DateTime? ResumeTime => File.Exists(ResumePath) ? File.GetLastWriteTime(ResumePath) : null;
+    public string Subtitle => (Outdated ? "Update available · " : "") +
+                              (LastPlayed is { } t ? $"Played {Ago(t)}" : "Never played");
 
-    static string Ago(DateTime t)
+    public static string Ago(DateTime t)
     {
         var d = DateTime.Now - t;
         if (d.TotalMinutes < 1) return "just now";
@@ -118,12 +128,26 @@ public static class GameLibrary
                      ?? exes.FirstOrDefault(e => !Path.GetFileName(e).StartsWith("unins", StringComparison.OrdinalIgnoreCase))
                      ?? exes[0];
 
+        string? cfgName = null, cfgId = null;
+        try
+        {
+            string cfg = Path.Combine(dir, "game.cfg");
+            if (File.Exists(cfg))
+                foreach (string line in File.ReadLines(cfg))
+                {
+                    if (line.StartsWith("name=", StringComparison.Ordinal)) cfgName = line[5..].Trim();
+                    else if (line.StartsWith("converter=", StringComparison.Ordinal)) cfgId = line[10..].Trim();
+                }
+        }
+        catch { }
         var game = new Game
         {
             Name = folderName.Replace('_', ' ').Trim(),
             Folder = dir,
             ExePath = exe,
             Cover = LoadCover(dir),
+            ConvertedName = cfgName,
+            ConverterId = cfgId,
         };
         if (settings.Stats.TryGetValue(dir, out var st)) { game.LastPlayed = st.LastPlayed; game.PlayCount = st.PlayCount; }
         return game;

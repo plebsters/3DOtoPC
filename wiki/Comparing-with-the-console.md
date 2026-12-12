@@ -137,7 +137,8 @@ Then put your console's FZ-1 BIOS in `tools\reference\bios\panafz1.bin`.
 **Each video:** double-click `Make-Comparison.bat` and choose:
 
 1. the converted game's .exe
-2. its disc image (.cue, .iso or .chd)
+2. its disc image (.cue, .iso or .chd, or a .zip, .7z or .rar holding one: it is unpacked
+   for Opera first)
 3. a button script, or none (examples in `tools\reference\presses`)
 4. the layout: console | 1x, console | 4x, or console | 1x | 4x
 5. how many seconds to record

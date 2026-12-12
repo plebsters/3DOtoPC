@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -226,7 +226,7 @@ public partial class MainWindow
         var dlg = new OpenFileDialog
         {
             Title = "Choose the game's disc image",
-            Filter = "3DO disc images (*.cue;*.iso;*.chd;*.bin)|*.cue;*.iso;*.chd;*.bin|All files|*.*",
+            Filter = "3DO disc images (*.cue;*.iso;*.chd;*.bin;*.zip;*.7z;*.rar)|*.cue;*.iso;*.chd;*.bin;*.zip;*.7z;*.rar|All files|*.*",
         };
         if (CmpDisc is not null) dlg.InitialDirectory = System.IO.Path.GetDirectoryName(CmpDisc);
         if (dlg.ShowDialog(this) == true) { CmpDiscBox.Text = dlg.FileName; CmpUpdateButtons(); }
@@ -262,7 +262,7 @@ public partial class MainWindow
         {
             string ext = System.IO.Path.GetExtension(p).ToLowerInvariant();
             if (ext == ".exe") CmpSetGame(p);
-            else if (ext is ".cue" or ".iso" or ".chd" or ".bin") { CmpDiscBox.Text = p; CmpUpdateButtons(); }
+            else if (ext is ".cue" or ".iso" or ".chd" or ".bin" or ".zip" or ".7z" or ".rar") { CmpDiscBox.Text = p; CmpUpdateButtons(); }
             else if (ext == ".txt") { _cmpExtraRecording = p; CmpLoadRecordings(p); }
         }
     }

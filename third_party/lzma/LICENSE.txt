@@ -1,0 +1,3 @@
+The files here are from the LZMA SDK by Igor Pavlov (https://7-zip.org/sdk.html),
+taken from the 7-Zip sources (https://github.com/ip7z/7zip, C folder).
+They are in the public domain.

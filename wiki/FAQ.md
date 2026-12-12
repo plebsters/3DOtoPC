@@ -18,7 +18,7 @@ No. There is no network code in the converter or in converted games. The launche
 art** button is the only exception, and only when you press it.
 
 **Where do I get games?**
-From your own discs. Make an image (`.cue`/`.bin` or `.iso`) of a disc you own. 3DO to PC
+From your own discs. Make an image (`.cue`/`.bin`, `.iso` or `.chd`, packed in a `.zip`, `.7z` or `.rar` if you like) of a disc you own. 3DO to PC
 doesn't include or download games, and the project can't help find them.
 
 **Can I share the games I convert?**
