@@ -1002,6 +1002,10 @@ Fixes found by running games (each a difference from the real OS):
   Monster Manor's 46-second walk: 70.7% of frames match the console (52% before both fixes).
   Needs `ref_runner.exe` rebuilt (Setup-Reference.ps1); an older one places buttons screen by
   screen as before.
+* Battle Chess's European disc is a PAL disc: it shows a "This is not a PAL TV system!"
+  picture (notpal.cel) on an NTSC console. The converter now takes that picture's name
+  as a sign of a PAL disc, as it does Powers Kingdom's "Unknown screen refresh rate"
+  message, so the game runs at 50 Hz as on a European console.
 * A screen shorter than the display is centred, as the OS's display list shows it: Johnny
   Bazookatone's 192-line screens start on line 24 and Doom's 200-line ones on line 20.
   Both showed from the top, so every frame sat too high; their Opera matches went from

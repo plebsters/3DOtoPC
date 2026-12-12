@@ -351,6 +351,9 @@ int convert(const tdo_convert_options& opt, const Ctx& cx) {
             }
             return false;
         };
+        // Battle Chess's European disc shows its "This is not a PAL TV system!"
+        // picture (notpal.cel) on an NTSC console; converted as NTSC it ran at
+        // 60 where a PAL console runs it at 50.
         // The program's own words only count for a disc not tagged as a US or
         // Japanese release, and not for a program that has an "NTSC only"
         // screen: Rise of the Robots' US disc has the same refresh-rate message
@@ -373,7 +376,7 @@ int convert(const tdo_convert_options& opt, const Ctx& cx) {
                                   !tagged("EU") && !tagged("PAL");
         const bool pal = stem.find("(PAL)") != std::string::npos ||
                          (!ntsc_release && !says("ntsc_only") && !says("ntsc only") &&
-                          (says("unknown screen refresh rate") || says("european pal machine")));
+                          (says("unknown screen refresh rate") || says("european pal machine") || says("notpal.cel")));
         std::ofstream gc(out / "game.cfg", std::ios::trunc);
         gc << "# 3DO to PC game settings, read when the game starts.\n";
         gc << "# display=pal: a PAL disc (50 Hz); display=ntsc: 60 Hz.\n";
