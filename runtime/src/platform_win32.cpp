@@ -46,15 +46,23 @@ struct Win32Platform : Platform {
     //   F1  show these keys          F2  show the button mapping (again to hide)
     //   Shift+F2  change the button mapping (controls.cfg, see "Button mapping" below)
     //   Esc (or Back+Start on the controller)  pause menu, see "Pause menu" below
+    //   Tab (or the right trigger) held: fast-forward, 3x    R (or the left trigger) held: rewind
+    //   (keys and triggers given to a 3DO button in controls.cfg are that button instead)
     //   F4  put in the next disc of a multi-disc game
     //   F10 screenshot: the game picture (320x240, or finer with F12) as a PNG in screenshots\ next to the game
     //   F12 detail: draw the game at 1x..4x its resolution (smoother 3D and scaled sprites)
     // Save states: F5 save, F6 load, F3 choose the slot (1..9).
     enum Fit { Fit43, FitInteger, FitStretch, kFits };
-    enum Look { LookSharp, LookSmooth, LookScanlines, kLooks };
+    // Looks: CRT and Sharp smooth need the graphics card (Direct3D 11); on the
+    // GDI path they show as Scanlines and Smooth.
+    enum Look { LookSharp, LookSmooth, LookScanlines, LookSharpSmooth, LookCRT, kLooks };
     int scale = 3, fit = Fit43, look = LookSharp;
     int detail = kDefaultDetail;          // internal resolution, 1..4
     bool show_fps = false;                // Ctrl+F frame counter
+    int volume = 100;                     // percent, pause menu
+    bool bg_pause = true;                 // pause while another window has the focus (pause menu)
+    bool active = true;                   // this window has the focus
+    bool ff_key = false, rw_key = false, joy_ff = false, joy_rw = false;   // fast-forward / rewind held
     std::string fps_text;
     // Frame counter: frames shown, picture changes and work time in the
     // current second (work: from the end of one frame's wait to the start of
@@ -96,13 +104,16 @@ struct Win32Platform : Platform {
             else if (std::sscanf(line, "fullscreen=%d", &v) == 1) fullscreen = v != 0;
             else if (std::sscanf(line, "detail=%d", &v) == 1) detail = std::clamp(v, 1, 4);
             else if (std::sscanf(line, "fps=%d", &v) == 1) show_fps = v != 0;
+            else if (std::sscanf(line, "volume=%d", &v) == 1) volume = std::clamp(v, 0, 100);
+            else if (std::sscanf(line, "bgpause=%d", &v) == 1) bg_pause = v != 0;
         }
         std::fclose(f);
     }
     void save_settings() {
         FILE* f = _wfopen(settings_path().c_str(), L"w");
         if (!f) return;
-        std::fprintf(f, "scale=%d\nfit=%d\nlook=%d\nfullscreen=%d\ndetail=%d\nfps=%d\n", scale, fit, look, fullscreen ? 1 : 0, detail, show_fps ? 1 : 0);
+        std::fprintf(f, "scale=%d\nfit=%d\nlook=%d\nfullscreen=%d\ndetail=%d\nfps=%d\nvolume=%d\nbgpause=%d\n", scale, fit, look,
+                     fullscreen ? 1 : 0, detail, show_fps ? 1 : 0, volume, bg_pause ? 1 : 0);
         std::fclose(f);
     }
     void say(const std::string& text, int ms = 2000, int tab = 6) {
@@ -285,7 +296,7 @@ struct Win32Platform : Platform {
     // Esc, or Back+Start on the controller: the game stops (paused()) and a menu
     // shows everything the F-keys do, so a controller alone can reach it all.
     // Keyboard: arrows, Enter / Space, Esc. Controller: D-pad or stick, A, B.
-    enum MenuItem { MResume, MSave, MLoad, MButtons, MFull, MShape, MLook, MDetail, MDisc, MQuit, kMenuItems };
+    enum MenuItem { MResume, MSave, MLoad, MButtons, MFull, MShape, MLook, MDetail, MVolume, MBackground, MDisc, MQuit, kMenuItems };
     bool menu_open = false;
     int menu_sel = 0;
     std::string menu_note;                 // last result (saved, loaded), shown under the menu
@@ -299,7 +310,27 @@ struct Win32Platform : Platform {
         wchar_t w[MAX_PATH];
         if (MultiByteToWideChar(CP_UTF8, 0, dir.c_str(), -1, w, MAX_PATH) > 0) state_dir = w;
     }
-    bool paused() override { return menu_open || remap_step >= 0; }
+    bool paused() override {
+        // TDORT_OLD_BACKGROUND=1: the game keeps running behind other windows
+        static const bool old_bg = std::getenv("TDORT_OLD_BACKGROUND") != nullptr;
+        return menu_open || remap_step >= 0 || (!active && bg_pause && !old_bg);
+    }
+    // A small sign while fast-forward or rewind is held.
+    void hold_sign(const char* text) {
+        if (osd != text) say(text, 300);
+        else osd_until = std::chrono::steady_clock::now() + std::chrono::milliseconds(300);
+    }
+    int speed() override {
+        if (!(ff_key || joy_ff) || paused()) return 1;
+        hold_sign("\xE2\x96\xB6\xE2\x96\xB6  Fast-forward 3\xC3\x97");
+        return 3;
+    }
+    bool keeps_rewind() override { return true; }
+    bool rewinding() override {
+        if (!(rw_key || joy_rw) || paused()) return false;
+        hold_sign("\xE2\x97\x80\xE2\x97\x80  Rewinding");
+        return true;
+    }
     bool wants_resume_save() override {
         // TDORT_OLD_QUIT=1: quitting keeps no place to continue from (as before)
         static const bool off = std::getenv("TDORT_OLD_QUIT") != nullptr;
@@ -320,6 +351,80 @@ struct Win32Platform : Platform {
                       (t.wHour + 11) % 12 + 1, t.wMinute, t.wHour < 12 ? "AM" : "PM");
         return b;
     }
+    // ---- Slot pictures: a 160x120 picture of the game with each save state
+    // (savestates\slotN.thumb: width, height, then XRGB pixels), shown in the
+    // pause menu beside Save / Load state.
+    static constexpr int kThumbW = 160, kThumbH = 120;
+    std::vector<uint32_t> thumb;            // the selected slot's picture, kThumbW x kThumbH (empty: none)
+    int thumb_slot = -1;
+    FILETIME thumb_time{};
+    std::vector<uint32_t> thumb_img;        // scaled for the window, with a border
+    int thumb_w = 0, thumb_h = 0;
+    uint64_t thumb_ver = 0;
+    std::string thumb_key;
+
+    std::wstring thumb_path(int slot) const { return state_dir + L"\\slot" + std::to_wstring(slot) + L".thumb"; }
+    void state_saved(int slot) override {
+        if (last.empty() || state_dir.empty()) return;
+        std::vector<uint32_t> t(size_t(kThumbW) * kThumbH);
+        for (int y = 0; y < kThumbH; ++y)            // the average of the pixels each one covers
+            for (int x = 0; x < kThumbW; ++x) {
+                const int x0 = x * fw / kThumbW, x1 = std::max(x0 + 1, (x + 1) * fw / kThumbW);
+                const int y0 = y * fh / kThumbH, y1 = std::max(y0 + 1, (y + 1) * fh / kThumbH);
+                uint32_t r = 0, g = 0, b = 0, n = 0;
+                for (int yy = y0; yy < y1; ++yy)
+                    for (int xx = x0; xx < x1; ++xx) {
+                        const uint32_t p = last[size_t(yy) * fw + xx];
+                        r += (p >> 16) & 255; g += (p >> 8) & 255; b += p & 255; ++n;
+                    }
+                t[size_t(y) * kThumbW + x] = ((r / n) << 16) | ((g / n) << 8) | (b / n);
+            }
+        if (FILE* f = _wfopen(thumb_path(slot).c_str(), L"wb")) {
+            const uint32_t wh[2] = {uint32_t(kThumbW), uint32_t(kThumbH)};
+            std::fwrite(wh, sizeof wh, 1, f);
+            std::fwrite(t.data(), 4, t.size(), f);
+            std::fclose(f);
+        }
+        thumb_slot = -1;                            // read it again
+    }
+    // The picture of slot `slot`, read when the slot or its file changed.
+    void load_thumb(int slot) {
+        WIN32_FILE_ATTRIBUTE_DATA a{};
+        const bool there = !state_dir.empty() && GetFileAttributesExW(thumb_path(slot).c_str(), GetFileExInfoStandard, &a);
+        if (slot == thumb_slot && there && CompareFileTime(&a.ftLastWriteTime, &thumb_time) == 0) return;
+        thumb_slot = slot; thumb.clear(); thumb_key.clear();
+        if (!there) return;
+        thumb_time = a.ftLastWriteTime;
+        if (FILE* f = _wfopen(thumb_path(slot).c_str(), L"rb")) {
+            uint32_t wh[2] = {};
+            std::vector<uint32_t> t(size_t(kThumbW) * kThumbH);
+            if (std::fread(wh, sizeof wh, 1, f) == 1 && wh[0] == uint32_t(kThumbW) && wh[1] == uint32_t(kThumbH) &&
+                std::fread(t.data(), 4, t.size(), f) == t.size())
+                thumb.swap(t);
+            std::fclose(f);
+        }
+    }
+    // The picture to show now, scaled to about a third of the picture box:
+    // only in the menu, on Save / Load state, for a slot that has one.
+    bool thumb_for(int bw, int bh) {
+        if (!menu_open || (menu_sel != MSave && menu_sel != MLoad)) return false;
+        load_thumb(state_slot);
+        if (thumb.empty()) return false;
+        const int w = std::max(80, bw * 30 / 100), h = w * 3 / 4, border = std::max(2, w / 80);
+        if (h + 2 * border > bh) return false;
+        const std::string key = std::to_string(state_slot) + "|" + std::to_string(w) + "|" + std::to_string(thumb_time.dwLowDateTime);
+        if (key != thumb_key) {
+            thumb_w = w + 2 * border; thumb_h = h + 2 * border;
+            thumb_img.assign(size_t(thumb_w) * thumb_h, 0xFFE0B040u);    // a gold frame
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x)
+                    thumb_img[size_t(y + border) * thumb_w + x + border] =
+                        0xFF000000u | thumb[size_t(y * kThumbH / h) * kThumbW + x * kThumbW / w];
+            thumb_key = key; ++thumb_ver;
+        }
+        return true;
+    }
+
     void menu_show() {
         static const char* sel = "\xE2\x96\xB8  ";   // the pointer
         auto line = [&](int i, const std::string& text) {
@@ -335,6 +440,8 @@ struct Win32Platform : Platform {
         t += line(MShape, std::string("Picture shape\t") + fit_name(fit));
         t += line(MLook, std::string("Look\t") + look_name(look));
         t += line(MDetail, "Detail\t" + std::to_string(detail) + "\xC3\x97");
+        t += line(MVolume, "Volume\t" + std::to_string(volume) + "%");
+        t += line(MBackground, std::string("In the background\t") + (bg_pause ? "pause" : "keep running"));
         t += line(MDisc, "Next disc");
         t += line(MQuit, "Quit  (Continue in the launcher picks up here)");
         t += "\n" + (menu_note.empty() ? std::string("Esc / B: back to the game") : menu_note);
@@ -359,6 +466,8 @@ struct Win32Platform : Platform {
         case MShape: fit = (fit + dir + kFits) % kFits; save_settings(); break;
         case MLook: look = (look + dir + kLooks) % kLooks; save_settings(); break;
         case MDetail: detail = (detail - 1 + dir + 4) % 4 + 1; save_settings(); break;
+        case MVolume: volume = std::clamp(volume + 10 * dir, 0, 100); save_settings(); break;
+        case MBackground: bg_pause = !bg_pause; save_settings(); break;
         default: return;
         }
         menu_note.clear();
@@ -502,7 +611,15 @@ struct Win32Platform : Platform {
         redraw();
     }
     static const char* fit_name(int f) { return f == Fit43 ? "4:3" : f == FitInteger ? "Pixel perfect" : "Stretch to window"; }
-    static const char* look_name(int l) { return l == LookSharp ? "Sharp pixels" : l == LookSmooth ? "Smooth" : "Scanlines"; }
+    static const char* look_name(int l) {
+        switch (l) {
+        case LookSharp: return "Sharp pixels";
+        case LookSmooth: return "Smooth";
+        case LookScanlines: return "Scanlines";
+        case LookSharpSmooth: return "Sharp smooth";
+        default: return "CRT";
+        }
+    }
 
     // Display hotkeys; true if the key was one of them.
     bool display_key(uint32_t vk) {
@@ -513,7 +630,7 @@ struct Win32Platform : Platform {
         }
         switch (vk) {
         case VK_F1:
-            say("Esc\tMenu (pause)\nF2\tButton mapping\nShift+F2\tChange buttons\nF5\tSave state (slot " + std::to_string(state_slot) + ")\nF6\tLoad state\nF3\tChange save slot\n"
+            say("Esc\tMenu (pause)\nTab\tFast-forward (hold)\nR\tRewind (hold)\nF2\tButton mapping\nShift+F2\tChange buttons\nF5\tSave state (slot " + std::to_string(state_slot) + ")\nF6\tLoad state\nF3\tChange save slot\n"
                 "F4\tNext disc\nF7\tWindow size\nF8\tPicture shape\nF9\tLook\nF10\tScreenshot\nF11\tFullscreen\nF12\tDetail (resolution)\nCtrl+F\tFrame counter", 6000);
             return true;
         case VK_F2:
@@ -557,6 +674,12 @@ struct Win32Platform : Platform {
         auto* self = reinterpret_cast<Win32Platform*>(GetWindowLongPtrW(h, GWLP_USERDATA));
         switch (m) {
         case WM_CLOSE: if (self) self->quit = true; return 0;
+        case WM_ACTIVATE:
+            if (self) {
+                self->active = LOWORD(w) != WA_INACTIVE;
+                self->keys = 0; self->ff_key = self->rw_key = false;   // keys let go elsewhere never come back up here
+            }
+            break;
         case WM_KEYDOWN:
             if (self && self->remap_step >= 0) { if (!(l & (1 << 30))) self->remap_key(uint32_t(w)); return 0; }
             if (self && self->menu_open) {   // arrows repeat when held; the rest only on the first press
@@ -599,6 +722,10 @@ struct Win32Platform : Platform {
     void key(uint32_t vk, bool down) {
         uint32_t bit = vk == VK_F4 ? uint32_t(PadNextDisc) : 0;
         for (int i = 0; i < kMapButtons; ++i) if (key_map[i] == vk) bit |= kMapBits[i];
+        if (!(bit & ~uint32_t(PadNextDisc))) {        // not a 3DO button: the window's hold keys
+            if (vk == VK_TAB) ff_key = down;
+            else if (vk == 'R') rw_key = down;
+        }
         keys = down ? (keys | bit) : (keys & ~bit);
     }
 
@@ -662,12 +789,44 @@ struct Win32Platform : Platform {
                 return 0;
             }
             for (int i = 0; i < kMapButtons; ++i) if (joy_map[i] && (g & joy_map[i])) b |= kMapBits[i];
+            // the triggers, when no 3DO button has them: right fast-forward, left rewind
+            auto unmapped = [&](uint32_t bit) { for (int i = 0; i < kMapButtons; ++i) if (joy_map[i] == bit) return false; return true; };
+            joy_ff = unmapped(kJoyRT) && (g & kJoyRT);
+            joy_rw = unmapped(kJoyLT) && (g & kJoyLT);
             if (st.Gamepad.sThumbLY > 16000) b |= PadUp;      if (st.Gamepad.sThumbLY < -16000) b |= PadDown;
             if (st.Gamepad.sThumbLX < -16000) b |= PadLeft;   if (st.Gamepad.sThumbLX > 16000) b |= PadRight;
         }
         if (menu_open || remap_step >= 0) return 0;   // the game sees nothing while paused
         if (next_disc_pulse) { next_disc_pulse = false; b |= PadNextDisc; }
         return b;
+    }
+
+    // ---- Player 2: the second controller (XInput user 1) is the 3DO's second
+    // control pad, with the same controller buttons as player 1. Looking for a
+    // controller that isn't there is slow in XInput, so an absent one is looked
+    // for again only once a second.
+    bool pad2_present = false;
+    int pad2_wait = 0;
+    uint32_t pad2_bits = 0;
+    void poll_pad2() {
+        if (!pad2_present && pad2_wait-- > 0) { pad2_bits = 0; return; }
+        XINPUT_STATE st{};
+        const bool was = pad2_present;
+        pad2_present = XInputGetState(1, &st) == ERROR_SUCCESS;
+        if (!pad2_present) { pad2_wait = 60; pad2_bits = 0; if (was) say("Player 2's controller disconnected"); return; }
+        if (!was) say("Player 2's controller connected", 2500);
+        uint32_t g = st.Gamepad.wButtons, b = 0;
+        if (st.Gamepad.bLeftTrigger > 128) g |= kJoyLT;
+        if (st.Gamepad.bRightTrigger > 128) g |= kJoyRT;
+        for (int i = 0; i < kMapButtons; ++i) if (joy_map[i] && (g & joy_map[i])) b |= kMapBits[i];
+        if (st.Gamepad.sThumbLY > 16000) b |= PadUp;      if (st.Gamepad.sThumbLY < -16000) b |= PadDown;
+        if (st.Gamepad.sThumbLX < -16000) b |= PadLeft;   if (st.Gamepad.sThumbLX > 16000) b |= PadRight;
+        pad2_bits = b;
+    }
+    bool has_pad2() override { return pad2_present; }
+    uint32_t pad2() override {
+        poll_pad2();
+        return paused() ? 0 : pad2_bits;
     }
 
     // The picture box inside the client area for the current shape.
@@ -700,7 +859,7 @@ struct Win32Platform : Platform {
         out.resize(size_t(bw) * bh);
         const uint32_t* src = last.data();
         const int sw = fw, sh = fh;
-        if (look == LookSmooth) {
+        if (look == LookSmooth || look == LookSharpSmooth) {
             // Bilinear in two passes: widen each source row once, then blend
             // two widened rows per screen line.
             std::vector<int> x0(static_cast<size_t>(bw)), wx(static_cast<size_t>(bw));
@@ -745,7 +904,7 @@ struct Win32Platform : Platform {
                 prev = sy;
                 // Scanlines: the last quarter of each source line at half brightness
                 // (needs at least 2 screen lines per source line to show).
-                if (look == LookScanlines && bh >= 480 && (fl & 3) == 3) {
+                if ((look == LookScanlines || look == LookCRT) && bh >= 480 && (fl & 3) == 3) {
                     for (int x = 0; x < bw; ++x) d[x] = (d[x] >> 1) & 0x7F7F7F;
                     prev = -1;                                           // this line is darkened: don't copy it
                 }
@@ -906,7 +1065,7 @@ struct Win32Platform : Platform {
         if (cw <= 0 || ch <= 0) return true;
         int bx = 0, by = 0, bw = 0, bh = 0;
         if (!last.empty()) box(cw, ch, bx, by, bw, bh);
-        GpuPresenter::Overlay ov[2];
+        GpuPresenter::Overlay ov[3];
         int n = 0;
         if (!last.empty() && bw > 0 && bh > 0) {
             if (show_fps && !fps_text.empty()) {
@@ -940,7 +1099,13 @@ struct Win32Platform : Platform {
                 }
             }
         }
-        const int lk = look == LookSmooth ? 1 : look == LookScanlines ? 2 : 0;
+        if (!last.empty() && bw > 0 && bh > 0 && n < 3 && thumb_for(bw, bh)) {
+            const int margin = std::max(6, std::clamp(bh / 32, 13, 34) / 2);
+            ov[n].px = thumb_img.data(); ov[n].w = thumb_w; ov[n].h = thumb_h;
+            ov[n].x = bx + bw - margin - thumb_w; ov[n].y = by + margin; ov[n].version = thumb_ver;
+            ++n;
+        }
+        const int lk = look;   // the presenter's numbers are the same
         if (gpu.render(last.empty() ? nullptr : last.data(), fw, fh, bx, by, bw, bh, lk, ov, n)) return true;
         gpu_on = false;                    // the device failed: GDI from now on
         return false;
@@ -958,6 +1123,12 @@ struct Win32Platform : Platform {
         scale_into(bw, bh);
         draw_fps(bw, bh);
         draw_osd(bw, bh);
+        if (thumb_for(bw, bh)) {        // the slot's picture, top right
+            const int margin = std::max(6, std::clamp(bh / 32, 13, 34) / 2), x0 = bw - margin - thumb_w;
+            for (int y = 0; y < thumb_h && margin + y < bh; ++y)
+                for (int x = 0; x < thumb_w; ++x)
+                    if (x0 + x >= 0) out[size_t(margin + y) * bw + x0 + x] = thumb_img[size_t(y) * thumb_w + x] & 0xFFFFFFu;
+        }
         BITMAPINFO bi{}; bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
         bi.bmiHeader.biWidth = bw; bi.bmiHeader.biHeight = -bh;
         bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32; bi.bmiHeader.biCompression = BI_RGB;
@@ -1019,6 +1190,8 @@ struct Win32Platform : Platform {
             waveOutUnprepareHeader(wave, &h, sizeof h);
         }
         pcm[next_buf].assign(stereo, stereo + size_t(frames) * 2);
+        if (volume < 100)
+            for (int16_t& v : pcm[next_buf]) v = int16_t(int32_t(v) * volume / 100);
         h = WAVEHDR{};
         h.lpData = reinterpret_cast<LPSTR>(pcm[next_buf].data());
         h.dwBufferLength = DWORD(frames * 4);

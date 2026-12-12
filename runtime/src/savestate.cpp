@@ -70,7 +70,7 @@ struct StateIO {
     static void io(StateAr& a, Portfolio::VblIo& v) { a(v.ior); a(v.task); a(v.err); a(v.actual); a(v.due_frame); }
     static void io(StateAr& a, Portfolio::Phantom& p) { a(p.item); a(p.parent); a(p.end_frame); }
     static void io(StateAr& a, Portfolio::TimedSignal& t) { a(t.task); a(t.mask); a(t.at_ticks); }
-    static void io(StateAr& a, Portfolio::Listener& l) { a(l.port); a(l.trigger); a(l.capture); a(l.fresh); a(l.held); }
+    static void io(StateAr& a, Portfolio::Listener& l) { a(l.port); a(l.trigger); a(l.capture); a(l.fresh); a(l.held); a(l.held2); }
 
     static void io(StateAr& a, Audio::Sample& s) {
         a(s.addr); a(s.bytes); a(s.frames); a(s.channels); a(s.bits); a(s.codec); a(s.rate); a(s.base_note); a(s.detune);
@@ -123,7 +123,7 @@ struct StateIO {
         a(p.broker_port_); a(p.listeners_); a(p.broker_free_); a(p.broker_buf_); a(p.read_address_);
         a(p.disc_os_version_); a(p.locale_item_); a(p.broker_focus_);
         a(p.disc_);
-        a(p.broker_dest_); a(p.last_pad_); a(p.frame_no_); a(p.hw_random_);
+        a(p.broker_dest_); a(p.last_pad_); a(p.last_pad2_); a(p.frame_no_); a(p.hw_random_);
         a(p.kbase_); a(p.memhdr_dram_); a(p.memhdr_vram_); a(p.graphics_base_);
         a(p.items_); a(p.stub_counts_); a(p.free_dram_); a(p.free_vram_); a(p.allocs_); a(p.quiet_alloc_);
         a(p.alloc_owner_); a(p.aliases_);
@@ -153,7 +153,7 @@ template <class T> void StateAr::io_struct(T& v) { StateIO::io(*this, v); }
 
 // File layout: magic, version, the game's LaunchMe hash, the frame, then the data.
 static constexpr char kMagic[8] = {'3', 'D', 'O', 'S', 'T', 'A', 'T', 'E'};
-static constexpr uint32_t kVersion = 8;
+static constexpr uint32_t kVersion = 9;   // 9: second control pad
 
 static uint64_t checksum(const uint8_t* p, size_t n) {
     uint64_t h = 1469598103934665603ull;
@@ -206,6 +206,31 @@ bool Runtime::save_state(const std::string& path, std::string& err) {
     if (ec) { fs::remove(fs::u8path(path), ec); fs::rename(fs::u8path(tmp), fs::u8path(path), ec); }
     log("save state: %s (frame %u, %zu bytes)", path.c_str(), frames_, a.buf.size());
     return !ec;
+}
+
+// Rewind: the same machine state, kept in memory (no header, no checks: it
+// only ever goes back into the run that took it).
+void Runtime::snapshot(std::vector<uint8_t>& out) {
+    StateAr a;
+    a.saving = true;
+    a.buf.swap(out);
+    a.buf.clear();
+    StateIO::io(a, *this);
+    out.swap(a.buf);
+}
+
+bool Runtime::restore(std::vector<uint8_t>& in) {
+    StateAr a;
+    a.saving = false;
+    a.buf.swap(in);
+    StateIO::io(a, *this);
+    in.swap(a.buf);
+    if (a.bad) {
+        crash_message = "A rewind snapshot was damaged; the game can't continue from it.";
+        crashed = true; cpu.halted = true;
+        return false;
+    }
+    return true;
 }
 
 bool Runtime::load_state(const std::string& path, std::string& err) {

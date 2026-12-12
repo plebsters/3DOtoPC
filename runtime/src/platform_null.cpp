@@ -129,9 +129,9 @@ struct NullPlatform : Platform {
     // (U D L R A B C P=play/start X=stop l r). For headless testing.
     struct Press { int from, to; uint32_t bits; };
     std::vector<Press> presses = parse_presses();
-    static std::vector<Press> parse_presses() {
+    static std::vector<Press> parse_presses(const char* var = "TDORT_PRESS") {
         std::vector<Press> out;
-        const char* e = std::getenv("TDORT_PRESS");
+        const char* e = std::getenv(var);
         if (!e) return out;
         std::string s(e), item;
         // TDORT_PRESS=@file: the presses from a file, one or more a line, "#"
@@ -170,6 +170,27 @@ struct NullPlatform : Platform {
         return out;
     }
     // TDORT_TEST_INPUT=1: hold A on frames 10-19 (used by the tests).
+    // TDORT_PRESS2: the same for a second control pad (player 2), which is
+    // plugged in whenever TDORT_PRESS2 is set.
+    std::vector<Press> presses2 = parse_presses("TDORT_PRESS2");
+    bool has_pad2() override { return std::getenv("TDORT_PRESS2") != nullptr; }
+    uint32_t pad2() override {
+        uint32_t b = 0;
+        for (auto& p : presses2) if (frame >= p.from && frame <= p.to) b |= p.bits;
+        return b;
+    }
+    // TDORT_TEST_REWIND=<from>-<to>: hold rewind on those loop turns (tests;
+    // rewind is otherwise only in the window).
+    int rw_from = -1, rw_to = -1;
+    bool rw_parsed = false;
+    bool keeps_rewind() override {
+        if (!rw_parsed) {
+            rw_parsed = true;
+            if (const char* e = std::getenv("TDORT_TEST_REWIND")) std::sscanf(e, "%d-%d", &rw_from, &rw_to);
+        }
+        return rw_from >= 0;
+    }
+    bool rewinding() override { return keeps_rewind() && frame >= rw_from && frame <= rw_to; }
     uint32_t pad() override {
         uint32_t b = (scripted && frame >= 10 && frame < 20) ? PadA : 0;
         for (auto& p : presses) if (frame >= p.from && frame <= p.to) b |= p.bits;

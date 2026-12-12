@@ -87,24 +87,27 @@ bool Portfolio::broker_receive(HleItem& msg, uint32_t data, uint32_t size) {
         }
     } else if (flavor == 15) {                 // EB_GetFocus: the focus listener, or 0
         result = old_broker() ? (broker_focus_ ? broker_focus_ : (listeners_.empty() ? 0 : listeners_.front().port)) : broker_focus_;
-    } else if (flavor == 27) {                 // EB_DescribePods: one standard control pad
+    } else if (flavor == 27) {                 // EB_DescribePods: one standard control pad, two with player 2's
         // Reply data goes in the message's own buffer: { EB_DescribePodsReply, count, PodDescription[] }.
         // (a pass-by-value message: its own area; else the buffer the sender gave)
         const uint32_t buf = msg.msg_buffer ? msg.msg_buffer : r32(msg.addr + message::DataPtr);
         const uint32_t room = msg.msg_buffer ? msg.msg_buffer_size : r32(msg.addr + message::DataPtrSize);
-        constexpr uint32_t kPodSize = 40, kLen = 8 + kPodSize;
+        constexpr uint32_t kPodSize = 40;
+        const uint32_t pods = pad2_on_ ? 2 : 1, kLen = 8 + kPodSize * pods;
         if (buf && room >= kLen && guest_range_ok(buf, kLen)) {
             std::vector<uint8_t> z(kLen, 0);
             rt.mem.write_block(buf, z.data(), kLen);
             w32(buf, 28);                                   // EB_DescribePodsReply
-            w32(buf + 4, 1);                                // pod count
-            const uint32_t pod = buf + 8;
-            w8(pod + 0, 1);                                 // pod_Number
-            w8(pod + 1, 1);                                 // pod_Position
-            w32(pod + 4, 0x80);                             // pod_Type: control pad
-            w32(pod + 8, 16);                               // pod_BitsIn
-            w32(pod + 16, 0x80000000u);                     // POD_IsControlPad / generic control pad #0
-            w8(pod + 20, 1);                                // pod_GenericNumber[GENERIC_ControlPad] = first pad
+            w32(buf + 4, pods);                             // pod count
+            for (uint32_t k = 0; k < pods; ++k) {
+                const uint32_t pod = buf + 8 + k * kPodSize;
+                w8(pod + 0, uint8_t(k + 1));                // pod_Number
+                w8(pod + 1, uint8_t(k + 1));                // pod_Position (daisy chain order)
+                w32(pod + 4, 0x80);                         // pod_Type: control pad
+                w32(pod + 8, 16);                           // pod_BitsIn
+                w32(pod + 16, 0x80000000u);                 // POD_IsControlPad
+                w8(pod + 20, uint8_t(k + 1));               // pod_GenericNumber[GENERIC_ControlPad]: first, second pad
+            }
             w32(msg.addr + message::DataSize, kLen);
         } else {
             result = int32_t(0x81010108);                   // no room for the description (buffer too small)
@@ -124,12 +127,14 @@ static constexpr uint32_t kEvLosingFocus = 20, kEvQueueOverflow = 72;
 
 bool Portfolio::old_broker() { static const bool v = std::getenv("TDORT_OLD_BROKER") != nullptr; return v; }
 
-void Portfolio::broker_post(Listener& l, uint32_t pad) {
+void Portfolio::broker_post(Listener& l, uint32_t pad, uint32_t pad2) {
     if (!item(l.port)) return;
     const uint32_t wants = l.trigger | l.capture;
     const uint32_t pressed = pad & ~last_pad_, released = last_pad_ & ~pad;
     static const bool old_events = std::getenv("TDORT_OLD_PAD_EVENTS") != nullptr;
     std::vector<uint32_t> events;
+    std::vector<uint8_t> pods;              // which control pad each event is about (1, 2); filled at the end
+    const bool was_fresh = l.fresh;
     // Who hears the pad, as the broker decides (TriggerListener): nobody in
     // LC_NoSeeUm; a focus listener (LC_FocusListener, LC_FocusUI) only while
     // it has the focus; an observer always. A change of focus is told to the
@@ -186,8 +191,27 @@ void Portfolio::broker_post(Listener& l, uint32_t pad) {
     if (l.fresh) l.held = old_held ? 0 : pad;
     l.held &= pad;
     l.fresh = false;
+    pods.assign(events.size(), 1);
+    // Player 2: the second pad's events, the same way, in the same message
+    // (each frame says which pad: pod number and generic position 2).
+    if (pad2_on_) {
+        const uint32_t pr2 = pad2 & ~last_pad2_, rl2 = last_pad2_ & ~pad2;
+        const bool upd2 = pad2 != last_pad2_;
+        const bool trig2 = (mask & ev_bit(kEvControlArrived)) || ((mask & ev_bit(kEvControlPressed)) && pr2) ||
+                           ((mask & ev_bit(kEvControlReleased)) && rl2) || ((mask & ev_bit(kEvControlUpdate)) && upd2);
+        if (trig2) {
+            auto add = [&](uint32_t ev) { events.push_back(ev); pods.push_back(2); };
+            if (wants & ev_bit(kEvControlArrived)) add(kEvControlArrived);
+            if ((wants & ev_bit(kEvControlPressed)) && pr2) add(kEvControlPressed);
+            if ((wants & ev_bit(kEvControlReleased)) && rl2) add(kEvControlReleased);
+            if ((wants & ev_bit(kEvControlUpdate)) && upd2) add(kEvControlUpdate);
+        }
+        if (was_fresh) l.held2 = old_held ? 0 : pad2;
+        l.held2 &= pad2;
+    }
     }
     if (events.empty()) return;
+    pods.resize(events.size(), 1);          // focus and overflow events: pad 1
 
     // A listener that is not reading its port (Madden's boot program waits
     // while its front end runs) keeps at most 4 unread events; the rest are
@@ -214,7 +238,7 @@ void Portfolio::broker_post(Listener& l, uint32_t pad) {
         msg.reply_port = broker_port_;
         w32(msg.addr + message::ReplyPort, uint32_t(broker_port_));
         m = msg.num;
-        broker_buf_[m] = rt.hle_alloc(4 + evframe::PadFrameSize * 8);   // up to 6 events and the end frame
+        broker_buf_[m] = rt.hle_alloc(4 + evframe::PadFrameSize * 12);  // up to 11 events (two pads) and the end frame
     } else { l.lost = true; return; }   // game is not consuming events: drop (queue overflow)
 
     const uint32_t buf = broker_buf_[m];
@@ -225,26 +249,29 @@ void Portfolio::broker_post(Listener& l, uint32_t pad) {
     }
     w32(buf, kEbEventRecord);
     uint32_t off = 4;
-    for (uint32_t ev : events) {
+    if (events.size() > 11) { events.resize(11); pods.resize(11); }
+    for (size_t k_ev = 0; k_ev < events.size(); ++k_ev) {
+        const uint32_t ev = events[k_ev];
+        const uint8_t pod = pods[k_ev];
         const uint32_t f = buf + off;
         for (uint32_t k = 0; k < evframe::PadFrameSize; k += 4) w32(f + k, 0);
         w32(f + evframe::ByteCount, evframe::PadFrameSize);
         w32(f + evframe::TimeStamp, frame_no_);
         w8(f + evframe::EventNumber, uint8_t(ev));
-        w8(f + evframe::PodNumber, 1);
-        w8(f + evframe::PodPosition, 1);
-        w8(f + evframe::GenericPosition, 1);
+        w8(f + evframe::PodNumber, pod);
+        w8(f + evframe::PodPosition, pod);
+        w8(f + evframe::GenericPosition, pod);
         w8(f + evframe::Trigger, (ev <= 32 && (l.trigger & ev_bit(ev))) ? 1 : 0);
         // As the console's control pad driver: a "pressed" frame holds only the
         // buttons that just went down, a "released" frame only those that just
         // came up; update/arrived frames hold the whole pad. (Corpse Killer
         // clears held buttons from released frames; with the whole pad there
         // its gun kept firing and the crosshair kept moving.)
-        uint32_t data = pad & ~l.held;
+        uint32_t data = pod == 2 ? pad2 & ~l.held2 : pad & ~l.held;
         if (ev == kEvGivingFocus || ev == kEvLosingFocus || ev == kEvQueueOverflow) data = 0;
         else if (!old_events) {
-            if (ev == kEvControlPressed) data = pressed;
-            else if (ev == kEvControlReleased) data = released;
+            if (ev == kEvControlPressed) data = pod == 2 ? pad2 & ~last_pad2_ : pressed;
+            else if (ev == kEvControlReleased) data = pod == 2 ? last_pad2_ & ~pad2 : released;
         }
         w32(f + evframe::EventData, data);
         off += evframe::PadFrameSize;
@@ -297,7 +324,7 @@ void Portfolio::drop_dead_listeners() {
     }
 }
 
-void Portfolio::frame(uint32_t host_pad) {
+void Portfolio::frame(uint32_t host_pad, uint32_t host_pad2, bool pad2_on) {
     ++frame_no_;
     if (graphics_base_) w32(graphics_base_ + graffolio::VBLNumber, frame_no_);   // vertical blank count
     for (auto it = phantom_children_.begin(); it != phantom_children_.end();) {
@@ -313,9 +340,15 @@ void Portfolio::frame(uint32_t host_pad) {
     }
     wake_tasks();
     const uint32_t pad = to_3do_pad(host_pad);
+    // Player 2 (a second controller). TDORT_OLD_ONE_PAD=1: never a second pad.
+    static const bool one_pad = std::getenv("TDORT_OLD_ONE_PAD") != nullptr;
+    if (pad2_on && !one_pad && !pad2_on_) rt.log("event broker: a second control pad is plugged in (player 2)");
+    pad2_on_ = pad2_on && !one_pad;
+    const uint32_t pad2 = pad2_on_ ? to_3do_pad(host_pad2) : 0;
     drop_dead_listeners();
-    for (auto& l : listeners_) broker_post(l, pad);
+    for (auto& l : listeners_) broker_post(l, pad, pad2);
     last_pad_ = pad;
+    last_pad2_ = pad2;
 }
 
 } // namespace tdort

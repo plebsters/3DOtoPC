@@ -70,6 +70,8 @@ copy /y "build\tdocore.dll" "%DIST%\" >nul || goto :fail
 xcopy /e /i /q /y "runtime" "%DIST%\runtime" >nul || goto :fail
 rem Licences of the disc unpacking libraries (CHD, ZIP, 7z, RAR) built into the CLI and tdocore.dll
 copy /y "third_party\NOTICES.txt" "%DIST%\THIRD-PARTY-NOTICES.txt" >nul || goto :fail
+rem The compatibility list, for the launcher's notes on each game
+copy /y "wiki\Game-compatibility.md" "%DIST%\Game-compatibility.md" >nul || goto :fail
 
 rem ---------------------------------------------------------------- GUI
 echo.

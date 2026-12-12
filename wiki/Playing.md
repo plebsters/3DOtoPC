@@ -15,6 +15,16 @@ game window to see every key, **F2** to see the button mapping, **Shift+F2** to 
 | X (Stop) | Backspace | Back |
 | Next disc | F4 | |
 | Pause menu | Esc | Back + Start |
+| Fast-forward (hold) | Tab | Right trigger |
+| Rewind (hold) | R | Left trigger |
+
+**Player 2:** plug in a second controller and it is the 3DO's second control pad, with the
+same buttons as player 1's controller. Two-player games (Slam 'n Jam, fighting and sports
+games) see two pads.
+
+**Fast-forward** runs the game at 3× speed without sound, for intros and loading.
+**Rewind** goes back up to the last 8 seconds. A key or trigger you gave to a 3DO button
+(see below) is that button instead.
 
 ### Changing the buttons
 
@@ -51,9 +61,11 @@ offers everything the F-keys do, so a controller alone reaches it all:
 | Line | Does |
 |---|---|
 | Resume | back to the game (Esc, B or Start do the same) |
-| Save state / Load state | the slot (left/right to choose 1 to 9) and when it was saved |
+| Save state / Load state | the slot (left/right to choose 1 to 9), when it was saved and a picture of it |
 | Change buttons | the same as Shift+F2 |
 | Fullscreen, Picture shape, Look, Detail | left/right or A to change |
+| Volume | 0 to 100% |
+| In the background | pause the game while you use another window, or keep it running |
 | Next disc | for multi-disc games (as F4) |
 | Quit | closes the game, keeping your place (below) |
 
@@ -91,7 +103,7 @@ detail).
 |---|---|
 | F7 | Window size: 2x to 6x (640x480 up to 1920x1440, limited to what fits the screen) |
 | F8 | Picture shape: **4:3** with black bars, **Pixel perfect** (4:3 at a whole-number size), **Stretch** |
-| F9 | Look: **Sharp**, **Smooth** (filtered), **Scanlines** (best at 3x or more) |
+| F9 | Look: **Sharp**, **Smooth** (filtered), **Scanlines** (best at 3x or more), **Sharp smooth** (crisp, without shimmer at in-between sizes), **CRT** (curved tube, glowing scanlines, phosphor mask) |
 | F11 or Alt+Enter | Fullscreen on and off |
 | F12 | Detail: draws the game at 1x, 2x, 3x or 4x the 3DO's resolution (up to 1280x960) |
 | F10 | Screenshot, saved as a PNG in `screenshots\` next to the game |
@@ -124,6 +136,14 @@ double-click, Enter, or the A button.
 - **Get box art** downloads covers from the free libretro thumbnails collection. This is the
   only thing in 3DO to PC that goes online, and only when you ask for it.
 - The launcher minimises while a game runs and comes back when it exits.
+- **Drop discs onto the launcher** to add games (`.cue`, `.iso`, `.bin`, `.chd`, `.zip`, `.7z`,
+  `.rar`, or a folder of them). They are converted in the background, one after another; the
+  footer shows how far it got, and each game appears when it's ready.
+- The footer shows what the [compatibility list](Game-compatibility) says about the selected
+  game: playable or not, how far testing got, how closely it matched the console.
+- **Add to Steam** puts every game in your Steam library with its cover (right-click a game
+  for just that one). Close Steam first. To continue where you left off when starting from
+  Steam, add `--resume` to the game's launch options there.
 - **Play** on a game you closed mid-way asks **Continue** (from where you left off) or
   **Start over**; with a controller, left/right and A.
 - **Buttons…** sets the keys and controller buttons (see [Changing the buttons](#changing-the-buttons)).
@@ -132,3 +152,12 @@ double-click, Enter, or the A button.
   can be played meanwhile), keeping their covers and the games' own saves. Save states and
   places to continue from, saved before, don't load in the rebuilt games. Each game's
   `update.log` says what happened.
+
+## Patches and cheats
+
+A `patches.cfg` text file next to a game can change its memory when it runs: a patch (a fix,
+or a widescreen or frame-rate change worked out for that game) or a cheat (a value held every
+frame). Each `[section]` is one; `on=0` turns it off. `expect=` lines check the bytes are the
+ones the patch was made for, so a patch for another release of the disc is left out.
+`tdort.log` says what was applied. No patches come with 3DO to PC yet. The format is in the
+[README](https://github.com/plebsters/3DOtoPC#patches-and-cheats-patchescfg).

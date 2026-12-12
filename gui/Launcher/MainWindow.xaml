@@ -4,7 +4,8 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="3DO Launcher" Width="1100" Height="720" MinWidth="560" MinHeight="400"
         Background="{StaticResource Bg}" Foreground="{StaticResource Text}"
-        FontFamily="Segoe UI" FontSize="13" WindowStartupLocation="CenterScreen">
+        FontFamily="Segoe UI" FontSize="13" WindowStartupLocation="CenterScreen"
+        AllowDrop="True" DragOver="Window_DragOver" Drop="Window_Drop">
     <Window.InputBindings>
         <KeyBinding Key="F5" Command="{x:Static NavigationCommands.Refresh}"/>
         <KeyBinding Key="F" Modifiers="Ctrl" Command="{x:Static NavigationCommands.Search}"/>
@@ -58,6 +59,7 @@
                     <Button x:Name="UpdateButton" Content="Update games" Click="UpdateGames_Click" Visibility="Collapsed"
                             Background="{StaticResource Accent}" Foreground="#16161C" FontWeight="SemiBold"
                             ToolTip="Rebuild the games an older version of 3DO to PC made, so they get this version's fixes"/>
+                    <Button Content="Add to Steam" Click="SteamAll_Click" ToolTip="Put every game in your Steam library, with its cover (Steam closed first)"/>
                     <Button Content="Buttons…" Click="Buttons_Click" ToolTip="Choose the keys and controller buttons for every game (or, with a game selected, for that game)"/>
                     <Button Content="Games folder…" Click="ChooseFolder_Click" ToolTip="Choose the folder that holds your converted games"/>
                     <Button Content="Refresh" Click="Refresh_Click" ToolTip="Scan the folder again (F5)"/>
@@ -144,6 +146,8 @@
                 <StackPanel VerticalAlignment="Center">
                     <TextBlock x:Name="SelName" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                     <TextBlock x:Name="SelInfo" Foreground="{StaticResource Muted}" FontSize="11" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock x:Name="SelNote" Foreground="{StaticResource Muted}" FontSize="11" TextTrimming="CharacterEllipsis"
+                               ToolTip="From the compatibility list (wiki: Game compatibility)"/>
                     <TextBlock x:Name="StatusText" Foreground="{StaticResource Accent}" FontSize="11" TextTrimming="CharacterEllipsis"/>
                 </StackPanel>
             </DockPanel>

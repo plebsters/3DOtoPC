@@ -19,6 +19,9 @@ struct Platform {
     virtual bool     open(const char* title, int width, int height) = 0;
     virtual bool     pump() = 0;                      // false when the user closed the window
     virtual uint32_t pad() = 0;                       // PadBit mask
+    // Player 2: a second controller, as the 3DO's second control pad.
+    virtual bool     has_pad2() { return false; }
+    virtual uint32_t pad2() { return 0; }
     // 32-bit XRGB frame, width*height pixels.
     virtual void     present(const uint32_t* pixels, int width, int height) = 0;
     virtual void     queue_audio(const int16_t* stereo, int frames) = 0;
@@ -35,6 +38,14 @@ struct Platform {
     virtual bool     paused() { return false; }
     // Save a state on quitting, for continuing later (savestates\resume.state).
     virtual bool     wants_resume_save() { return false; }
+    // A save state went into slot 1..9 (the window keeps a small picture of it).
+    virtual void     state_saved(int /*slot*/) {}
+    // Fast-forward: how many game frames to run per frame shown (1 = normal).
+    virtual int      speed() { return 1; }
+    // Rewind: keep recent snapshots at all (a window, not headless runs), and
+    // whether the player is holding the rewind button now.
+    virtual bool     keeps_rewind() { return false; }
+    virtual bool     rewinding() { return false; }
     // Internal resolution the player chose (1..4, a hotkey); 0 = no choice.
     virtual int      render_scale() { return 0; }
 };

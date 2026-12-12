@@ -74,6 +74,8 @@ jobs:
           Copy-Item build/tdocore.dll dist/
           Copy-Item -Recurse runtime dist/runtime
           Copy-Item README.md dist/
+          Copy-Item third_party/NOTICES.txt dist/THIRD-PARTY-NOTICES.txt
+          Copy-Item wiki/Game-compatibility.md dist/
 
       - name: Build the Windows apps (WPF)
         shell: pwsh

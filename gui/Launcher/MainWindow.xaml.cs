@@ -68,7 +68,7 @@ public partial class MainWindow : Window
         bool empty = _all.Count == 0;
         EmptyPanel.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
         GameList.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
-        EmptyText.Text = $"Nothing to launch in {_folder}. Convert a game with 3DO to PC, or point the launcher at the folder that holds your converted games (each game is a folder with its .exe and a data folder).";
+        EmptyText.Text = $"Nothing to launch in {_folder}. Drop a 3DO disc here to add it (.cue, .iso, .chd, .zip, .7z, .rar), convert one with 3DO to PC, or point the launcher at the folder that holds your converted games (each game is a folder with its .exe and a data folder).";
         UpdateFooter();
     }
 
@@ -78,11 +78,12 @@ public partial class MainWindow : Window
         {
             SelName.Text = g.Name;
             SelInfo.Text = g.PlayCount > 0 ? $"{g.Subtitle} · {g.PlayCount}× · {g.Folder}" : g.Folder;
+            SelNote.Text = CompatNotes.For(g) is { } note ? "Compatibility:  " + note.Line : "";
             PlayButton.IsEnabled = FolderButton.IsEnabled = !_gameRunning;
         }
         else
         {
-            SelName.Text = ""; SelInfo.Text = "";
+            SelName.Text = ""; SelInfo.Text = ""; SelNote.Text = "";
             PlayButton.IsEnabled = FolderButton.IsEnabled = false;
         }
         if (_gameRunning) PlayButton.Content = "Running…";
@@ -213,6 +214,7 @@ public partial class MainWindow : Window
         Item("Play", MenuPlay_Click, bold: true);
         Item("Open game folder", MenuOpenFolder_Click);
         Item("Buttons…", MenuButtons_Click);
+        Item("Add to Steam", MenuSteam_Click);
         menu.Items.Add(new Separator());
         Item("Choose box art online…", MenuChooseBoxArt_Click);
         Item("Set cover image from file…", MenuSetCover_Click);
@@ -229,6 +231,27 @@ public partial class MainWindow : Window
 
     Game? MenuGame(object sender) =>
         (sender as FrameworkElement)?.DataContext as Game ?? GameList.SelectedItem as Game;
+
+    // Steam: the selected game (right-click) or every game (header button).
+    void MenuSteam_Click(object sender, RoutedEventArgs e) { if (MenuGame(sender) is { } g) AddToSteam(new[] { g }); }
+    void SteamAll_Click(object sender, RoutedEventArgs e)
+    {
+        if (_all.Count == 0) return;
+        if (MessageBox.Show(this, $"Add all {_all.Count} games to your Steam library, with their covers?\n\n" +
+                                  "Games added before are updated, not added twice.", "Add to Steam",
+                            MessageBoxButton.OKCancel, MessageBoxImage.Question) == MessageBoxResult.OK)
+            AddToSteam(_all);
+    }
+    void AddToSteam(IEnumerable<Game> games)
+    {
+        // Steam rewrites its list when it quits, so it has to be closed first.
+        while (Steam.IsRunning())
+            if (MessageBox.Show(this, "Steam is running. Close it first (Steam menu ▸ Exit), then press OK.\n\n" +
+                                      "Steam reads its list of games when it starts.", "Add to Steam",
+                                MessageBoxButton.OKCancel, MessageBoxImage.Information) != MessageBoxResult.OK) return;
+        Steam.Add(games, out string msg);
+        StatusText.Text = msg + " Start Steam to see it.";
+    }
 
     // Keys and controller buttons (controls.cfg; see ControlsWindow).
     void Buttons_Click(object sender, RoutedEventArgs e) => ShowButtons(GameList.SelectedItem as Game);

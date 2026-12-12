@@ -8,6 +8,9 @@
 #include "tdort/platform.h"
 #include "hle_os.h"
 #include <algorithm>
+#include <cstring>
+#include <cctype>
+#include <deque>
 #include <filesystem>
 #include <cstdarg>
 #include <fstream>
@@ -158,6 +161,83 @@ void Runtime::log(const char* fmt, ...) {
     emit(buf);
 }
 
+// ---- patches.cfg: patches and cheats for one game -------------------------
+// A text file next to the game (beside its data folder). Each [section] is one
+// patch or cheat:
+//   [Infinite lives]
+//   on=1                       0: kept in the file but not used
+//   frame=600                  from this frame on (default 1: once the game has started)
+//   every=1                    write it again every frame (a cheat holding a value)
+//   expect=0012AB40 E3A00003   bytes (hex) that must be at that address first; if not,
+//                              the whole patch is left out (a patch for another release)
+//   write=0012AB40 E3A00009    bytes to write there
+// Code that is patched runs through the interpreter where the translation no
+// longer matches (writes into code are noticed as for any self-changing code).
+void Runtime::load_patches() {
+    const std::filesystem::path p = std::filesystem::u8path(cfg.data_dir).parent_path() / "patches.cfg";
+    std::ifstream f(p);
+    if (!f) return;
+    auto hex_bytes = [](const std::string& s, std::vector<uint8_t>& out) {
+        out.clear();
+        std::string digits;
+        for (char ch : s) if (std::isxdigit(static_cast<unsigned char>(ch))) digits += ch;
+        if (digits.size() % 2) return false;
+        for (size_t i = 0; i < digits.size(); i += 2) out.push_back(uint8_t(std::stoul(digits.substr(i, 2), nullptr, 16)));
+        return !out.empty();
+    };
+    std::string line;
+    while (std::getline(f, line)) {
+        if (const size_t hash = line.find('#'); hash != std::string::npos) line.erase(hash);
+        while (!line.empty() && std::isspace(static_cast<unsigned char>(line.back()))) line.pop_back();
+        size_t start = 0;
+        while (start < line.size() && std::isspace(static_cast<unsigned char>(line[start]))) ++start;
+        line.erase(0, start);
+        if (line.empty()) continue;
+        if (line.front() == '[' && line.back() == ']') { patches_.push_back({}); patches_.back().name = line.substr(1, line.size() - 2); continue; }
+        if (patches_.empty()) patches_.push_back({});
+        GamePatch& g = patches_.back();
+        const size_t eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        const std::string key = line.substr(0, eq), val = line.substr(eq + 1);
+        if (key == "on") g.on = std::atoi(val.c_str()) != 0;
+        else if (key == "every") g.every = std::atoi(val.c_str()) != 0;
+        else if (key == "frame") g.from_frame = uint32_t(std::strtoul(val.c_str(), nullptr, 10));
+        else if (key == "write" || key == "expect") {
+            char* end = nullptr;
+            const uint32_t addr = uint32_t(std::strtoul(val.c_str(), &end, 16));
+            std::vector<uint8_t> b;
+            if (!end || !hex_bytes(end, b)) { log("patches.cfg: can't read \"%s\"", line.c_str()); continue; }
+            if (g.writes.empty() || g.writes.back().addr != addr || !g.writes.back().bytes.empty()) g.writes.push_back({addr, {}, {}});
+            (key == "write" ? g.writes.back().bytes : g.writes.back().expect) = b;
+        }
+    }
+    for (auto& g : patches_)
+        log("patches.cfg: [%s] %s, %zu write(s)%s", g.name.c_str(), g.on ? "on" : "off", g.writes.size(), g.every ? ", every frame" : "");
+}
+
+void Runtime::apply_patches() {
+    for (auto& g : patches_) {
+        if (!g.on || g.refused || frames_ < g.from_frame || (g.applied && !g.every)) continue;
+        if (!g.applied) {
+            for (auto& w : g.writes) {
+                const uint64_t end = uint64_t(w.addr) + std::max(w.expect.size(), w.bytes.size());
+                bool ok = end <= kRamEnd;
+                if (ok && !w.expect.empty()) ok = std::memcmp(&mem.ram[w.addr], w.expect.data(), w.expect.size()) == 0;
+                if (!ok) {
+                    log("patches.cfg: [%s] left out: the bytes at %08X are not the expected ones (another release?)", g.name.c_str(), w.addr);
+                    g.refused = true;
+                    break;
+                }
+            }
+            if (g.refused) continue;
+            log("patches.cfg: [%s] applied at frame %u", g.name.c_str(), frames_);
+            g.applied = true;
+        }
+        for (auto& w : g.writes)
+            if (!w.bytes.empty()) mem.write_block(w.addr, w.bytes.data(), uint32_t(w.bytes.size()));
+    }
+}
+
 bool Runtime::load_game(std::string& err) {
     std::string path = cfg.data_dir + "/" + cfg.launch_me;
     // The disc's file system ignores case: some discs call it "Launchme".
@@ -204,6 +284,7 @@ bool Runtime::load_game(std::string& err) {
         recomp_enabled_ = false;
     }
     if (recomp_enabled_) install_recompiled();
+    load_patches();
 
     os = std::make_unique<Portfolio>(*this, img);   // sets r5/r6/r7, sp, sl
     if (const char* dump = std::getenv("TDORT_DUMP_API")) dump_api(dump);
@@ -566,16 +647,43 @@ int Runtime::run(Platform* platform) {
         const std::string file = (state_dir / (slot == 0 ? std::string("resume.state") : "slot" + std::to_string(slot) + ".state")).u8string();
         std::string err;
         if (req == 1) {
-            platform->notify(save_state(file, err) ? "Saved to slot " + std::to_string(slot) : "Save failed: " + err);
+            const bool ok = save_state(file, err);
+            if (ok && slot > 0) platform->state_saved(slot);
+            platform->notify(ok ? "Saved to slot " + std::to_string(slot) : "Save failed: " + err);
             return true;
         }
         stop_input_recording("save state loaded");
         const bool ok = load_state(file, err);
-        if (slot == 0) platform->notify(ok ? "Continuing where you left off" : "Couldn't continue (" + err + "): starting the game over");
+        // (no place saved yet is no news: --resume in a Steam shortcut, the first time)
+        if (slot == 0) { if (ok || err != "empty slot") platform->notify(ok ? "Continuing where you left off" : "Couldn't continue (" + err + "): starting the game over"); }
         else platform->notify(ok ? "Loaded slot " + std::to_string(slot) : "Slot " + std::to_string(slot) + ": " + err);
         if (!ok) log("load state %s: %s", file.c_str(), err.c_str());
         return !crashed;
     };
+    // The picture of the frame just run, to the window.
+    auto show_frame = [&]() -> const uint32_t* {
+        // Internal resolution (1..4): TDORT_SCALE if set, else the player's
+        // choice (F12 on Windows), else as on the console.
+        static const int env_scale = [] { const char* e = std::getenv("TDORT_SCALE"); return e ? std::atoi(e) : 0; }();
+        const int want_scale = platform->render_scale();
+        gfx->set_scale(env_scale > 0 ? env_scale : want_scale > 0 ? want_scale : 1);
+        const uint32_t* pixels = gfx->scan_out();
+        platform->note_display_width(gfx->display_width());
+        platform->present(gfx->out_frame(), gfx->out_width(), gfx->out_height());
+        return pixels;
+    };
+    // Rewind: a snapshot of the machine every kRewindEvery frames, the last
+    // TDORT_REWIND_SECONDS (default 8; 0 = none) of them kept in memory (about
+    // 4 MB each). Holding the rewind button goes back one snapshot every third
+    // frame shown, so time runs backwards at about five times normal speed.
+    constexpr uint32_t kRewindEvery = 15;
+    static const double rewind_secs = [] { const char* e = std::getenv("TDORT_REWIND_SECONDS"); return e ? std::max(0.0, std::atof(e)) : 8.0; }();
+    const size_t rewind_max = platform->keeps_rewind() ? size_t(rewind_secs * cfg.refresh_hz / kRewindEvery) : 0;
+    std::deque<std::vector<uint8_t>> rewind_buf;
+    std::vector<std::vector<uint8_t>> rewind_spare;   // buffers to reuse
+    uint32_t rewind_tick = 0;
+    bool rewind_told_end = false;
+    int ff_count = 0;
     while (!cpu.halted) {
         if (!platform->pump()) break;
         pad_state = platform->pad();
@@ -584,6 +692,26 @@ int Runtime::run(Platform* platform) {
             platform->wait_frame(cfg.refresh_hz);
             continue;
         }
+        if (rewind_max && platform->rewinding()) {
+            if (rewind_tick++ % 3 == 0) {
+                if (!rewind_buf.empty()) {
+                    std::vector<uint8_t> snap = std::move(rewind_buf.back());
+                    rewind_buf.pop_back();
+                    stop_input_recording("rewound");
+                    if (!restore(snap)) break;
+                    rewind_spare.push_back(std::move(snap));
+                    if (cfg.trace || std::getenv("TDORT_TEST_REWIND")) log("rewind: back to frame %u", frames_);
+                    show_frame();
+                    rewind_told_end = false;
+                } else if (!rewind_told_end) {
+                    platform->notify("Can't rewind any further");
+                    rewind_told_end = true;
+                }
+            }
+            platform->wait_frame(cfg.refresh_hz);
+            continue;
+        }
+        rewind_tick = 0;
         {   // TDORT_AUTO_RESUME=1 (batch tests only): Play/Pause is Start on title
             // screens but Pause in play, so a scripted press could leave a game on
             // its pause screen for the rest of the test (Club 3DO, Creature Shock,
@@ -619,8 +747,19 @@ int Runtime::run(Platform* platform) {
             prev = pad_state;
         }
         if (!handle_states()) break;
+        if (rewind_max && frames_ % kRewindEvery == 0) {
+            std::vector<uint8_t> snap;
+            if (rewind_buf.size() >= rewind_max) { snap = std::move(rewind_buf.front()); rewind_buf.pop_front(); }
+            else if (!rewind_spare.empty()) { snap = std::move(rewind_spare.back()); rewind_spare.pop_back(); }
+            snapshot(snap);
+            rewind_buf.push_back(std::move(snap));
+        }
         mem.host_call = "a device completing at the frame start";
-        if (os) os->frame(pad_state);
+        if (!patches_.empty()) apply_patches();
+        if (os) {
+            const uint32_t pad2 = platform->pad2();     // reads the controller, then says whether it is there
+            os->frame(pad_state, pad2, platform->has_pad2());
+        }
         // Debugging aid: TDORT_TRACE_FROM=<frame> turns on --trace at that frame
         // (a full trace of a long session is too big to keep).
         if (static const char* tf = std::getenv("TDORT_TRACE_FROM"); tf && frames_ + 1 == uint32_t(std::strtoul(tf, nullptr, 10))) cfg.trace = true;
@@ -665,22 +804,24 @@ int Runtime::run(Platform* platform) {
                 if (FILE* fp = std::fopen(name, "wb")) { std::fwrite(&mem.ram[a], 1, l, fp); std::fclose(fp); }
             }
         }
-        // Internal resolution (1..4): TDORT_SCALE if set, else the player's
-        // choice (F12 on Windows), else as on the console.
-        static const int env_scale = [] { const char* e = std::getenv("TDORT_SCALE"); return e ? std::atoi(e) : 0; }();
-        const int want_scale = platform->render_scale();
-        gfx->set_scale(env_scale > 0 ? env_scale : want_scale > 0 ? want_scale : 1);
-        const uint32_t* pixels = gfx->scan_out();
+        const uint32_t* pixels = show_frame();
         if (frames_ % 10 == 0) {     // when the picture last changed, for the diagnosis report
             uint64_t h = 1469598103934665603ull;
             for (int i = 0; i < Gfx::kWidth * Gfx::kHeight; i += 7) h = (h ^ pixels[i]) * 1099511628211ull;
             if (h != screen_hash_) { screen_hash_ = h; screen_change_frame_ = frames_; }
         }
-        platform->note_display_width(gfx->display_width());
-        platform->present(gfx->out_frame(), gfx->out_width(), gfx->out_height());
         audio->mix(mixbuf.data(), audio_frames);
-        platform->queue_audio(mixbuf.data(), audio_frames);
-        platform->wait_frame(cfg.refresh_hz);
+        // Fast-forward: speed() game frames for each frame of real time; the
+        // sound is left out meanwhile (it would only pile up).
+        const int spd = platform->speed();
+        if (spd <= 1) {
+            ff_count = 0;
+            platform->queue_audio(mixbuf.data(), audio_frames);
+            platform->wait_frame(cfg.refresh_hz);
+        } else if (++ff_count >= spd) {
+            ff_count = 0;
+            platform->wait_frame(cfg.refresh_hz);
+        }
     }
     // Closing the window keeps the player's place: the launcher's Continue
     // starts from it (--resume). Not after a crash or the game ending itself,

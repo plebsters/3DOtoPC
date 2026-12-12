@@ -90,6 +90,9 @@ public:
     // Save states (savestate.cpp): the whole machine between two frames.
     bool save_state(const std::string& path, std::string& err);
     bool load_state(const std::string& path, std::string& err);
+    // The same, in memory (rewind).
+    void snapshot(std::vector<uint8_t>& out);
+    bool restore(std::vector<uint8_t>& in);
 
     // HLE registration
     void     register_swi(uint32_t number, std::string name, HleFn fn, bool stub = false);
@@ -176,6 +179,17 @@ public:
     std::string crash_message;
 private:
     FILE* logf_ = nullptr;
+    // patches.cfg next to the game: patches and cheats (runtime.cpp).
+    struct PatchWrite { uint32_t addr = 0; std::vector<uint8_t> expect, bytes; };
+    struct GamePatch {
+        std::string name;
+        bool on = true, every = false, applied = false, refused = false;
+        uint32_t from_frame = 1;
+        std::vector<PatchWrite> writes;
+    };
+    std::vector<GamePatch> patches_;
+    void load_patches();
+    void apply_patches();
 };
 
 

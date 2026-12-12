@@ -1,6 +1,6 @@
 # Game compatibility
 
-**384 of 389 games are playable, 4 partly work and 1 has not been tested yet.** "Gets as far as" is the furthest point a test reached, usually an unattended [batch test](Batch-testing) that presses buttons on a timer, so many "partly working" games simply stopped at a menu the test could not get past. **384 of 389 games are playable, 4 partly working, 0 stall and 1 have not been tested yet.** "Gets as far as" is the furthest point a test reached, usually an unattended [batch test](Batch-testing) that presses buttons on a timer, so many "partly working" games simply stopped at a menu the test could not get past. Last full batch run: December 12, 2026, on the Redump set, with every game also run on the emulated console (Opera, with the European BIOS and the Kanji ROM).
+**384 of 389 games are playable, 4 partly working, 0 stall and 1 have not been tested yet.** "Gets as far as" is the furthest point a test reached, usually an unattended [batch test](Batch-testing) that presses buttons on a timer, so many "partly working" games simply stopped at a menu the test could not get past. Last full batch run: December 12, 2026, on the Redump set, with every game also run on the emulated console (Opera, with the European BIOS and the Kanji ROM).
 
 | Status | Meaning |
 |---|---|

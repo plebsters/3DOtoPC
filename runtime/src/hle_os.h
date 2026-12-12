@@ -198,7 +198,8 @@ public:
     bool     mt = false;                      // more than one live task
 
     // Called once per host frame with the host pad state (PadBit mask).
-    void frame(uint32_t host_pad);
+    // host_pad2: the second control pad (player 2), when pad2_on (one is plugged in).
+    void frame(uint32_t host_pad, uint32_t host_pad2 = 0, bool pad2_on = false);
     std::string status_line(uint32_t frame);     // where every task is (for the log)
     uint64_t usec() const;
     uint32_t field_us() const;             // microseconds per field
@@ -378,6 +379,7 @@ private:   // programs we could not run, "exiting" soon
     // event broker (controller input)
     struct Listener {
         int32_t port = 0; uint32_t trigger = 0, capture = 0; bool fresh = true; uint32_t held = 0;
+        uint32_t held2 = 0;             // the same for the second control pad
         uint32_t category = 1;          // LC_NoSeeUm 0, LC_FocusListener 1, LC_Observer 2, LC_FocusUI 3
         uint32_t queue_max = 3;         // EVENT_QUEUE_DEFAULT; the listener's cr_QueueMax (1-20)
         bool     lost = false;          // events were dropped: the next message says so (EVENTNUM_EventQueueOverflow)
@@ -385,7 +387,7 @@ private:   // programs we could not run, "exiting" soon
     };
     void    install_input();
     bool    broker_receive(HleItem& msg, uint32_t data, uint32_t size);   // game -> broker
-    void    broker_post(Listener& l, uint32_t pad);
+    void    broker_post(Listener& l, uint32_t pad, uint32_t pad2);
     static bool old_broker();      // TDORT_OLD_BROKER
     bool    blocking_port(int32_t port) const;    // something can still arrive here
     uint32_t listener_signals() const;
@@ -413,6 +415,8 @@ private:
     std::map<int32_t, int32_t> broker_dest_;      // event message -> listener port it was sent to
     void    drop_dead_listeners();
     uint32_t last_pad_ = 0, frame_no_ = 0;
+    uint32_t last_pad2_ = 0;            // the second control pad, last frame
+    bool pad2_on_ = false;              // a second control pad is plugged in
     uint32_t hw_random_ = 0x3D0C0DE5;             // ReadHardwareRandomNumber's generator
 
     // graphics

@@ -312,6 +312,18 @@ double-click, Enter, or the A button on an Xbox controller.
 - **Play** on a game closed mid-way asks **Continue** or **Start over** (see
   [Pause menu and continuing later](#pause-menu-and-continuing-later)).
 - **Buttons…**: keys and controller buttons for every game or the selected one.
+- **Drop discs on the launcher** (`.cue`, `.iso`, `.bin`, `.chd`, `.zip`, `.7z`, `.rar`, or a
+  folder of them) to add them: each is converted in the background into the games folder
+  with the CLI, one after another, the footer saying how far it got (`add.log` in the game's
+  folder). Discs named `(Disc 1 of 2)` bring the others along.
+- The footer shows what the compatibility list says about the selected game (status, how far
+  testing got, console match), from `Game-compatibility.md` next to the launcher (the wiki
+  page, copied in by Build-App.bat).
+- **Add to Steam** (all games), or right-click a game: non-Steam shortcuts in every Steam
+  account on the PC (`userdata\<id>\config\shortcuts.vdf`, the old one kept as `.bak`), with
+  the cover as the library picture. Steam has to be closed first (it rewrites the file when it
+  quits). A game added again is updated, not added twice. Add `--resume` to its launch options
+  in Steam to continue where you left off.
 - **Update N games** shows when games were built by an older 3DO to PC: each game's
   `game.cfg` records the converter's fingerprint (`converter=`, the hash of the converter's and
   runtime's sources; `"3DO to PC CLI" version` prints the installed one). It rebuilds them one at
@@ -522,6 +534,45 @@ ended itself. The launcher's **Play** then offers **Continue** or **Start over**
 --resume` continues by hand. A place from another conversion is refused and the game starts
 over. `TDORT_OLD_QUIT=1`: closing saves nothing.
 
+**Fast-forward and rewind:** hold **Tab** (or the controller's right trigger) to run at 3×
+speed, without sound; hold **R** (or the left trigger) to go back in time, about five times
+faster than it went forward, up to the last 8 seconds (`TDORT_REWIND_SECONDS`, 0 = off;
+it keeps a snapshot of the machine every quarter second, about 4 MB each). A key or trigger
+given to a 3DO button in `controls.cfg` is that button instead.
+
+**Player 2:** a second controller is the 3DO's second control pad, with the same buttons as
+player 1's controller; the game is told there are two pads (`EB_DescribePods`) and each pad's
+events carry its own pod number, as on a console with two pads chained. With the second
+controller plugged in and untouched, games run exactly as with one (Slam 'n Jam: the same
+picture every frame). `TDORT_OLD_ONE_PAD=1`: never a second pad.
+
+**In the background:** a game pauses while another window has the focus (pause menu: *In the
+background: pause / keep running*; `TDORT_OLD_BACKGROUND=1` always keeps running), and the
+pause menu has a **Volume** setting (both kept in `display.cfg`).
+
+**Save slot pictures:** each save state also keeps a small picture (`slotN.thumb`), shown
+beside Save / Load state in the pause menu.
+
+### Patches and cheats (`patches.cfg`)
+
+A text file next to the game (beside `data`) can change the game's memory: patches (a fix,
+or a widescreen or frame-rate change worked out for that game) and cheats (a value held every
+frame). Each `[section]` is one:
+
+```
+[Infinite lives]
+on=1                        # 0: kept in the file but not used
+frame=600                   # from this frame on (default 1, once the game has started)
+every=1                     # write again every frame (a cheat holding a value)
+expect=0012AB40 E3A00003    # bytes that must be there first, else the patch is left out
+write=0012AB40 E3A00009     # bytes to write (hex), at a hex address
+```
+
+`expect` keeps a patch made for one release of a disc off another. Patched code runs through
+the interpreter where it no longer matches the translation. `tdort.log` says which patches
+were applied or left out. No patches come with 3DO to PC yet; each needs working out for its
+game.
+
 ### Save states
 
 | Key | Does |
@@ -548,7 +599,7 @@ For testing without a window: `TDORT_STATE_SAVE=<frame>:<slot>` and `TDORT_STATE
 | F10 | Screenshot: saves the game picture (320x240 times the F12 detail level) as a PNG in a `screenshots` folder next to the game's .exe, named after the game with the date and time |
 | F7 | Window size: 2x, 3x, 4x, 5x, 6x (640x480 up to 1920x1440; limited to what fits the screen) |
 | F8 | Picture shape: **4:3** (black bars), **Pixel perfect** (4:3 at a whole-number size, so every pixel is the same size), **Stretch** to the window |
-| F9 | Look: **Sharp** pixels, **Smooth** (filtered), **Scanlines** (CRT-style dark lines; best at 3x or more) |
+| F9 | Look: **Sharp** pixels, **Smooth** (filtered), **Scanlines** (CRT-style dark lines; best at 3x or more), **Sharp smooth** (crisp pixels that don't shimmer at sizes between whole multiples), **CRT** (curved glass, glowing scanlines, a phosphor mask, darker corners; the last two need Direct3D 11, else they show as Smooth / Scanlines) |
 | F11 or Alt+Enter | Fullscreen on and off (a borderless window over the whole monitor, so switching is instant) |
 | Ctrl+F | Frame counter (top right): frames per second the window shows, how many times a second the game's picture actually changed, and the milliseconds each frame took to make (average, worst, and the budget, 16.7 at 60 Hz), then D3D11 or GDI (how the window is drawn). Over budget means the game slows down and the sound can click |
 | F12 | Detail: draws the game at 1x, 2x, 3x or 4x the 3DO's resolution (320x240 up to 1280x960). 3D games, and sprites that turn or shrink, get smooth edges and the full detail of far-away textures. 1x is the picture exactly as on the console. Default 2x |
@@ -736,6 +787,11 @@ Environment variables:
 | `TDORT_SMALL_ALLOC_FLOOR_KB=0` | no floor for small allocations (the size in KB; default 32 KB plus `TDORT_OS_RESERVE_KB`; 0 turns it off) |
 | `TDORT_OLD_SMALL_FLOOR=1` | small (under 256-byte) requests can use the memory left out of what games are told is free (`TDORT_OS_RESERVE_KB`), as before; the floor is 32 KB only |
 | `TDORT_OLD_REC_FPS=1` | a recording (`TDORT_RECORD`) says 60 frames a second and takes thumbnails from the picture's own height, as before, even for a PAL game |
+| `TDORT_OLD_BACKGROUND=1` | the game keeps running while another window has the focus, whatever the pause menu says |
+| `TDORT_OLD_ONE_PAD=1` | a second controller is not the 3DO's second control pad (player 2) |
+| `TDORT_REWIND_SECONDS=<s>` | how far back rewind can go (default 8; 0: no rewind, no snapshots kept) |
+| `TDORT_TEST_REWIND=<from>-<to>` | headless tests: hold rewind on those frames |
+| `TDORT_PRESS2=...` | headless tests: buttons on player 2's pad, as `TDORT_PRESS` (a second pad is plugged in while set) |
 | `TDORT_OLD_QUIT=1` | closing the game window saves no place to continue from (`savestates\resume.state`, the launcher's Continue) |
 | `TDORT_OLD_SCREEN_TOP=1` | a screen shorter than the display (192 or 200 lines) shows from the top line, as before, instead of centred as the OS shows it |
 | `TDORT_OLD_PAL_FIELD=1` | a PAL game's 320-wide screens are shown in 240 lines from the top, as before, instead of centred in the 288-line PAL field |
@@ -770,7 +826,9 @@ ARMv3 decode/disassembly/execution, analysis, C++ emission, local build,
 hybrid dispatch, write invalidation, hint feedback, Win32 window/input (buttons can be
 changed in a game with Shift+F2 or in the launcher, for every game or one; a pause menu on
 Esc / Back+Start; games continue where they were closed; the launcher updates games an
-older version built).
+older version built, adds games dropped on it, shows each game's compatibility notes and
+adds games to Steam; fast-forward, rewind, player 2, save slot pictures, CRT and
+sharp-smooth looks, pause in the background, volume, patches.cfg).
 
 **Milestone 2 (done): Portfolio OS replacement** (`runtime/src/hle_*.cpp`). Numbers come
 from the public Portfolio SDK headers (structure offsets measured by compiling them for
@@ -1693,7 +1751,7 @@ against the local game builds before release.
 
 **Not done yet:**
 * Sound DSP effects (reverb, filters, echo) pass the sound through unchanged.
-* Light gun, mouse and two-player input are untested.
+* Light gun and mouse are untested.
 * CPU timing counts the ARM60's clocks per instruction, the cel engine's drawing time, a
   flat cost per OS call and the CD drive's speed. Not modelled: DRAM page timing (the
   memory cost is a single datasheet figure), how much longer some OS calls take than
@@ -1705,10 +1763,10 @@ against the local game builds before release.
 1. Speed model: per-call OS costs, disc seek time (instruction, drawing, OS call and drive timing are done).
 2. Cinepak / streaming-movie library, DSP effects, more input devices.
 3. Recompiler optimizations: direct block chaining, register caching, jump-table recovery.
-4. Per-game patch files (widescreen, 60 fps; button remapping is done) and an Xbox UWP platform layer.
-5. Picture: (done: 2x-4x internal resolution, F12) texture filtering for the finer picture, a Direct3D 11 presenter with
-   scaling filters (integer, xBR, CRT, FSR 1), which also lets driver frame generation
-   (NVIDIA Smooth Motion, AMD AFMF) work.
+4. Per-game patches for widescreen and 60 fps (the patches.cfg mechanism and button remapping are done; the patches themselves need working out game by game), and an Xbox UWP platform layer.
+5. Picture: (done: 2x-4x internal resolution, F12; the Direct3D 11 presenter; Sharp smooth and
+   CRT looks) texture filtering for the finer picture, xBR and FSR 1 scaling, and driver frame
+   generation (NVIDIA Smooth Motion, AMD AFMF).
 6. HD texture packs: a dump mode that saves every distinct cel picture a game draws as a PNG
    named by a fingerprint of its pixels and palette, and replacement pictures
    (`textures\<fingerprint>.png` next to the game) drawn in their place at the F12 detail

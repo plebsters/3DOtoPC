@@ -74,7 +74,10 @@ public:
     }
 
     // Draw a frame. box: the picture's rectangle in the client area. look:
-    // 0 sharp, 1 smooth, 2 scanlines. false: the device failed; use GDI from now on.
+    // 0 sharp, 1 smooth, 2 scanlines, 3 sharp smooth (crisp pixels with soft
+    // edges, so a picture not a whole number of times bigger doesn't shimmer),
+    // 4 CRT (curved glass, glowing scanlines, a phosphor mask, darker corners).
+    // false: the device failed; use GDI from now on.
     bool render(const uint32_t* px, int fw, int fh, int bx, int by, int bw, int bh, int look,
                 const Overlay* overlays, int n_overlays) {
         if (!dev_) return false;
@@ -95,12 +98,13 @@ public:
             Consts c{};
             c.box[0] = float(bx); c.box[1] = float(by); c.box[2] = float(bw); c.box[3] = float(bh);
             c.info[0] = float(look); c.info[1] = 1.0f;
-            draw(frame_srv_, look == 1 ? linear_ : point_, ps_picture_, bx, by, bw, bh, c, false);
+            c.tex[0] = float(fw); c.tex[1] = float(fh);
+            draw(frame_srv_, look == 1 || look == 3 || look == 4 ? linear_ : point_, ps_picture_, bx, by, bw, bh, c, false);
         }
         for (int i = 0; i < n_overlays; ++i) {
             const Overlay& o = overlays[i];
             if (!o.px || o.w <= 0 || o.h <= 0) continue;
-            Tex& t = ovl_[i < 2 ? i : 1];
+            Tex& t = ovl_[i < 3 ? i : 2];
             if (t.version != o.version || t.w != o.w || t.h != o.h) {
                 if (!upload(t.tex, t.srv, t.w, t.h, o.px, o.w, o.h)) { release(); return false; }
                 t.version = o.version;
@@ -118,7 +122,7 @@ public:
     bool ok() const { return dev_ != nullptr; }
 
 private:
-    struct Consts { float box[4]; float info[4]; };   // box: x, y, w, h; info: look, fade
+    struct Consts { float box[4]; float info[4]; float tex[4]; };   // box: x, y, w, h; info: look, fade; tex: picture w, h
     struct Tex { ID3D11Texture2D* tex = nullptr; ID3D11ShaderResourceView* srv = nullptr; int w = 0, h = 0; uint64_t version = ~0ull; };
 
     HWND hwnd_ = nullptr;
@@ -138,7 +142,7 @@ private:
     ID3D11Texture2D* frame_ = nullptr;
     ID3D11ShaderResourceView* frame_srv_ = nullptr;
     int fw_ = 0, fh_ = 0;
-    Tex ovl_[2];
+    Tex ovl_[3];
     LONG bw_ = 0, bh_ = 0;                 // back buffer size
 
     template <class T> static void rel(T*& p) { if (p) { p->Release(); p = nullptr; } }
@@ -171,7 +175,7 @@ private:
         // One triangle covering the viewport; the viewport is the picture box
         // (or an overlay's rectangle), so uv runs 0..1 across it.
         static const char* kSrc = R"(
-cbuffer C : register(b0) { float4 box; float4 info; };
+cbuffer C : register(b0) { float4 box; float4 info; float4 texinfo; };
 Texture2D tex : register(t0);
 SamplerState smp : register(s0);
 struct V { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
@@ -182,8 +186,47 @@ V vs(uint id : SV_VertexID) {
     o.pos = float4(p * float2(2, -2) + float2(-1, 1), 0, 1);
     return o;
 }
+// Sharp smooth: each texel stays a flat square, and only the strip at its
+// edge where it meets the next one is blended (as wide as one screen pixel).
+float2 sharp_uv(float2 uv) {
+    float2 ts = texinfo.xy;
+    float2 scale = max(box.zw / ts, 1.0);
+    float2 texel = uv * ts;
+    float2 fl = floor(texel);
+    float2 d = frac(texel) - 0.5;
+    float2 region = 0.5 - 0.5 / scale;
+    float2 f = (d - clamp(d, -region, region)) * scale + 0.5;
+    return (fl + f) / ts;
+}
 float4 ps_picture(V i) : SV_Target {
-    float3 c = tex.Sample(smp, i.uv).rgb;
+    float2 uv = i.uv;
+    float2 cc = uv * 2.0 - 1.0;
+    if (info.x == 4) {                       // CRT: the curved glass
+        cc *= 1.0 + float2(0.035, 0.05) * (cc.yx * cc.yx);
+        uv = cc * 0.5 + 0.5;
+        if (uv.x < 0 || uv.x > 1 || uv.y < 0 || uv.y > 1) return float4(0, 0, 0, 1);
+    }
+    if (info.x == 3 || info.x == 4) uv = sharp_uv(uv);
+    float3 c = tex.Sample(smp, uv).rgb;
+    if (info.x == 4) {
+        // A glowing line per 3DO line (240 a picture): brighter in the middle,
+        // dark between; bright colours spread wider, as on a tube.
+        float d = frac(uv.y * 240.0) - 0.5;
+        float lum = dot(c, float3(0.3, 0.59, 0.11));
+        float sigma = lerp(0.17, 0.30, lum);
+        float beam = exp(-(d * d) / (2.0 * sigma * sigma));
+        if (box.w >= 480) c *= 0.35 + 0.85 * beam;
+        // phosphor mask: red, green and blue stripes, one screen pixel each
+        if (box.z >= 900) {
+            float m = fmod(floor(i.pos.x), 3.0);
+            float3 mask = m < 1 ? float3(1.15, 0.9, 0.9) : m < 2 ? float3(0.9, 1.15, 0.9) : float3(0.9, 0.9, 1.15);
+            c *= mask;
+        }
+        // darker towards the corners
+        float2 v = cc * cc;
+        c *= saturate(1.0 - 0.35 * (v.x * v.y) - 0.08 * (v.x + v.y));
+        c = saturate(c);
+    }
     // Scanlines: the last quarter of each 3DO line at half brightness (needs
     // at least 2 screen lines per 3DO line to show).
     if (info.x == 2 && box.w >= 480) {
