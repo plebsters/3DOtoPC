@@ -120,6 +120,12 @@ else {
     Write-Host 'Optional: a Japanese console''s Kanji ROM, named panafz1-kanji.bin, in the same folder.'
     Write-Host '(Some Japanese games, such as Sword & Sorcery, stop on a "no Kanji ROM" message without it.)'
 }
+# Discs that check the console's region: a European BIOS for PAL discs, a
+# Japanese one for Japanese discs, used when present (see README.md).
+foreach ($b in @('panafz10e-anvil.bin', 'panafz1j.bin')) {
+    if (Test-Path (Join-Path $biosDir $b)) { Write-Host "Found bios\$b" }
+}
+Write-Host 'Optional: panafz10e-anvil.bin (European BIOS) and panafz1j.bin (Japanese BIOS), for discs that check the console.'
 
 Write-Host ''
 Write-Host 'Setup finished. Run Make-Comparison.bat to make a side-by-side video.' -ForegroundColor Green

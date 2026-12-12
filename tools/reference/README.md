@@ -112,6 +112,11 @@ check for it and stop on a "no Kanji ROM" message on the emulator without it, so
 comparison scores nothing. `--font none` or `COMPARE_NO_FONT=1` leaves it out.
 A PAL game (`display=pal` in its game.cfg) is compared with the console in PAL mode,
 both at 50 frames a second. `COMPARE_OLD_PAL=1`: both at 60, as before.
+Some discs check the console they run on: Soccer Kid's PAL disc says "only compatible
+with PAL 3DO systems" on a US BIOS. With a European BIOS (`panafz10e-anvil.bin`) or a
+Japanese one (`panafz1j.bin`) in the same folder, a PAL disc is compared on the European
+one and a disc named "(Japan)" on the Japanese one; otherwise the FZ-1 (U) is used.
+`--bios <file>` picks one; `COMPARE_OLD_BIOS=1`: always `panafz1.bin`.
 
 **Each video:** double-click `Make-Comparison.bat` and choose:
 

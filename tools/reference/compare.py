@@ -1091,8 +1091,12 @@ def record_pair(a):
 
 
 def cmd_run(a):
-    if use_game(a.game):
+    pal = use_game(a.game)
+    a.bios = choose_bios(a, pal)
+    if pal:
         print("a PAL game: the console runs in PAL mode (50 Hz)")
+    if a.bios != "panafz1.bin":
+        print(f"BIOS: {a.bios}")
     with SavesAside(a.game):
         ref_dir, conv_dir, ref_press, title = record_pair(a)
 
@@ -1337,7 +1341,7 @@ def press_start_s(press):
 
 
 def cmd_video_pc_only(a):
-    use_game(a.game)
+    a.bios = choose_bios(a, use_game(a.game))
     """3DO to PC on its own (no console): 1x, 4x, or 1x next to 4x. The game is
     recorded once for its sound and length, then once per panel; it runs the
     same each time, so the panels match frame for frame."""
@@ -1425,7 +1429,7 @@ def parting_point(ref, conv, clip, lag, search_s=10.0, length=12, worst=7.0, dri
 
 
 def cmd_video(a):
-    use_game(a.game)
+    a.bios = choose_bios(a, use_game(a.game))
     os.makedirs(a.out, exist_ok=True)
     if a.layout.startswith("pc-"):
         with SavesAside(a.game):
@@ -1552,6 +1556,26 @@ def font_opts(a):
     return ["--opt", f"opera_font={font}"] if font else []
 
 
+# The console a disc was made for, when its BIOS is next to the FZ-1's: some
+# games check. Soccer Kid's PAL disc says "only compatible with PAL 3DO
+# systems" on a US BIOS, even in PAL mode, so its comparison scored 1.5%.
+# COMPARE_OLD_BIOS=1 (or --bios panafz1.bin): always the FZ-1 (U).
+EU_BIOSES = ("panafz10e-anvil.bin", "panafz10e-anvil-norsa.bin")
+JP_BIOSES = ("panafz1j.bin", "panafz1j-norsa.bin")
+
+
+def choose_bios(a, pal):
+    if a.bios:
+        return a.bios
+    if not os.environ.get("COMPARE_OLD_BIOS"):
+        name = os.path.basename(a.disc or "")
+        want = EU_BIOSES if pal else JP_BIOSES if "(Japan" in name else ()
+        for b in want:
+            if os.path.isfile(os.path.join(a.system, b)):
+                return b
+    return "panafz1.bin"
+
+
 def emu_opts(a):
     opts = font_opts(a)
     if CONV_FPS == 50.0:
@@ -1567,7 +1591,7 @@ def add_common(r):
     r.add_argument("--core", default=default_core())
     r.add_argument("--runner", default=default_runner())
     r.add_argument("--system", default=default_system(), help="folder with the BIOS")
-    r.add_argument("--bios", default="panafz1.bin")
+    r.add_argument("--bios", default="", help="BIOS file in the system folder (default: panafz1.bin, or a European or Japanese one there for a PAL or Japanese disc)")
     r.add_argument("--font", default="", help="Kanji font ROM in the system folder (default: the first of %s found; none: no font ROM)" % ", ".join(FONT_ROMS))
     r.add_argument("--title", default="")
     r.add_argument("--out", required=True)
