@@ -99,13 +99,14 @@ struct NullPlatform : Platform {
             if (!rec_frames || !rec_thumbs) { rec_dir.clear(); return; }
         }
         constexpr int TW = 40, TH = 30;
-        // A PAL console shows 288 lines; a 240-line picture fills the top
-        // and the rest is black. The thumbnail is taken from that whole field
-        // so it lines up with the console's: Syndicate's PAL demo matched in
-        // 8% of frames with its picture stretched over the full height.
-        // TDORT_OLD_REC_FPS=1: the picture's own height, as before.
+        // A PAL game's picture is already its whole 288-line field (see
+        // DisplayScreen); with TDORT_OLD_PAL_FIELD=1 it is the top 240 lines
+        // of it, and the thumbnail is taken as from the whole field so it
+        // lines up with the console's (Syndicate's PAL demo matched in 8% of
+        // frames with its picture stretched over the full height).
         static const bool old_rec = std::getenv("TDORT_OLD_REC_FPS") != nullptr;
-        const int th = (hz == 50 && h < 288 && !old_rec) ? 288 : h;
+        static const bool old_field = std::getenv("TDORT_OLD_PAL_FIELD") != nullptr;
+        const int th = (hz == 50 && h < 288 && !old_rec && old_field) ? 288 : h;
         uint64_t hash = 1469598103934665603ull;
         std::vector<uint32_t> acc(TW * TH * 3, 0), cnt(TW * TH, 0);
         for (int y = 0; y < h; ++y)
@@ -212,6 +213,7 @@ struct NullPlatform : Platform {
                 // beside the console with its 50 frames taken as 60.
                 const unsigned fps = std::getenv("TDORT_OLD_REC_FPS") ? 60u : unsigned(hz);
                 std::fprintf(f, "source\tconverted\nfps\t%u\nframes\t%d\nsamples\t%u\noffset\t0\n", fps, frame, wav_bytes / 4);
+                if (widest) std::fprintf(f, "display_width\t%d\n", widest);
                 std::fclose(f);
             }
         }
@@ -224,6 +226,10 @@ struct NullPlatform : Platform {
     }
     // The game's field rate, for the recording's info: a PAL game runs at 50.
     uint32_t hz = 60;
+    // The widest screen shown, for the recording's info: a PAL game with
+    // 384-wide screens is compared with the console in its 384-wide mode.
+    int widest = 0;
+    void note_display_width(int w) override { if (w > widest) widest = w; }
     void wait_frame(uint32_t h) override { if (h) hz = h; }
 };
 } // namespace

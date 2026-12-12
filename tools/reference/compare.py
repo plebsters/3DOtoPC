@@ -39,6 +39,7 @@ import numpy as np
 # Set by use_game(); COMPARE_OLD_PAL=1: both sides at 60, as before.
 CONV_FPS = 60.0
 REF_FPS = 59.94
+PAL_MODE = "pal1"
 
 
 def game_is_pal(exe):
@@ -1028,6 +1029,11 @@ def record_pair(a):
     boot_margin = int(40 * 60)            # the console's boot and logo time, generously
     progress(3, "recording the converted game...")
     run_converted(a.game, conv_dir, a.frames, a.press)
+    global PAL_MODE
+    try:
+        PAL_MODE = "pal2" if int(Rec(conv_dir).info.get("display_width", 320)) >= 384 else "pal1"
+    except (OSError, ValueError):
+        PAL_MODE = "pal1"
     emu_frames = a.frames + boot_margin
     if not a.press:
         progress(20, "recording the emulator...")
@@ -1579,9 +1585,10 @@ def choose_bios(a, pal):
 def emu_opts(a):
     opts = font_opts(a)
     if CONV_FPS == 50.0:
-        # 50 fields a second, as a PAL console. COMPARE_PAL_MODE=pal2: the
-        # 384-wide mode (default pal1).
-        opts += ["--opt", "opera_region=" + (os.environ.get("COMPARE_PAL_MODE") or "pal1")]
+        # 50 fields a second, as a PAL console: the 384-wide mode (pal2) for a
+        # game that showed 384-wide screens (Powers Kingdom's, torn stripes in
+        # the 320-wide one), else pal1. COMPARE_PAL_MODE=pal1/pal2 sets it.
+        opts += ["--opt", "opera_region=" + (os.environ.get("COMPARE_PAL_MODE") or PAL_MODE)]
     return opts
 
 

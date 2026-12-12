@@ -663,6 +663,7 @@ int Runtime::run(Platform* platform) {
             for (int i = 0; i < Gfx::kWidth * Gfx::kHeight; i += 7) h = (h ^ pixels[i]) * 1099511628211ull;
             if (h != screen_hash_) { screen_hash_ = h; screen_change_frame_ = frames_; }
         }
+        platform->note_display_width(gfx->display_width());
         platform->present(gfx->out_frame(), gfx->out_width(), gfx->out_height());
         audio->mix(mixbuf.data(), audio_frames);
         platform->queue_audio(mixbuf.data(), audio_frames);

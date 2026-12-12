@@ -246,6 +246,7 @@ private:
     uint32_t pixel_address(int32_t item, int32_t x, int32_t y);
     std::map<int32_t, uint32_t> vdl_buffer_;          // VDL item -> frame buffer it shows
     std::map<int32_t, int32_t>  screen_vdl_;          // screen -> VDL set on it
+    std::map<int32_t, bool> screen_pal_type_;          // screens of a group made with a PAL display type (288 lines)
     std::map<int32_t, uint32_t> screen_vdl_buffer_;   // screen -> frame buffer from its VDL
     std::map<int32_t, int32_t>  screen_default_vdl_;  // screen -> item standing for the VDL it was made with
     std::map<int32_t, std::vector<uint32_t>> vdl_clut_;   // VDL item -> per-line colour table (only if not linear)

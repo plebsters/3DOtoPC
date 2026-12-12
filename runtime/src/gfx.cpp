@@ -72,7 +72,7 @@ const uint32_t* Gfx::scan_out() {
     // with its own line width and shrunk to the window's picture. Powers
     // Kingdom's European disc draws on 384-wide screens; read 320 pixels a
     // line pair, its picture came out as torn horizontal stripes.
-    if (display_width_ != kWidth || display_lines_ > kHeight) return scan_out_resized();
+    if (display_width_ != kWidth || display_lines_ > kHeight || display_field_ > kHeight) return scan_out_resized();
     const int lines = std::clamp(display_lines_, 1, int(kHeight));
     const uint32_t bytes = kWidth * uint32_t(lines) * 2;
     // No valid display buffer yet: the last picture stays (and is enlarged
@@ -171,7 +171,7 @@ static void area_resize(const uint32_t* in, int iw, int ih, uint32_t* out, int o
 // game drawing into part of a big buffer) shows its left 320 pixels as is.
 const uint32_t* Gfx::scan_out_resized() {
     const int stride = std::clamp(display_width_, 1, 1280);
-    const bool pal = stride == kPalWidth || display_lines_ > kHeight;
+    const bool pal = stride == kPalWidth || display_lines_ > kHeight || display_field_ > kHeight;
     const int vis_w = std::min(stride, pal ? int(kPalWidth) : int(kWidth));
     const int lines = std::clamp(display_lines_, 1, pal ? int(kPalHeight) : int(kHeight));
     const int frame_lines = pal ? kPalHeight : kHeight;           // the lines that fill the picture
@@ -179,6 +179,7 @@ const uint32_t* Gfx::scan_out_resized() {
     if (display_addr_ == 0 || display_addr_ >= kRamEnd || display_addr_ > kRamEnd - bytes) { scale_up(-1, kHeight); return frame_.data(); }
     const uint8_t* src = &mem_.ram[display_addr_];
     wide_.assign(size_t(vis_w) * frame_lines, 0u);                // lines past the bitmap stay black
+    const int top = std::clamp(display_top_, 0, frame_lines - lines);   // a short screen sits lower
     for (int y = 0; y < lines; ++y) {
         const int clut_y = std::min(y * kHeight / frame_lines, kHeight - 1);   // the colour table has 240 lines
         for (int x = 0; x < vis_w; ++x) {
@@ -190,7 +191,7 @@ const uint32_t* Gfx::scan_out_resized() {
                 const uint8_t* p = src + (size_t(y) * stride + x) * 2;
                 pix = (uint32_t(p[0]) << 8) | p[1];
             }
-            wide_[size_t(y) * vis_w + x] = display_pixel(pix, clut_y, clut_, bg_);
+            wide_[size_t(y + top) * vis_w + x] = display_pixel(pix, clut_y, clut_, bg_);
         }
     }
     if (vis_w == kWidth && frame_lines == kHeight) std::copy(wide_.begin(), wide_.end(), frame_.begin());

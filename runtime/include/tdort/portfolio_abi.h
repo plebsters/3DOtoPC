@@ -93,7 +93,8 @@ constexpr uint32_t kTagMsgReplyPort = 10, kTagMsgIsSmall = 11, kTagMsgDataSize =
 // CreateScreenGroup tags
 constexpr uint32_t kCsgDisplayHeight = 1, kCsgScreenCount = 2, kCsgScreenHeight = 3,
                    kCsgBitmapCount = 4, kCsgBitmapWidthArray = 5, kCsgBitmapHeightArray = 6,
-                   kCsgBitmapBufArray = 7;
+                   kCsgBitmapBufArray = 7,
+                   kCsgDisplayType = 12;
 
 // Signals
 constexpr uint32_t kSigAbort = 0x04, kSigIODone = 0x08, kSigFirstUser = 8;  // bits 0-7 are system

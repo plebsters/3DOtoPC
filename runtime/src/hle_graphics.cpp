@@ -13,7 +13,7 @@ namespace tdort {
 using namespace abi;
 
 int32_t Portfolio::create_screen_group(uint32_t screen_items_out, uint32_t tags) {
-    uint32_t screens = 1, bitmaps = 1, height = 240, width_arr = 0, height_arr = 0, buf_arr = 0;
+    uint32_t screens = 1, bitmaps = 1, height = 240, width_arr = 0, height_arr = 0, buf_arr = 0, disp_type = 0;
     each_tag(tags, [&](uint32_t t, uint32_t a) {
         if (rt.cfg.trace) rt.log("CreateScreenGroup tag %u = %08X", t, a);
         switch (t) {
@@ -23,9 +23,11 @@ int32_t Portfolio::create_screen_group(uint32_t screen_items_out, uint32_t tags)
         case kCsgBitmapWidthArray: width_arr = a; break;
         case kCsgBitmapHeightArray: height_arr = a; break;
         case kCsgBitmapBufArray: buf_arr = a; break;
+        case kCsgDisplayType: disp_type = a; break;
         default: break;
         }
     });
+    if (!disp_type) disp_type = rt.cfg.refresh_hz == 50 ? 2 : 1;   // the console's own: DI_TYPE_PAL1 on a PAL one
     screens = std::clamp<uint32_t>(screens, 1, 8);
     bitmaps = std::clamp<uint32_t>(bitmaps, 1, 8);
     // The OS makes one bitmap per screen whatever CSG_TAG_BITMAPCOUNT says
@@ -57,6 +59,7 @@ int32_t Portfolio::create_screen_group(uint32_t screen_items_out, uint32_t tags)
         HleItem& scr = new_item(ItemKind::Screen, kSubsysGraphics, kNodeScreen, screen::Size, "Screen");
         const int32_t scr_num = scr.num;
         const uint32_t scr_addr = scr.addr;
+        if (disp_type == 2 || disp_type == 3) screen_pal_type_[scr_num] = true;   // DI_TYPE_PAL1, DI_TYPE_PAL2
         list_init(scr_addr + screen::BitmapList, 0);
         w32(scr_addr + screen::ScreenGroupPtr, item(group)->addr);
         w32(scr_addr + screen::BitmapCount, bitmaps);
@@ -285,8 +288,21 @@ int32_t Portfolio::display_screen(int32_t s0, int32_t s1) {
         // top, every frame of its films sat 24 lines high (4% of frames
         // matched the console's). TDORT_OLD_SCREEN_TOP=1: from the top.
         static const bool old_top = std::getenv("TDORT_OLD_SCREEN_TOP") != nullptr;
-        const int32_t top = (old_top || w != Gfx::kWidth || lines >= max_lines) ? 0 : (max_lines - lines) / 2;
-        rt.gfx->set_display_buffer(r32(bm->addr + bitmap::Buffer), lines, w, top);
+        // A PAL game shows the PAL field of 288 lines, as a European console
+        // does: a screen of a PAL display type (the default there) is centred
+        // in it (Battle Chess's 244-line board from line 22, its 240-line
+        // screens from line 24, Syndicate's too); one made as NTSC sits in the
+        // top 240 lines. Shown in 240 lines, Battle Chess's board lost its
+        // last 4 lines and every picture sat high. TDORT_OLD_PAL_FIELD=1: PAL
+        // screens of 320 pixels are shown in 240 lines, as before.
+        static const bool old_field = std::getenv("TDORT_OLD_PAL_FIELD") != nullptr;
+        const bool pal_game = rt.cfg.refresh_hz == 50 && !old_field && w == Gfx::kWidth;
+        const bool pal_type = screen_pal_type_.count(s0) != 0;
+        const int32_t field = pal_game ? int32_t(Gfx::kPalHeight) : max_lines;   // 384 wide: up to 288 lines
+        const int32_t shown = std::min(lines, (pal_game && !pal_type) ? int32_t(Gfx::kHeight) : field);
+        const int32_t centre_in = (pal_game && pal_type) ? field : Gfx::kHeight;
+        const int32_t top = (old_top || w != Gfx::kWidth || shown >= centre_in) ? 0 : (centre_in - shown) / 2;
+        rt.gfx->set_display_buffer(r32(bm->addr + bitmap::Buffer), shown, w, top, field);
     }
     if (std::getenv("TDORT_DEBUG_DISPLAY")) {
         HleItem* bm = item(scr->children[0]);

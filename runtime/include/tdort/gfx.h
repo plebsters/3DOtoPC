@@ -43,8 +43,9 @@ public:
     // bitmap shows its left part, as the console shows only the first 320
     // (NTSC) or 384 (PAL) pixels of each line.
     // top: black lines above the picture (a short screen is shown centred).
-    void set_display_buffer(uint32_t addr, int lines = kHeight, int width = kWidth, int top = 0) {
-        display_addr_ = addr; display_lines_ = lines; display_width_ = width; display_top_ = top;
+    // field: the lines of the whole picture (288 for a PAL game's field).
+    void set_display_buffer(uint32_t addr, int lines = kHeight, int width = kWidth, int top = 0, int field = kHeight) {
+        display_addr_ = addr; display_lines_ = lines; display_width_ = width; display_top_ = top; display_field_ = field;
     }
     int display_lines() const { return display_lines_; }
     int display_width() const { return display_width_; }
@@ -139,6 +140,7 @@ private:
     std::vector<uint32_t> wide_;          // scan_out_resized: the screen at its own size
     int      display_lines_ = kHeight;
     int      display_top_ = 0;
+    int      display_field_ = kHeight;
     int      display_width_ = kWidth;
     uint32_t display_addr_ = 0;
     std::vector<uint32_t> clut_;

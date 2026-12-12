@@ -23,6 +23,7 @@ struct Platform {
     virtual void     present(const uint32_t* pixels, int width, int height) = 0;
     virtual void     queue_audio(const int16_t* stereo, int frames) = 0;
     virtual void     wait_frame(uint32_t hz) = 0;     // frame pacing
+    virtual void     note_display_width(int /*width*/) {}   // the shown screen's line width (320, or 384 for PAL2)
     virtual void     fatal(const char* /*message*/) {}  // tell the user the game stopped
     // Save states: a key asked for one (1 = save, 2 = load) into slot 1..9.
     virtual int      take_state_request(int& /*slot*/) { return 0; }

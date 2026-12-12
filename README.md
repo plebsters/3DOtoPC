@@ -673,6 +673,7 @@ Environment variables:
 | `TDORT_OLD_SMALL_FLOOR=1` | small (under 256-byte) requests can use the memory left out of what games are told is free (`TDORT_OS_RESERVE_KB`), as before; the floor is 32 KB only |
 | `TDORT_OLD_REC_FPS=1` | a recording (`TDORT_RECORD`) says 60 frames a second and takes thumbnails from the picture's own height, as before, even for a PAL game |
 | `TDORT_OLD_SCREEN_TOP=1` | a screen shorter than the display (192 or 200 lines) shows from the top line, as before, instead of centred as the OS shows it |
+| `TDORT_OLD_PAL_FIELD=1` | a PAL game's 320-wide screens are shown in 240 lines from the top, as before, instead of centred in the 288-line PAL field |
 | `TDORT_OLD_SCREEN_DELETE=1` | deleting a screen group keeps its screens, bitmaps and frame buffers |
 | `TDORT_OLD_CSG_BITMAPS=1` | `CreateScreenGroup` makes as many bitmaps per screen as asked, instead of one as the OS does |
 | `TDORT_OLD_STACK_FREE=1` | a thread's tag 24 value is freed as its stack when it dies, whatever it points to |
@@ -1002,6 +1003,11 @@ Fixes found by running games (each a difference from the real OS):
   Monster Manor's 46-second walk: 70.7% of frames match the console (52% before both fixes).
   Needs `ref_runner.exe` rebuilt (Setup-Reference.ps1); an older one places buttons screen by
   screen as before.
+* A PAL game shows the whole 288-line PAL field, as a European console does: its 320-wide
+  screens (PAL is the default display type there) are centred in it, and only a screen
+  made as NTSC sits in the top 240 lines. Battle Chess's 244-line board lost its last 4
+  lines and every picture sat high; on the European BIOS its Opera match went from 38% to
+  75%, and Syndicate's is 97.7%. `TDORT_OLD_PAL_FIELD`.
 * Battle Chess's European disc is a PAL disc: it shows a "This is not a PAL TV system!"
   picture (notpal.cel) on an NTSC console. The converter now takes that picture's name
   as a sign of a PAL disc, as it does Powers Kingdom's "Unknown screen refresh rate"
