@@ -672,6 +672,7 @@ Environment variables:
 | `TDORT_SMALL_ALLOC_FLOOR_KB=0` | no floor for small allocations (the size in KB; default 32 KB plus `TDORT_OS_RESERVE_KB`; 0 turns it off) |
 | `TDORT_OLD_SMALL_FLOOR=1` | small (under 256-byte) requests can use the memory left out of what games are told is free (`TDORT_OS_RESERVE_KB`), as before; the floor is 32 KB only |
 | `TDORT_OLD_REC_FPS=1` | a recording (`TDORT_RECORD`) says 60 frames a second and takes thumbnails from the picture's own height, as before, even for a PAL game |
+| `TDORT_OLD_SCREEN_TOP=1` | a screen shorter than the display (192 or 200 lines) shows from the top line, as before, instead of centred as the OS shows it |
 | `TDORT_OLD_SCREEN_DELETE=1` | deleting a screen group keeps its screens, bitmaps and frame buffers |
 | `TDORT_OLD_CSG_BITMAPS=1` | `CreateScreenGroup` makes as many bitmaps per screen as asked, instead of one as the OS does |
 | `TDORT_OLD_STACK_FREE=1` | a thread's tag 24 value is freed as its stack when it dies, whatever it points to |
@@ -1001,6 +1002,10 @@ Fixes found by running games (each a difference from the real OS):
   Monster Manor's 46-second walk: 70.7% of frames match the console (52% before both fixes).
   Needs `ref_runner.exe` rebuilt (Setup-Reference.ps1); an older one places buttons screen by
   screen as before.
+* A screen shorter than the display is centred, as the OS's display list shows it: Johnny
+  Bazookatone's 192-line screens start on line 24 and Doom's 200-line ones on line 20.
+  Both showed from the top, so every frame sat too high; their Opera matches went from
+  0.6% to 77.7% (Johnny Bazookatone) and 24.9% to 95.1% (Doom). `TDORT_OLD_SCREEN_TOP`.
 * Comparisons of PAL games: the recording said 60 frames a second for a game running at
   50, and the console ran at 60 (NTSC), so Syndicate's PAL demo looked 20% fast and its
   film drifted 10 s ahead. The recording now gives the game's rate, the console is run in

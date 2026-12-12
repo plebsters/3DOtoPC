@@ -42,8 +42,9 @@ public:
     // (384 wide, up to 288 lines) is shrunk to the 320x240 picture; a wider
     // bitmap shows its left part, as the console shows only the first 320
     // (NTSC) or 384 (PAL) pixels of each line.
-    void set_display_buffer(uint32_t addr, int lines = kHeight, int width = kWidth) {
-        display_addr_ = addr; display_lines_ = lines; display_width_ = width;
+    // top: black lines above the picture (a short screen is shown centred).
+    void set_display_buffer(uint32_t addr, int lines = kHeight, int width = kWidth, int top = 0) {
+        display_addr_ = addr; display_lines_ = lines; display_width_ = width; display_top_ = top;
     }
     int display_lines() const { return display_lines_; }
     int display_width() const { return display_width_; }
@@ -137,6 +138,7 @@ private:
     std::vector<uint32_t> frame_;
     std::vector<uint32_t> wide_;          // scan_out_resized: the screen at its own size
     int      display_lines_ = kHeight;
+    int      display_top_ = 0;
     int      display_width_ = kWidth;
     uint32_t display_addr_ = 0;
     std::vector<uint32_t> clut_;

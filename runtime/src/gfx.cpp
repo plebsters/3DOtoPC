@@ -95,6 +95,16 @@ const uint32_t* Gfx::scan_out() {
         }
     }
     scale_up(lrform ? shadow_for(display_addr_, kWidth, lines, false) : -1, lines);
+    // A short screen sits lower, with the black lines split above and below.
+    if (const int top = std::clamp(display_top_, 0, int(kHeight) - lines); top > 0) {
+        std::copy_backward(frame_.begin(), frame_.begin() + size_t(lines) * kWidth, frame_.begin() + size_t(lines + top) * kWidth);
+        std::fill(frame_.begin(), frame_.begin() + size_t(top) * kWidth, 0u);
+        if (scale_ > 1 && !hi_frame_.empty()) {
+            const size_t W = size_t(kWidth) * scale_, n = size_t(lines) * scale_ * W, off = size_t(top) * scale_ * W;
+            std::copy_backward(hi_frame_.begin(), hi_frame_.begin() + long(n), hi_frame_.begin() + long(n + off));
+            std::fill(hi_frame_.begin(), hi_frame_.begin() + long(off), 0u);
+        }
+    }
     return frame_.data();
 }
 

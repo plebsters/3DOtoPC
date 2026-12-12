@@ -279,7 +279,14 @@ int32_t Portfolio::display_screen(int32_t s0, int32_t s1) {
         const int32_t h = int32_t(r32(bm->addr + bitmap::Height));
         int32_t w = Gfx::kWidth, max_lines = Gfx::kHeight;
         shape(bm, w, max_lines);
-        rt.gfx->set_display_buffer(r32(bm->addr + bitmap::Buffer), (full || h <= 0 || h > max_lines) ? max_lines : h, w);
+        const int32_t lines = (full || h <= 0 || h > max_lines) ? max_lines : h;
+        // The OS's display list centres a short screen: Johnny Bazookatone's
+        // 192-line screens show from line 24 on the console. Shown from the
+        // top, every frame of its films sat 24 lines high (4% of frames
+        // matched the console's). TDORT_OLD_SCREEN_TOP=1: from the top.
+        static const bool old_top = std::getenv("TDORT_OLD_SCREEN_TOP") != nullptr;
+        const int32_t top = (old_top || w != Gfx::kWidth || lines >= max_lines) ? 0 : (max_lines - lines) / 2;
+        rt.gfx->set_display_buffer(r32(bm->addr + bitmap::Buffer), lines, w, top);
     }
     if (std::getenv("TDORT_DEBUG_DISPLAY")) {
         HleItem* bm = item(scr->children[0]);
