@@ -28,6 +28,12 @@ is little sound. The console starts later because of its boot screen and drive l
 | Killing Time | Fades to black and back (after the intro, into the title, before the level) are missing | Open |
 | Crash 'n Burn | The race loads about 5 s faster than the console and holds 20 pictures a second where the console drops to 10–20 | Open |
 | Casper | Play skips the intro movie earlier than on the console | Open |
+| Escape from Monster Manor, Slayer, Fun 'n Games, Creature Shock | Music streamed through fixedstereosample played at the wrong speed | Fixed |
+| Quarantine | Levels made of many small files loaded 2.5 s slower | Fixed (now 1.3 s) |
+| V-Goal Soccer '96 | Its title scene ran at 30 pictures a second, the console's at 60 | Fixed |
+| Olympic Games, Olympic Soccer, Olympic Summer Games | A 20-second black screen at start (a too-long memory list) | Fixed |
+| Johnny Bazookatone, Doom | Short screens shown at the top instead of centred | Fixed |
+| Syndicate, MegaRace, Rise of the Robots (PAL discs) | Compared at 60 Hz against a 50 Hz game | Fixed in the comparison |
 | All tested | Speed matches the console (99–100%), loudness within 0.5 dB | — |
 
 ## Setup (Linux or WSL)
@@ -38,6 +44,21 @@ is little sound. The console starts later because of its boot screen and drive l
 
 You need Python 3 with numpy, scipy, matplotlib and Pillow. The BIOS is Panasonic's
 copyrighted firmware; 3DO to PC doesn't include it.
+
+### Other BIOS files (optional)
+
+Some discs check the console they run on, and on the US FZ-1 BIOS they stop on a message
+instead of playing, so their comparison scores nothing. Put these next to `panafz1.bin`
+(in `tools\reference\bios` on Windows) if you have them, and comparisons use them by
+themselves:
+
+| File | Used for | Example |
+|---|---|---|
+| `panafz1-kanji.bin` | every game (the Japanese consoles' Kanji ROM) | Sword & Sorcery: "this machine has no Kanji ROM" |
+| `panafz10e-anvil.bin` | PAL discs (European FZ-10) | Soccer Kid: "only compatible with PAL 3DO systems" |
+| `panafz1j.bin` | discs named "(Japan)" (Japanese FZ-1) | |
+
+A PAL disc is also compared with the console in PAL mode, both sides at 50 frames a second.
 
 ## Running a comparison
 
