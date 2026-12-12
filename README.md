@@ -674,6 +674,9 @@ Environment variables:
 | `TDORT_OLD_REC_FPS=1` | a recording (`TDORT_RECORD`) says 60 frames a second and takes thumbnails from the picture's own height, as before, even for a PAL game |
 | `TDORT_OLD_SCREEN_TOP=1` | a screen shorter than the display (192 or 200 lines) shows from the top line, as before, instead of centred as the OS shows it |
 | `TDORT_OLD_PAL_FIELD=1` | a PAL game's 320-wide screens are shown in 240 lines from the top, as before, instead of centred in the 288-line PAL field |
+| `TDORT_OLD_REQ_COST=1` | disc requests cost only their data, an open costs 7680 bytes, and every request starts at its frame, as before |
+| `TDORT_CD_REQ_BYTES=<n>` | drive time of a disc request besides its data (default 1024 bytes; a read that carries on from the last one pays none) |
+| `TDORT_CD_LOAD_BYTES=<n>` | drive time of a whole-file load or a disk-stream read of a block or more, besides its data (default 3584 bytes) |
 | `TDORT_OLD_SCREEN_DELETE=1` | deleting a screen group keeps its screens, bitmaps and frame buffers |
 | `TDORT_OLD_CSG_BITMAPS=1` | `CreateScreenGroup` makes as many bitmaps per screen as asked, instead of one as the OS does |
 | `TDORT_OLD_STACK_FREE=1` | a thread's tag 24 value is freed as its stack when it dies, whatever it points to |
@@ -687,7 +690,7 @@ Environment variables:
 | `TDORT_OLD_IO=1` | old I/O behaviour (timer `SendIO` sleeps the caller, `WaitIO` returns at once), as a fallback |
 | `TDORT_DEBUG_IO=1` | log deferred I/O completions and `AbortIO` |
 | `TDORT_CD_SPEED=5120` | disc read speed in bytes per frame for asynchronous reads (default 5120, a 2x drive; 0 = instant) |
-| `TDORT_CD_OPEN_BYTES=7680` | drive time charged for each file opened or loaded, in bytes of reading (finding the file, moving the head, whole last sectors; default 7680, 1.5 frames; 0 = free, as before) |
+| `TDORT_CD_OPEN_BYTES=7680` | drive time of opening a file (default 2048 bytes plus `TDORT_CD_REQ_BYTES`: one directory block; 7680 with `TDORT_OLD_REQ_COST`) |
 | `TDORT_CD_SYNC=0` | synchronous disc reads (`DoIO`) finish at once instead of waiting for the drive |
 | `TDORT_OS_CYCLES=200` | CPU clocks charged for each OS call (default 200; 0 = OS calls are free) |
 | `TDORT_OLD_BITMAP=1` | `CreateItem` of a bitmap makes a bare item, as before (fallback) |
@@ -1003,6 +1006,13 @@ Fixes found by running games (each a difference from the real OS):
   Monster Manor's 46-second walk: 70.7% of frames match the console (52% before both fixes).
   Needs `ref_runner.exe` rebuilt (Setup-Reference.ps1); an older one places buttons screen by
   screen as before.
+* Disc requests take the console's time. Each request costs a little drive time besides its
+  data (an open is one, its directory block), a read that carries straight on from the last
+  one costs none, and a task that waited for the drive asks again where the drive finished,
+  not at the next frame. AI Shougi loads 175 one-block files after its title: 1.2 frames a
+  file on the console, 2 here, so the load ran 3 s long and every press after it landed
+  somewhere else; its Opera match went from 13% to 99%. Escape from Monster Manor's and
+  Quarantine's loads still match. `TDORT_OLD_REQ_COST`.
 * A PAL game shows the whole 288-line PAL field, as a European console does: its 320-wide
   screens (PAL is the default display type there) are centred in it, and only a screen
   made as NTSC sits in the top 240 lines. Battle Chess's 244-line board lost its last 4

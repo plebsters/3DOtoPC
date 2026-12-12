@@ -23,6 +23,25 @@ namespace fs = std::filesystem;
 
 namespace tdort {
 
+// Each disc request costs the drive a little time of its own besides its
+// data (TDORT_CD_REQ_BYTES, default 1024 bytes' worth), and an open is one
+// request: the directory block. A task that waited for the drive goes on as
+// soon as it is done, so its next request may start up to a frame before the
+// frame it is made in (the task can only run again at a frame), when it is
+// that task's first request in the frame it was due back. Measured in
+// the Opera reference: AI Shougi loads 175 files of one 2 KB block, each with
+// an open, at 1.2 frames a file; here each file took 2 frames (an open
+// charged 7680 bytes, then the read rounded up to the next frame), the load
+// ran 3 s long and the presses after it went another way (now 396 frames,
+// the console's 385). TDORT_OLD_REQ_COST=1: no request cost, 7680 bytes an
+// open, no cost for whole-file loads, every request starts at its frame.
+static bool old_req_cost() { static const bool v = std::getenv("TDORT_OLD_REQ_COST") != nullptr; return v; }
+static uint64_t cd_req_bytes() {
+    static const uint64_t v = [] { const char* e = std::getenv("TDORT_CD_REQ_BYTES"); return e ? uint64_t(std::strtoull(e, nullptr, 10)) : 1024ull; }();
+    return old_req_cost() ? 0 : v;
+}
+
+
 using namespace abi;
 
 static constexpr uint32_t kBlock = 2048;
@@ -928,9 +947,17 @@ void Portfolio::file_io(HleItem& ior, HleItem& f, uint32_t info) {
         const bool timed = cd_bpf && !old_io() && (!io_quick_ || (sync_wait && disc_can_wait()));
         if (timed) {
             const uint64_t now = uint64_t(frame_no_) * cd_bpf;
-            const uint64_t begin = std::max(cd_free_pos_, now);
-            cd_free_pos_ = begin + rlen;
+            // A synchronous read may start where the drive finished (see cd_req_bytes).
+            const uint64_t begin = std::max(cd_free_pos_, cd_resume_from(now, cd_bpf));
+            // A read that carries on where the last one of the same file ended
+            // pays no request cost: the drive goes straight on (streamed films,
+            // Gex's and Casper's, are timed against their sound; Quarantine
+            // reads its files a block at a time). A new file or a jump pays it.
+            const bool carries_on = f.num == cd_last_file_ && offset == cd_last_block_;
+            cd_last_file_ = f.num; cd_last_block_ = offset + rlen / kBlock;
+            cd_free_pos_ = begin + rlen + (carries_on ? 0 : cd_req_bytes());
             const uint32_t due = std::max<uint32_t>(frame_no_ + 1, uint32_t((cd_free_pos_ + cd_bpf - 1) / cd_bpf));
+            if (io_doio_ || !io_quick_) { cd_waiter_ = cur().item; cd_wait_due_ = due; }
             // SendIO with IO_QUICK asks for completion at once if the device
             // can; a read the drive can't finish this frame goes on in the
             // background, as the kernel does (only DoIO waits). Gex's film
@@ -1082,18 +1109,29 @@ void Portfolio::file_io(HleItem& ior, HleItem& f, uint32_t info) {
 // 1 MB opening animation before its other tasks exist; that read was instant,
 // and its logo came up 3.5 s before the console's. TDORT_OLD_SOLO_LOAD=1: a
 // lone task's disc reads are instant, as before.
+// Where the current task's next disc request may start: where the drive
+// finished, if this is the frame the task was due back from waiting for it
+// (it would have asked at once), else now.
+uint64_t Portfolio::cd_resume_from(uint64_t now, uint32_t cd_bpf) {
+    if (old_req_cost() || cd_waiter_ != cur().item || cd_wait_due_ != frame_no_ || now < cd_bpf) return now;
+    cd_wait_due_ = ~0u;                                        // only the first request
+    return std::max<uint64_t>(cd_free_pos_, now - cd_bpf);
+}
+
 bool Portfolio::disc_can_wait() const {
     static const bool old_solo = std::getenv("TDORT_OLD_SOLO_LOAD") != nullptr;
     return multitasking() || !old_solo;
 }
 
 void Portfolio::cd_open_cost() {
-    static const uint64_t open_bytes = [] { const char* e = std::getenv("TDORT_CD_OPEN_BYTES"); return e ? uint64_t(std::strtoull(e, nullptr, 10)) : 7680ull; }();
+    static const uint64_t open_bytes = [] { const char* e = std::getenv("TDORT_CD_OPEN_BYTES"); return e ? uint64_t(std::strtoull(e, nullptr, 10)) : old_req_cost() ? 7680ull : 2048ull + cd_req_bytes(); }();
     static const uint32_t cd_bpf = [] { const char* e = std::getenv("TDORT_CD_SPEED"); return e ? uint32_t(std::strtoul(e, nullptr, 10)) : 5120u; }();
     static const bool old_open = std::getenv("TDORT_OLD_OPEN_WAIT") != nullptr;
     if (old_open || !open_bytes || !cd_bpf || old_io() || !disc_can_wait()) return;
-    cd_open_from_ = std::max<uint64_t>(cd_free_pos_, uint64_t(frame_no_) * cd_bpf);
+    const uint64_t now = uint64_t(frame_no_) * cd_bpf;
+    cd_open_from_ = std::max<uint64_t>(cd_free_pos_, cd_resume_from(now, cd_bpf));
     cd_free_pos_ = cd_open_from_ + open_bytes;
+    cd_waiter_ = cur().item; cd_wait_due_ = uint32_t((cd_free_pos_ + cd_bpf - 1) / cd_bpf);
 }
 
 // Opening a file is a disc operation: the file system reads its directory
@@ -1139,8 +1177,18 @@ uint32_t Portfolio::cd_load_due(uint32_t bytes, const std::string& what) {
         return std::getenv("TDORT_OLD_LOADWAIT") == nullptr;
     }();
     if (!on || !cd_bpf || old_io() || !disc_can_wait()) return 0;
+    // A whole-file load or a disk stream read of a block or more is several
+    // requests (the file's status, then its reads), each with its cost (see
+    // cd_req_bytes): 3584 bytes a load (TDORT_CD_LOAD_BYTES). Escape from
+    // Monster Manor loads its levels this way (318 frames; the console's 321)
+    // and AI Shougi its board (396; 385).
+    static const uint64_t load_bytes = [] { const char* e = std::getenv("TDORT_CD_LOAD_BYTES"); return e ? uint64_t(std::strtoull(e, nullptr, 10)) : 3584ull; }();
     const uint64_t now = uint64_t(frame_no_) * cd_bpf;
-    cd_free_pos_ = std::max(cd_free_pos_, now) + bytes;
+    // Reads of less than a block (a disk stream's small reads, Fun 'n Games'
+    // music sequencer: 4 to 76 bytes a call) come from the stream's buffer and
+    // make no request; charged 2560 bytes each, its music task never caught
+    // up and the game never started.
+    cd_free_pos_ = std::max(cd_free_pos_, now) + bytes + (old_req_cost() || bytes < kBlock ? 0 : load_bytes);
     if (cd_free_pos_ <= now + cd_bpf) return 0;             // finished within this frame
     const uint32_t due = uint32_t((cd_free_pos_ + cd_bpf - 1) / cd_bpf);
     static bool said = false;

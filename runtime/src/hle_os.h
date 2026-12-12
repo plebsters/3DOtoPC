@@ -279,11 +279,14 @@ private:
     void     cd_open_cost();
     void     cd_wait_drive();
     bool     disc_can_wait() const;                                  // disc reads may put the task to sleep
+    uint64_t cd_resume_from(uint64_t now, uint32_t cd_bpf);         // where the task's next disc request may start
     void     ins_load_wait();                                        // an instrument's .dsp read from the disc (after setting r0)                                        // an open waits for the drive's queued reads (after setting r0)
     void     sport_sync_wait();                                      // DoIO on SPORT: sleep to the next vertical blank                                         // drive time to find a file and get to it
     uint32_t last_load_bytes_ = 0;
     uint32_t sport_blank_ = ~0u;                      // the frame whose vertical blank a SPORT transfer has used
-    uint64_t cd_open_from_ = 0;                       // where the drive's queue ended when the last file was opened (bytes of drive time)
+    uint64_t cd_open_from_ = 0;
+    int32_t  cd_last_file_ = 0; uint32_t cd_last_block_ = 0;   // where the last timed read ended
+    uint32_t cd_waiter_ = 0, cd_wait_due_ = ~0u;      // the task that last waited for the drive, and the frame it was due back                       // where the drive's queue ended when the last file was opened (bytes of drive time)
     uint64_t cd_free_pos_ = 0;                        // when the CD drive is free, in bytes of drive time (frame * bytes per frame)                      // when the simulated CD drive finishes its queued reads
     std::vector<VblIo> vbl_io_;                       // requests that finish later: SPORT at the next vertical blank, timers when due
     void    defer_io(HleItem& ior, uint32_t frames);
