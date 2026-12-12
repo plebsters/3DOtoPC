@@ -1579,7 +1579,9 @@ def choose_bios(a, pal):
 def emu_opts(a):
     opts = font_opts(a)
     if CONV_FPS == 50.0:
-        opts += ["--opt", "opera_region=pal1"]   # 50 fields a second, as a PAL console
+        # 50 fields a second, as a PAL console. COMPARE_PAL_MODE=pal2: the
+        # 384-wide mode (default pal1).
+        opts += ["--opt", "opera_region=" + (os.environ.get("COMPARE_PAL_MODE") or "pal1")]
     return opts
 
 

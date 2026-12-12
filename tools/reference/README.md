@@ -117,6 +117,8 @@ with PAL 3DO systems" on a US BIOS. With a European BIOS (`panafz10e-anvil.bin`)
 Japanese one (`panafz1j.bin`) in the same folder, a PAL disc is compared on the European
 one and a disc named "(Japan)" on the Japanese one; otherwise the FZ-1 (U) is used.
 `--bios <file>` picks one; `COMPARE_OLD_BIOS=1`: always `panafz1.bin`.
+`COMPARE_PAL_MODE=pal2` runs a PAL game in Opera's 384-wide PAL mode (default `pal1`, 320
+wide; on the US BIOS `pal2` gives garbled pictures).
 
 **Each video:** double-click `Make-Comparison.bat` and choose:
 
