@@ -1,0 +1,95 @@
+# Builds the picture upscaler the launcher's "HD textures" uses: Real-ESRGAN
+# ncnn Vulkan (MIT) from source with a current ncnn (BSD-3-Clause), and
+# publishes it as the pre-release "upscaler-ncnn-20261020" for
+# tools/hd/Get-Upscaler.ps1, which downloads it by its SHA-256 (printed
+# below; Get-Upscaler.ps1 pins it).
+#
+# Why: the official build (20220424) is made with a 2022 ncnn, and on an
+# RTX 5080 the driver dropped it ("vkQueueSubmit failed -4", device lost),
+# blacking out the pictures and once cutting the card out until a reboot.
+#
+# Everything is pinned: the source commits below, and the exe's hash in
+# Get-Upscaler.ps1. Runs by hand (Actions > Upscaler > Run workflow) or when
+# tools/upscaler/ changes.
+name: Upscaler
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+    paths: ['tools/upscaler/**', '.github/workflows/upscaler.yml']
+
+permissions:
+  contents: write   # publishes the pre-release with the exe
+
+env:
+  ESRGAN_COMMIT: 37026f49824c5cf84062e7c6a5dd71445dcf610f   # Real-ESRGAN-ncnn-vulkan, 2022-04-24 (last change)
+  NCNN_COMMIT: 7e36d25cb153092ba87a60530455c7376fedf452     # ncnn 20261020
+  WEBP_COMMIT: 8ea81561d2fdd382da60f57958741a7c23a18eb6     # libwebp, as Real-ESRGAN-ncnn-vulkan pins it
+  RELEASE_TAG: upscaler-ncnn-20261020
+
+jobs:
+  windows:
+    name: Upscaler (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: seanmiddleditch/gha-setup-ninja@v5
+
+      - name: Get the sources (pinned commits)
+        shell: bash
+        run: |
+          fetch() {  # dir url commit
+            git init -q "$1" && git -C "$1" remote add origin "$2"
+            git -C "$1" fetch -q --depth 1 origin "$3" && git -C "$1" checkout -q FETCH_HEAD
+          }
+          fetch esrgan https://github.com/xinntao/Real-ESRGAN-ncnn-vulkan "$ESRGAN_COMMIT"
+          rmdir esrgan/src/ncnn esrgan/src/libwebp 2>/dev/null || true
+          fetch esrgan/src/ncnn https://github.com/Tencent/ncnn "$NCNN_COMMIT"
+          git -C esrgan/src/ncnn submodule update --init --depth 1 glslang
+          fetch esrgan/src/libwebp https://github.com/webmproject/libwebp "$WEBP_COMMIT"
+
+      - name: Prepare (no Vulkan SDK, precompiled shaders)
+        run: python tools/upscaler/prepare.py esrgan/src
+
+      - name: Build
+        run: |
+          cmake -S esrgan/src -B esrgan/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build esrgan/build --target realesrgan-ncnn-vulkan
+
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force pkg | Out-Null
+          Copy-Item esrgan/build/realesrgan-ncnn-vulkan.exe pkg/
+          # Microsoft's OpenMP runtime (redistributable), which the exe uses
+          $omp = Get-ChildItem "$env:VCToolsRedistDir\x64" -Recurse -Filter vcomp140.dll | Select-Object -First 1
+          if ($omp) { Copy-Item $omp.FullName pkg/ } else { throw "vcomp140.dll not found" }
+          Copy-Item tools/upscaler/README.txt pkg/
+          Compress-Archive -Path pkg/* -DestinationPath realesrgan-ncnn-vulkan-ncnn20261020-windows.zip -Force
+          $h = (Get-FileHash realesrgan-ncnn-vulkan-ncnn20261020-windows.zip -Algorithm SHA256).Hash
+          "SHA-256 realesrgan-ncnn-vulkan-ncnn20261020-windows.zip: $h"
+          "### Upscaler zip SHA-256`n``$h``" >> $env:GITHUB_STEP_SUMMARY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: upscaler-windows
+          path: realesrgan-ncnn-vulkan-ncnn20261020-windows.zip
+
+      - name: Publish (pre-release)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$RELEASE_TAG" >/dev/null 2>&1 || \
+            gh release create "$RELEASE_TAG" --prerelease --target "$GITHUB_SHA" \
+              --title "Upscaler: Real-ESRGAN ncnn Vulkan with ncnn 20261020" \
+              --notes "The picture upscaler for HD textures, built from source by .github/workflows/upscaler.yml (Real-ESRGAN-ncnn-vulkan $ESRGAN_COMMIT, ncnn $NCNN_COMMIT). Downloaded by tools/hd/Get-Upscaler.ps1, which checks its SHA-256. Not a 3DO to PC release."
+          # Never replaced once published: Get-Upscaler.ps1 pins its hash (a new build gets a new tag).
+          if gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' | grep -qx realesrgan-ncnn-vulkan-ncnn20261020-windows.zip; then
+            echo "Already published; not replaced."
+          else
+            gh release upload "$RELEASE_TAG" realesrgan-ncnn-vulkan-ncnn20261020-windows.zip
+          fi
