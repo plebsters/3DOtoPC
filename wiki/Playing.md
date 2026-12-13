@@ -23,7 +23,7 @@ same buttons as player 1's controller. Two-player games (Slam 'n Jam, fighting a
 games) see two pads.
 
 **Fast-forward** runs the game at 3× speed without sound, for intros and loading.
-**Rewind** goes back up to the last 8 seconds. A key or trigger you gave to a 3DO button
+**Rewind** goes back up to the last 20 seconds. A key or trigger you gave to a 3DO button
 (see below) is that button instead.
 
 ### Changing the buttons

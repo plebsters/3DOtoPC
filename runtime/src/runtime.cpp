@@ -606,6 +606,50 @@ InputRecorder g_input_recorder;
 void Runtime::record_input(uint32_t frame, uint32_t pad) { g_input_recorder.frame(frame, pad); }
 void Runtime::stop_input_recording(const char* why) { g_input_recorder.stop(why); }
 
+// Rewind snapshots are mostly zero bytes (69% in Escape from Monster Manor):
+// runs of 16 or more zeros are left out. Stored as pairs of (literal bytes,
+// zero bytes): u32 count, the literal bytes, u32 count of zeros. A 3.5 MB
+// state keeps as about 1.2 MB, in a few milliseconds.
+static void pack_zeros(const std::vector<uint8_t>& in, std::vector<uint8_t>& out) {
+    out.clear();
+    out.reserve(in.size() / 2);
+    auto put32 = [&](uint32_t v) { const uint8_t* b = reinterpret_cast<const uint8_t*>(&v); out.insert(out.end(), b, b + 4); };
+    const size_t n = in.size();
+    size_t i = 0;
+    while (i < n) {
+        // literal bytes up to the next run of 16 zeros
+        size_t lit_end = i;
+        size_t zero_start = n, zero_end = n;
+        while (lit_end < n) {
+            const void* z = std::memchr(&in[lit_end], 0, n - lit_end);
+            if (!z) { lit_end = n; break; }
+            size_t z0 = size_t(static_cast<const uint8_t*>(z) - in.data()), z1 = z0;
+            while (z1 < n && in[z1] == 0) ++z1;
+            if (z1 - z0 >= 16) { zero_start = z0; zero_end = z1; lit_end = z0; break; }
+            lit_end = z1;
+        }
+        if (lit_end > n) lit_end = n;
+        put32(uint32_t(lit_end - i));
+        out.insert(out.end(), in.begin() + ptrdiff_t(i), in.begin() + ptrdiff_t(lit_end));
+        const size_t zeros = zero_start < n ? zero_end - zero_start : 0;
+        put32(uint32_t(zeros));
+        i = zero_start < n ? zero_end : lit_end;
+    }
+}
+
+static void unpack_zeros(const std::vector<uint8_t>& in, std::vector<uint8_t>& out) {
+    out.clear();
+    size_t i = 0;
+    auto get32 = [&]() { uint32_t v = 0; if (i + 4 <= in.size()) std::memcpy(&v, &in[i], 4); i += 4; return v; };
+    while (i < in.size()) {
+        const uint32_t lit = get32();
+        if (i + lit > in.size()) break;
+        out.insert(out.end(), in.begin() + ptrdiff_t(i), in.begin() + ptrdiff_t(i + lit));
+        i += lit;
+        out.resize(out.size() + get32(), 0);
+    }
+}
+
 int Runtime::run(Platform* platform) {
     // Instructions per frame: the ARM60 runs 12.5 MHz from DRAM with no cache,
     // so an instruction takes about cfg.cpi cycles on average.
@@ -673,11 +717,13 @@ int Runtime::run(Platform* platform) {
         return pixels;
     };
     // Rewind: a snapshot of the machine every kRewindEvery frames, the last
-    // TDORT_REWIND_SECONDS (default 8; 0 = none) of them kept in memory (about
-    // 4 MB each). Holding the rewind button goes back one snapshot every third
-    // frame shown, so time runs backwards at about five times normal speed.
+    // TDORT_REWIND_SECONDS (default 20; 0 = none) of them kept in memory,
+    // packed (about 1 MB each, so 20 seconds take about 100 MB). Holding the
+    // rewind button goes back one snapshot every third frame shown, so time
+    // runs backwards at about five times normal speed.
     constexpr uint32_t kRewindEvery = 15;
-    static const double rewind_secs = [] { const char* e = std::getenv("TDORT_REWIND_SECONDS"); return e ? std::max(0.0, std::atof(e)) : 8.0; }();
+    static const double rewind_secs = [] { const char* e = std::getenv("TDORT_REWIND_SECONDS"); return e ? std::max(0.0, std::atof(e)) : 20.0; }();
+    std::vector<uint8_t> rewind_raw;                  // a snapshot unpacked
     const size_t rewind_max = platform->keeps_rewind() ? size_t(rewind_secs * cfg.refresh_hz / kRewindEvery) : 0;
     std::deque<std::vector<uint8_t>> rewind_buf;
     std::vector<std::vector<uint8_t>> rewind_spare;   // buffers to reuse
@@ -698,7 +744,8 @@ int Runtime::run(Platform* platform) {
                     std::vector<uint8_t> snap = std::move(rewind_buf.back());
                     rewind_buf.pop_back();
                     stop_input_recording("rewound");
-                    if (!restore(snap)) break;
+                    unpack_zeros(snap, rewind_raw);
+                    if (!restore(rewind_raw)) break;
                     rewind_spare.push_back(std::move(snap));
                     if (cfg.trace || std::getenv("TDORT_TEST_REWIND")) log("rewind: back to frame %u", frames_);
                     show_frame();
@@ -751,7 +798,13 @@ int Runtime::run(Platform* platform) {
             std::vector<uint8_t> snap;
             if (rewind_buf.size() >= rewind_max) { snap = std::move(rewind_buf.front()); rewind_buf.pop_front(); }
             else if (!rewind_spare.empty()) { snap = std::move(rewind_spare.back()); rewind_spare.pop_back(); }
-            snapshot(snap);
+            snapshot(rewind_raw);
+            pack_zeros(rewind_raw, snap);
+            if (static const bool check = std::getenv("TDORT_TEST_REWIND") != nullptr; check) {   // tests: the packing loses nothing
+                std::vector<uint8_t> back;
+                unpack_zeros(snap, back);
+                if (back != rewind_raw) log("rewind: snapshot packing lost data at frame %u", frames_);
+            }
             rewind_buf.push_back(std::move(snap));
         }
         mem.host_call = "a device completing at the frame start";

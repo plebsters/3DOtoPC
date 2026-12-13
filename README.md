@@ -536,8 +536,9 @@ over. `TDORT_OLD_QUIT=1`: closing saves nothing.
 
 **Fast-forward and rewind:** hold **Tab** (or the controller's right trigger) to run at 3×
 speed, without sound; hold **R** (or the left trigger) to go back in time, about five times
-faster than it went forward, up to the last 8 seconds (`TDORT_REWIND_SECONDS`, 0 = off;
-it keeps a snapshot of the machine every quarter second, about 4 MB each). A key or trigger
+faster than it went forward, up to the last 20 seconds (`TDORT_REWIND_SECONDS`, 0 = off;
+it keeps a snapshot of the machine every quarter second, packed to about 1 MB by leaving out
+runs of zero bytes, so 20 seconds take about 100 MB of memory). A key or trigger
 given to a 3DO button in `controls.cfg` is that button instead.
 
 **Player 2:** a second controller is the 3DO's second control pad, with the same buttons as
@@ -789,7 +790,7 @@ Environment variables:
 | `TDORT_OLD_REC_FPS=1` | a recording (`TDORT_RECORD`) says 60 frames a second and takes thumbnails from the picture's own height, as before, even for a PAL game |
 | `TDORT_OLD_BACKGROUND=1` | the game keeps running while another window has the focus, whatever the pause menu says |
 | `TDORT_OLD_ONE_PAD=1` | a second controller is not the 3DO's second control pad (player 2) |
-| `TDORT_REWIND_SECONDS=<s>` | how far back rewind can go (default 8; 0: no rewind, no snapshots kept) |
+| `TDORT_REWIND_SECONDS=<s>` | how far back rewind can go (default 20, about 100 MB; 0: no rewind, no snapshots kept) |
 | `TDORT_TEST_REWIND=<from>-<to>` | headless tests: hold rewind on those frames |
 | `TDORT_PRESS2=...` | headless tests: buttons on player 2's pad, as `TDORT_PRESS` (a second pad is plugged in while set) |
 | `TDORT_OLD_QUIT=1` | closing the game window saves no place to continue from (`savestates\resume.state`, the launcher's Continue) |
