@@ -14,6 +14,7 @@ Changes to src/CMakeLists.txt: no find_package(Vulkan)/Vulkan_LIBRARY, the
 shaders from spv/, ncnn's default layer list, no -static-libstdc++ with MSVC.
 One fix to src/main.cpp (Windows): the model's scale was given to swprintf
 "%s" as a std::string object, which is undefined behaviour; now a wide string.
+And the processor path, -g -1 (cpu_path.py): runs without the graphics card.
 Nothing else.
 """
 import os
@@ -54,6 +55,9 @@ def fix_main(src):
 
 def patch(src):
     fix_main(src)
+    sys.path.insert(0, HERE)
+    import cpu_path
+    cpu_path.add_cpu(src)
     p = os.path.join(src, "CMakeLists.txt")
     t = open(p, encoding="utf-8").read()
     if "3DO to PC" in t:

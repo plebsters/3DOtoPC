@@ -601,7 +601,15 @@ the pictures go in batches of 64 with small tiles (`-t 128 -j 1:1:1`), and at th
 of a lost device the upscaler is stopped at once, nothing more is sent to the graphics card,
 the rest is enlarged smoothly, and the AI upscaler stays off on that PC
 (`%APPDATA%\3DO to PC\upscaler-off.txt`) until it's turned back on under *More options*.
-Results that are off for other reasons are enlarged smoothly too, with a note saying so. A pack made before this check is
+Results that are off for other reasons are enlarged smoothly too, with a note saying so.
+
+The AI can also run **on the processor**, without the graphics card at all: *More options* →
+"Run the AI on the processor", and automatically on a PC whose graphics driver crashed (the
+rest of that run goes on with the processor too). It's the same network and model, run by
+ncnn on the CPU (`-g -1`, all cores): the official Real-ESRGAN build has no processor path,
+so 3DO to PC builds its own (tools/upscaler/, below) with one put back, written after
+realsr-ncnn-vulkan's. On 2 cores, *Fast* did about 115,000 pixels a second and *Detailed*
+about 3,200; results within 0.6-3.5 levels of the pictures, like the graphics card's. A pack made before this check is
 repaired the next time the button is pressed: broken pictures are taken out and made again
 (`textures\checked.txt` lists the pictures already checked). `textures\upscaler.log` keeps the
 upscaler's output and which pictures were broken.

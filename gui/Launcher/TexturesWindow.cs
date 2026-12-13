@@ -61,7 +61,13 @@ public sealed class TexturesWindow : Window
     bool _busy;
     readonly object _checkedLock = new();
     readonly HashSet<string> _logged = new();
+    bool _logWritten;
     readonly StackPanel _aiOffRow = new();
+    readonly CheckBox _cpu = new()
+    {
+        Content = "Run the AI on the processor, not the graphics card (slower; Detailed can take a long time, Fast is about 30× quicker)",
+        Margin = new Thickness(0, 6, 0, 0),
+    };
 
     enum UpStyle { Detailed, Drawn, Fast, Smooth, Pixels }
     static readonly (UpStyle s, string label, string? model)[] Styles =
@@ -148,19 +154,20 @@ public sealed class TexturesWindow : Window
         mp.Children.Add(sr);
         _aiOffRow.Children.Add(new TextBlock
         {
-            Text = "The AI upscaler is off on this PC: it made the graphics driver crash. Smooth is used instead.",
+            Text = "The AI upscaler made this PC's graphics driver crash, so it runs on the processor here instead (slower, but it doesn't use the graphics card).",
             TextWrapping = TextWrapping.Wrap, Foreground = Brushes.DarkRed, Margin = new Thickness(0, 6, 0, 0),
         });
-        var aiOn = new Button { Content = "Turn the AI upscaler back on (after updating the graphics driver)", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 4, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
+        var aiOn = new Button { Content = "Use the graphics card again (after updating the graphics driver)", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 4, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
         aiOn.Click += (_, _) =>
         {
             if (MessageBox.Show(this, "Last time the AI upscaler made the graphics driver crash; your screen may go black and the PC may need restarting. " +
-                                      "Update the graphics driver first. Turn it back on?", "HD textures", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+                                      "Update the graphics driver first. Use the graphics card again?", "HD textures", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
             try { File.Delete(AiOffFile); } catch { }
             Refresh();
         };
         _aiOffRow.Children.Add(aiOn);
         mp.Children.Add(_aiOffRow);
+        mp.Children.Add(_cpu);
         mp.Children.Add(_redo);
         mp.Children.Add(_tiny);
         var grid = new Grid { Margin = new Thickness(0, 10, 0, 0) };
@@ -247,6 +254,7 @@ public sealed class TexturesWindow : Window
         var todo = ToDo(got, pack);
         bool old = Outdated();
         _aiOffRow.Visibility = AiOff ? Visibility.Visible : Visibility.Collapsed;
+        _cpu.Visibility = AiOff ? Visibility.Collapsed : Visibility.Visible;
         _oldBanner.Visibility = old ? Visibility.Visible : Visibility.Collapsed;
         _status.Text = got.Count == 0 && pack.Count == 0
             ? "No pack yet. Press the button: it reads the game's pictures from its files and upscales them (a few minutes)."
@@ -369,7 +377,8 @@ public sealed class TexturesWindow : Window
                 var style = (UpStyle)((ComboBoxItem)_style.SelectedItem).Tag;
                 Step($"Step {n} of {steps}: upscaling {todo.Count} pictures…", indeterminate: false, max: todo.Count);
                 var progress = new Progress<(int done, string what)>(p => { _bar.Value = p.done; _progress.Text = p.what; });
-                result = await Task.Run(() => Upscale(todo, style, progress, ct));
+                bool cpu = _cpu.IsChecked == true;
+                result = await Task.Run(() => Upscale(todo, style, cpu, progress, ct));
                 ok = true;
             }
         }
@@ -420,29 +429,40 @@ public sealed class TexturesWindow : Window
         return outText.Trim().Split('\n').LastOrDefault()?.Trim() ?? "";
     }
 
-    string Upscale(List<string> files, UpStyle style, IProgress<(int, string)> progress, CancellationToken ct)
+    string Upscale(List<string> files, UpStyle style, bool cpu, IProgress<(int, string)> progress, CancellationToken ct)
     {
         Directory.CreateDirectory(_tex);
+        _logWritten = false;
         var model = Styles.First(s => s.s == style).model;
         string note = "";
         var smooth = files;
         if (model != null)
         {
             if (!File.Exists(UpscalerExe)) note = " The AI upscaler isn't installed here, so they were enlarged smoothly instead.";
-            else if (AiOff) note = " The AI upscaler is off on this PC (it made the graphics driver crash before), so they were enlarged smoothly. More options can turn it back on.";
             else
             {
-                var (bad, err, lost) = RunAiChecked(files, model, progress, ct);
+                // On the processor when asked, or when the graphics driver crashed here before.
+                bool onCpu = cpu || AiOff;
+                var (bad, err, lost) = RunAiChecked(files, model, onCpu, progress, ct);
                 ct.ThrowIfCancellationRequested();
+                if (lost)
+                {
+                    // The driver dropped it: the rest on the processor, never the card again.
+                    note = " Your graphics driver crashed while running the AI upscaler, so it was stopped straight away and the rest were done on the processor. " +
+                           "From now on it runs on the processor on this PC (More options).";
+                    progress.Report((files.Count - bad.Count, "The graphics driver crashed: going on with the processor…"));
+                    (bad, err, _) = RunAiChecked(bad, model, true, progress, ct);
+                    ct.ThrowIfCancellationRequested();
+                }
                 smooth = bad;
-                if (lost) note = $" Your graphics driver crashed while running the AI upscaler, so it was stopped straight away and the other {bad.Count} pictures were enlarged smoothly. " +
-                                 "The AI upscaler is now off on this PC; updating the graphics driver and turning it back on under More options may work.";
+                if (err != null && err.Contains("invalid gpu", StringComparison.OrdinalIgnoreCase) && (onCpu || lost))
+                    note += " This copy of the upscaler can't run on the processor (it's an older one), so they were enlarged smoothly instead.";
                 else if (err != null) note = $" The AI upscaler couldn't run on this PC ({err}), so they were enlarged smoothly instead.";
                 else if (bad.Count > files.Count / 2)
                     note = $" The AI upscaler gave broken pictures (black or noise) for {bad.Count} of them on this graphics card, so those were enlarged smoothly instead. " +
                            "Updating the graphics driver may help; or choose the Smooth style under More options.";
                 else if (bad.Count > 0) note = $" {bad.Count} the AI upscaler got wrong were enlarged smoothly instead.";
-                if (smooth.Count == 0) return $"{files.Count} pictures upscaled.";
+                if (smooth.Count == 0) return $"{files.Count} pictures upscaled.{note}";
                 style = UpStyle.Smooth;
             }
         }
@@ -549,7 +569,7 @@ public sealed class TexturesWindow : Window
     /// first loss blacked out the rest of the run, and retrying made the card
     /// cut out until a reboot. The PC is remembered (AiOffFile).
     /// err: the upscaler didn't run at all.
-    (List<string> bad, string? err, bool lost) RunAiChecked(List<string> files, string model, IProgress<(int, string)> progress, CancellationToken ct)
+    (List<string> bad, string? err, bool lost) RunAiChecked(List<string> files, string model, bool cpu, IProgress<(int, string)> progress, CancellationToken ct)
     {
         const int Batch = 64;
         var log = new System.Text.StringBuilder();
@@ -561,12 +581,12 @@ public sealed class TexturesWindow : Window
             {
                 ct.ThrowIfCancellationRequested();
                 var part = files.GetRange(b, Math.Min(Batch, files.Count - b));
-                var r = RunAi(part, model, b, files.Count, progress, ct, log);
+                var r = RunAi(part, model, cpu, b, files.Count, progress, ct, log);
                 if (r.lost)
                 {
                     bad.AddRange(r.bad);
                     bad.AddRange(files.Skip(b + part.Count));
-                    log.AppendLine("The graphics driver dropped the upscaler: stopped, and the AI upscaler is off on this PC until it's turned back on.");
+                    log.AppendLine("The graphics driver dropped the upscaler: stopped; on this PC it runs on the processor from now on.");
                     try
                     {
                         Directory.CreateDirectory(Path.GetDirectoryName(AiOffFile)!);
@@ -585,7 +605,17 @@ public sealed class TexturesWindow : Window
             }
             return (bad, null, false);
         }
-        finally { try { File.WriteAllText(Path.Combine(_tex, "upscaler.log"), log.ToString()); } catch { } }
+        finally
+        {
+            // A second run (on the processor, after a crash) adds to the first one's log.
+            try
+            {
+                if (_logWritten) File.AppendAllText(Path.Combine(_tex, "upscaler.log"), log.ToString());
+                else File.WriteAllText(Path.Combine(_tex, "upscaler.log"), log.ToString());
+                _logWritten = true;
+            }
+            catch { }
+        }
     }
 
     /// Real-ESRGAN over a folder of the pictures (transparent parts filled in
@@ -593,7 +623,7 @@ public sealed class TexturesWindow : Window
     /// then each result gets the picture's own transparency back and is saved
     /// if it's close to the picture. Returns the pictures that weren't saved,
     /// an error when it didn't run, and the graphics cards it listed.
-    (List<string> bad, string? err, bool lost) RunAi(List<string> files, string model, int doneBefore, int total,
+    (List<string> bad, string? err, bool lost) RunAi(List<string> files, string model, bool cpu, int doneBefore, int total,
                                                     IProgress<(int, string)>? progress, CancellationToken ct, System.Text.StringBuilder log)
     {
         string work = Path.Combine(Path.GetTempPath(), "3do2pc-hd-" + Guid.NewGuid().ToString("N"));
@@ -612,7 +642,8 @@ public sealed class TexturesWindow : Window
                 for (int i = 3; i < filled.Length; i += 4) filled[i] = 255;
                 WriteBgra(Path.Combine(inDir, Path.GetFileName(f)), filled, w, h);
             }
-            progress?.Report((doneBefore, $"Working on your graphics card: {doneBefore} of {total}"));
+            string where = cpu ? "on the processor" : "on your graphics card";
+            progress?.Report((doneBefore, $"Working {where}: {doneBefore} of {total}"));
             var psi = new ProcessStartInfo(UpscalerExe)
             {
                 UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true,
@@ -620,7 +651,12 @@ public sealed class TexturesWindow : Window
             };
             // Smaller tiles and one thread each for load/work/save: shorter, lighter jobs on the
             // graphics card (a long one can trip Windows' GPU timeout and drop the device).
-            var args = new List<string> { "-i", inDir, "-o", outDir, "-n", model, "-s", "4", "-f", "png", "-t", "128", "-j", "1:1:1" };
+            var args = new List<string> { "-i", inDir, "-o", outDir, "-n", model, "-s", "4", "-f", "png" };
+            if (cpu)
+                // The processor (-g -1: no Vulkan at all), with all its cores; one loading and one saving thread.
+                args.AddRange(new[] { "-g", "-1", "-j", $"1:{Math.Max(1, Environment.ProcessorCount)}:1" });
+            else
+                args.AddRange(new[] { "-t", "128", "-j", "1:1:1" });
             foreach (var a in args) psi.ArgumentList.Add(a);
             log.AppendLine($"> realesrgan-ncnn-vulkan {string.Join(' ', args.Select(a => a.Contains(' ') ? $"\"{a}\"" : a))}   ({files.Count} pictures)");
             using var p = Process.Start(psi) ?? throw new InvalidOperationException("couldn't start it");
@@ -644,7 +680,7 @@ public sealed class TexturesWindow : Window
             {
                 if (ct.IsCancellationRequested) { try { p.Kill(true); } catch { } ct.ThrowIfCancellationRequested(); }
                 int n = doneBefore + Directory.GetFiles(outDir, "*.png").Length;
-                progress?.Report((n, $"Working on your graphics card: {n} of {total}"));
+                progress?.Report((n, $"Working {where}: {n} of {total}"));
             }
             p.WaitForExit();
             ct.ThrowIfCancellationRequested();
