@@ -59,6 +59,7 @@ public sealed class TexturesWindow : Window
     CancellationTokenSource? _cancel;
     Process? _proc;
     bool _busy;
+    readonly object _checkedLock = new();
 
     enum UpStyle { Detailed, Drawn, Fast, Smooth, Pixels }
     static readonly (UpStyle s, string label, string? model)[] Styles =
@@ -320,6 +321,7 @@ public sealed class TexturesWindow : Window
         _working.Visibility = Visibility.Visible;
         string result = "";
         bool ok = false;
+        int removed = 0;
         try
         {
             bool old = Outdated();
@@ -334,6 +336,13 @@ public sealed class TexturesWindow : Window
             string log = await Task.Run(() => ReadDiscFiles(ct));
             _progress.Text = log;
             ct.ThrowIfCancellationRequested();
+            if (InPack().Count > 0)
+            {
+                _step.Text = "Checking the pack for broken pictures…";
+                _bar.IsIndeterminate = false;
+                var check = new Progress<(int done, int all)>(p => { _bar.Maximum = Math.Max(1, p.all); _bar.Value = p.done; _progress.Text = $"{p.done} of {p.all}"; });
+                removed = await Task.Run(() => RemoveBroken(check, ct));
+            }
             var pack = InPack();
             var todo = ToDo(Collected(), pack);
             if (todo.Count == 0) { result = pack.Count > 0 ? "No new pictures: the pack is up to date." : "No pictures were found in this game's files. Use \"Play and collect\" below, then press the button again."; ok = pack.Count > 0; }
@@ -348,6 +357,7 @@ public sealed class TexturesWindow : Window
         }
         catch (OperationCanceledException) { result = "Stopped. What was done so far is kept: press the button again to go on."; }
         catch (Exception ex) { result = "That didn't work: " + ex.Message; }
+        if (removed > 0) result = $"{removed} broken pictures (black or noise from an earlier upscale) were made again. " + result;
         _busy = false; _cancel = null; _proc = null;
         _working.Visibility = Visibility.Collapsed;
         _collectMore.IsEnabled = _style.IsEnabled = true;
@@ -397,27 +407,33 @@ public sealed class TexturesWindow : Window
         Directory.CreateDirectory(_tex);
         var model = Styles.First(s => s.s == style).model;
         string note = "";
+        var smooth = files;
         if (model != null)
         {
-            if (!File.Exists(UpscalerExe)) { note = " (The AI upscaler isn't installed here, so they were enlarged smoothly instead.)"; style = UpStyle.Smooth; }
+            if (!File.Exists(UpscalerExe)) note = " The AI upscaler isn't installed here, so they were enlarged smoothly instead.";
             else
             {
-                string? err = RunAi(files, model, progress, ct);
-                if (err == null) return $"{files.Count} pictures upscaled.";
+                var (bad, err) = RunAiChecked(files, model, progress, ct);
                 ct.ThrowIfCancellationRequested();
-                note = $" (The AI upscaler couldn't run on this PC: {err}. They were enlarged smoothly instead.)";
+                smooth = bad;
+                if (err != null) note = $" The AI upscaler couldn't run on this PC ({err}), so they were enlarged smoothly instead.";
+                else if (bad.Count > files.Count / 2)
+                    note = $" The AI upscaler gave broken pictures (black or noise) for {bad.Count} of them on this graphics card, so those were enlarged smoothly instead. " +
+                           "Updating the graphics driver may help; or choose the Smooth style under More options.";
+                else if (bad.Count > 0) note = $" {bad.Count} the AI upscaler got wrong were enlarged smoothly instead.";
+                if (smooth.Count == 0) return $"{files.Count} pictures upscaled.";
                 style = UpStyle.Smooth;
             }
         }
         int done = 0;
-        foreach (var f in files)
+        foreach (var f in smooth)
         {
             ct.ThrowIfCancellationRequested();
             var (px, w, h) = ReadBgra(f);
             var (up, uw, uh) = style == UpStyle.Pixels ? Nearest(px, w, h, 4) : Bicubic(FillTransparent(px, w, h), w, h, 4);
             if (style != UpStyle.Pixels) ApplyAlpha(up, uw, uh, px, w, h);
             Save(f, up, uw, uh);
-            progress.Report((++done, $"{done} of {files.Count}"));
+            progress.Report((++done, $"Enlarging smoothly: {done} of {smooth.Count}"));
         }
         return $"{files.Count} pictures done.{note}";
     }
@@ -427,6 +443,7 @@ public sealed class TexturesWindow : Window
     {
         string name = Path.GetFileName(source);
         WriteBgra(Path.Combine(_tex, name), px, w, h);
+        lock (_checkedLock) try { File.AppendAllLines(Path.Combine(_tex, "checked.txt"), new[] { name }); } catch { }
         foreach (var ext in new[] { ".plut", ".rows" })
         {
             string side = Path.ChangeExtension(source, ext);
@@ -434,15 +451,103 @@ public sealed class TexturesWindow : Window
         }
     }
 
+    /// Pack pictures that are far off the picture they were made from (made
+    /// before results were checked: some graphics drivers give the AI upscaler
+    /// black or noise) are deleted, so they're made again. Each picture is
+    /// checked once (textures\checked.txt lists them).
+    int RemoveBroken(IProgress<(int, int)> progress, CancellationToken ct)
+    {
+        string list = Path.Combine(_tex, "checked.txt");
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        try { if (File.Exists(list)) foreach (var l in File.ReadAllLines(list)) seen.Add(l.Trim()); } catch { }
+        var names = InPack().Where(n => !seen.Contains(n) && File.Exists(Path.Combine(_dump, n))).ToList();
+        int removed = 0, done = 0;
+        var ok = new List<string>();
+        foreach (var n in names)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                var (src, w, h) = ReadBgra(Path.Combine(_dump, n));
+                var (up, uw, uh) = ReadBgra(Path.Combine(_tex, n));
+                if (Distance(src, w, h, up, uw, uh) > BrokenDistance)
+                {
+                    foreach (var ext in new[] { ".png", ".plut", ".rows" })
+                        try { File.Delete(Path.Combine(_tex, Path.GetFileNameWithoutExtension(n) + ext)); } catch { }
+                    ++removed;
+                }
+                else ok.Add(n);
+            }
+            catch { }
+            if (++done % 10 == 0 || done == names.Count) progress.Report((done, names.Count));
+        }
+        try { File.AppendAllLines(list, ok); } catch { }
+        return removed;
+    }
+
+    /// How far an upscaled picture is from the one it was made from: each block
+    /// of the big picture that covers one source pixel is averaged and compared
+    /// with that pixel (opaque pixels only), 0-255. A good upscale stays close
+    /// (a few levels); the broken output some graphics drivers give with the
+    /// AI upscaler (all black, or coloured noise) is far off.
+    static double Distance(byte[] src, int w, int h, byte[] up, int uw, int uh)
+    {
+        double sum = 0; long n = 0;
+        int step = Math.Max(1, (w * h) / 40000);          // big pictures: every few pixels is enough
+        for (int i = 0; i < w * h; i += step)
+        {
+            if (src[i * 4 + 3] < 128) continue;
+            int x = i % w, y = i / w;
+            int x0 = x * uw / w, x1 = Math.Max(x0 + 1, (x + 1) * uw / w), y0 = y * uh / h, y1 = Math.Max(y0 + 1, (y + 1) * uh / h);
+            double b = 0, g = 0, r = 0; int c = 0;
+            for (int yy = y0; yy < y1 && yy < uh; ++yy)
+                for (int xx = x0; xx < x1 && xx < uw; ++xx)
+                {
+                    int k = (yy * uw + xx) * 4; b += up[k]; g += up[k + 1]; r += up[k + 2]; ++c;
+                }
+            if (c == 0) continue;
+            int s = i * 4;
+            sum += Math.Abs(b / c - src[s]) + Math.Abs(g / c - src[s + 1]) + Math.Abs(r / c - src[s + 2]);
+            n += 3;
+        }
+        return n == 0 ? 0 : sum / n;
+    }
+    const double BrokenDistance = 20;   // average levels off: AI upscales measured 0-11 (Monster Manor, EDSR), broken Real-ESRGAN output 80-147 (Road Rash)
+
+    /// Real-ESRGAN, checked: every result is compared with its picture; the
+    /// broken ones are tried again on each other graphics card in the PC
+    /// (a laptop's other GPU often works), and what's still broken is
+    /// returned to be enlarged smoothly. err: the upscaler didn't run at all.
+    (List<string> bad, string? err) RunAiChecked(List<string> files, string model, IProgress<(int, string)> progress, CancellationToken ct)
+    {
+        var log = new System.Text.StringBuilder();
+        var (bad, err, gpus) = RunAi(files, model, null, progress, ct, log);
+        if (err == null)
+            for (int g = 0; g < gpus.Count && bad.Count > 0; ++g)
+            {
+                if (gpus.Count < 2) break;                  // one card: the same again would give the same
+                ct.ThrowIfCancellationRequested();
+                progress.Report((0, $"{bad.Count} came out wrong: trying the graphics card \"{gpus[g]}\"…"));
+                var (bad2, err2, _) = RunAi(bad, model, g, progress, ct, log);
+                if (err2 == null) bad = bad2;
+            }
+        try { File.WriteAllText(Path.Combine(_tex, "upscaler.log"), log.ToString()); } catch { }
+        return (err != null ? files : bad, err);
+    }
+
     /// Real-ESRGAN over a folder of the pictures (transparent parts filled in
     /// first, so the network doesn't pull the empty colour into the edges);
-    /// then each result gets the picture's own transparency back. Null when
-    /// it worked, else what went wrong.
-    string? RunAi(List<string> files, string model, IProgress<(int, string)> progress, CancellationToken ct)
+    /// then each result gets the picture's own transparency back and is saved
+    /// if it's close to the picture. Returns the pictures that weren't saved,
+    /// an error when it didn't run, and the graphics cards it listed.
+    (List<string> bad, string? err, List<string> gpus) RunAi(List<string> files, string model, int? gpu,
+                                                           IProgress<(int, string)> progress, CancellationToken ct, System.Text.StringBuilder log)
     {
         string work = Path.Combine(Path.GetTempPath(), "3do2pc-hd-" + Guid.NewGuid().ToString("N"));
         string inDir = Path.Combine(work, "in"), outDir = Path.Combine(work, "out");
         Directory.CreateDirectory(inDir); Directory.CreateDirectory(outDir);
+        var gpus = new List<string>();
+        var bad = new List<string>();
         try
         {
             var src = new Dictionary<string, (string path, byte[] px, int w, int h)>(StringComparer.OrdinalIgnoreCase);
@@ -461,7 +566,10 @@ public sealed class TexturesWindow : Window
                 UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true,
                 WorkingDirectory = UpscalerDir,
             };
-            foreach (var a in new[] { "-i", inDir, "-o", outDir, "-n", model, "-s", "4", "-f", "png" }) psi.ArgumentList.Add(a);
+            var args = new List<string> { "-i", inDir, "-o", outDir, "-n", model, "-s", "4", "-f", "png" };
+            if (gpu != null) { args.Add("-g"); args.Add(gpu.Value.ToString()); }
+            foreach (var a in args) psi.ArgumentList.Add(a);
+            log.AppendLine($"> realesrgan-ncnn-vulkan {string.Join(' ', args.Select(a => a.Contains(' ') ? $"\"{a}\"" : a))}   ({files.Count} pictures)");
             using var p = Process.Start(psi) ?? throw new InvalidOperationException("couldn't start it");
             _proc = p;
             var errText = new System.Text.StringBuilder();
@@ -474,28 +582,38 @@ public sealed class TexturesWindow : Window
                 int n = Directory.GetFiles(outDir, "*.png").Length;
                 progress.Report((n, $"{n} of {files.Count} done on your graphics card"));
             }
+            p.WaitForExit();
             ct.ThrowIfCancellationRequested();
-            var made = Directory.GetFiles(outDir, "*.png");
-            if (p.ExitCode != 0 || made.Length == 0)
+            string errAll = errText.ToString();
+            // The card list it prints: "[0 NVIDIA GeForce GTX 1650]  queueC=..." (the progress lines are "12.50%").
+            foreach (var line in errAll.Split('\n').Select(x => x.Trim()).Where(x => x.Length > 0 && !x.EndsWith('%')))
             {
-                string e = errText.ToString();
-                var line = e.Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.Length > 0) ?? $"exit code {p.ExitCode}";
-                if (e.Contains("vkCreateInstance", StringComparison.OrdinalIgnoreCase) || e.Contains("invalid gpu", StringComparison.OrdinalIgnoreCase))
-                    line = "no graphics card with Vulkan found";
-                return line;
+                log.AppendLine(line);
+                var m = System.Text.RegularExpressions.Regex.Match(line, @"^\[(\d+) ([^\]]+)\]");
+                if (m.Success && int.Parse(m.Groups[1].Value) == gpus.Count) gpus.Add(m.Groups[2].Value.Trim());
             }
-            int done = 0;
+            var made = Directory.GetFiles(outDir, "*.png");
+            if (p.ExitCode != 0 && made.Length == 0)
+            {
+                var why = errAll.Split('\n').Select(x => x.Trim()).LastOrDefault(x => x.Length > 0 && !x.EndsWith('%')) ?? $"exit code {p.ExitCode}";
+                if (errAll.Contains("vkCreateInstance", StringComparison.OrdinalIgnoreCase) || errAll.Contains("invalid gpu", StringComparison.OrdinalIgnoreCase))
+                    why = "no graphics card with Vulkan found";
+                return (files, why, gpus);
+            }
+            int done = 0, good = 0;
             foreach (var (name, s) in src)
             {
                 ct.ThrowIfCancellationRequested();
                 string o = Path.Combine(outDir, name);
-                if (!File.Exists(o)) continue;
+                if (!File.Exists(o)) { bad.Add(s.path); continue; }
                 var (up, uw, uh) = ReadBgra(o);
-                ApplyAlpha(up, uw, uh, s.px, s.w, s.h);
-                Save(s.path, up, uw, uh);
-                progress.Report((++done, $"Saving {done} of {files.Count}"));
+                double d = Distance(s.px, s.w, s.h, up, uw, uh);
+                if (d > BrokenDistance) { bad.Add(s.path); log.AppendLine($"  {name}: {d:F0} levels off, not used"); }
+                else { ApplyAlpha(up, uw, uh, s.px, s.w, s.h); Save(s.path, up, uw, uh); ++good; }
+                progress.Report((++done, $"Checking and saving {done} of {files.Count}"));
             }
-            return null;
+            log.AppendLine($"  {good} good, {bad.Count} broken");
+            return (bad, null, gpus);
         }
         finally { try { Directory.Delete(work, true); } catch { } }
     }

@@ -591,6 +591,15 @@ download, checked by SHA-256), so the installer has it and nothing is downloaded
 it's installed on. Without a graphics card that has Vulkan, the AI styles fall back to Smooth
 and say so.
 
+Each AI result is checked against the picture it was made from (averaged back down, it must be
+within 20 levels; good upscales measured 0-11). On some graphics cards and drivers the upscaler
+gives solid black or coloured noise (Road Rash and The Need for Speed on one PC: 80-147 levels
+off). Those are tried again on the PC's other graphics card, if it has one, and what's still
+broken is enlarged smoothly instead, with a note saying so. A pack made before this check is
+repaired the next time the button is pressed: broken pictures are taken out and made again
+(`textures\checked.txt` lists the pictures already checked). `textures\upscaler.log` keeps the
+upscaler's output and which pictures were broken.
+
 **By hand:**
 
 1. **Collect** the pictures into `textures\dump` next to the game's `.exe`:
