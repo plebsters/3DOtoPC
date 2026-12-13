@@ -596,10 +596,12 @@ within 20 levels; good upscales measured 0-11). On some graphics cards and drive
 gives solid black or coloured noise (Road Rash and The Need for Speed on one PC: 80-147 levels
 off). The cause seen so far is the graphics driver dropping the upscaler partway through
 ("vkQueueSubmit failed -4", device lost, on an RTX 5080: 79 pictures came out right, the
-other 6005 of that run black). So the pictures go in batches of 64, one upscaler run each: a
-dropped run loses only its batch, whose pictures are tried again one at a time with small
-tiles (`-t 64`). Broken results are then tried on the PC's other graphics card, if it has one,
-and what's still broken is enlarged smoothly instead, with a note saying so. A pack made before this check is
+other 6005 of that run black; retrying made the card cut out until the PC was restarted). So
+the pictures go in batches of 64 with small tiles (`-t 128 -j 1:1:1`), and at the first sign
+of a lost device the upscaler is stopped at once, nothing more is sent to the graphics card,
+the rest is enlarged smoothly, and the AI upscaler stays off on that PC
+(`%APPDATA%\3DO to PC\upscaler-off.txt`) until it's turned back on under *More options*.
+Results that are off for other reasons are enlarged smoothly too, with a note saying so. A pack made before this check is
 repaired the next time the button is pressed: broken pictures are taken out and made again
 (`textures\checked.txt` lists the pictures already checked). `textures\upscaler.log` keeps the
 upscaler's output and which pictures were broken.
