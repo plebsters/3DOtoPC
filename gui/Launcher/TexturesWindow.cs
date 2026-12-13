@@ -62,6 +62,7 @@ public sealed class TexturesWindow : Window
     readonly object _checkedLock = new();
     readonly HashSet<string> _logged = new();
     bool _logWritten;
+    bool _styleChosen, _settingStyle;      // the person picked a style; we're setting it ourselves
     readonly StackPanel _aiOffRow = new();
     readonly CheckBox _cpu = new()
     {
@@ -72,9 +73,9 @@ public sealed class TexturesWindow : Window
     enum UpStyle { Detailed, Drawn, Fast, Smooth, Pixels }
     static readonly (UpStyle s, string label, string? model)[] Styles =
     {
-        (UpStyle.Detailed, "Detailed: AI (walls, photos, painted art) - recommended", "realesrgan-x4plus"),
+        (UpStyle.Detailed, "Detailed: AI (walls, photos, painted art) - recommended on a graphics card", "realesrgan-x4plus"),
         (UpStyle.Drawn, "Drawn art: AI for cartoons and sprites", "realesrgan-x4plus-anime"),
-        (UpStyle.Fast, "Fast: lighter AI", "realesr-animevideov3"),
+        (UpStyle.Fast, "Fast: lighter AI (recommended on the processor)", "realesr-animevideov3"),
         (UpStyle.Smooth, "Smooth: no AI (works without a graphics card)", null),
         (UpStyle.Pixels, "Pixel-doubled: looks like no pack (a check)", null),
     };
@@ -148,6 +149,8 @@ public sealed class TexturesWindow : Window
         var mp = new StackPanel { Margin = new Thickness(4, 6, 0, 0) };
         foreach (var st in Styles) _style.Items.Add(new ComboBoxItem { Content = st.label, Tag = st.s });
         _style.SelectedIndex = 0;
+        _style.SelectionChanged += (_, _) => { if (!_settingStyle) _styleChosen = true; };
+        _cpu.Checked += (_, _) => Refresh(); _cpu.Unchecked += (_, _) => Refresh();
         var sr = new StackPanel { Orientation = Orientation.Horizontal };
         sr.Children.Add(new TextBlock { Text = "Style:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
         sr.Children.Add(_style);
@@ -255,6 +258,15 @@ public sealed class TexturesWindow : Window
         bool old = Outdated();
         _aiOffRow.Visibility = AiOff ? Visibility.Visible : Visibility.Collapsed;
         _cpu.Visibility = AiOff ? Visibility.Collapsed : Visibility.Visible;
+        // On the processor Detailed takes about 10 seconds a full-screen picture (an RTX 5080's PC),
+        // hours for a game; Fast is about 30 times quicker. Unless the person chose a style.
+        if (!_styleChosen)
+        {
+            _settingStyle = true;
+            var want = AiOff || _cpu.IsChecked == true ? UpStyle.Fast : UpStyle.Detailed;
+            foreach (ComboBoxItem it in _style.Items) if ((UpStyle)it.Tag == want) _style.SelectedItem = it;
+            _settingStyle = false;
+        }
         _oldBanner.Visibility = old ? Visibility.Visible : Visibility.Collapsed;
         _status.Text = got.Count == 0 && pack.Count == 0
             ? "No pack yet. Press the button: it reads the game's pictures from its files and upscales them (a few minutes)."
