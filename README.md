@@ -593,11 +593,13 @@ upscales the new ones. *More options*: the style, redoing the pack, upscaling le
 each picture with the game's version beside the pack's, **Delete the pack** (the pictures
 found stay).
 
-The upscaler is Real-ESRGAN ncnn Vulkan (realesrgan-ncnn-vulkan 20220424 from the official
-Real-ESRGAN v0.2.5.0 release; BSD-3-Clause and MIT, `upscaler\NOTICES.txt`), put in
-`dist\upscaler` by `tools\hd\Get-Upscaler.ps1` when Build-App.bat runs (one pinned
-download, checked by SHA-256), so the installer has it and nothing is downloaded on the PC
-it's installed on. Without a graphics card that has Vulkan, the AI styles fall back to Smooth
+The upscaler is Real-ESRGAN ncnn Vulkan (MIT; its models BSD-3-Clause, from the official
+Real-ESRGAN v0.2.5.0 release; `upscaler\NOTICES.txt`), built from source with ncnn 20261020
+by `.github/workflows/upscaler.yml` (`tools/upscaler/`: a processor path, reads kept inside
+the pictures) and published once as this project's pre-release `upscaler-ncnn-20261020-2`.
+`tools\hd\Get-Upscaler.ps1` puts the program and the models in `dist\upscaler` when
+Build-App.bat runs (two pinned downloads, checked by SHA-256), so the installer has them and
+nothing is downloaded on the PC it's installed on. Without a graphics card that has Vulkan, the AI styles fall back to Smooth
 and say so.
 
 Each AI result is checked against the picture it was made from (averaged back down, it must be
