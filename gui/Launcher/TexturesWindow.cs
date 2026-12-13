@@ -82,7 +82,16 @@ public sealed class TexturesWindow : Window
         try { Icon = BitmapFrame.Create(new Uri("pack://application:,,,/3do2pc.ico")); } catch { }
 
         var root = new StackPanel { Margin = new Thickness(20) };
-        root.Children.Add(new TextBlock { Text = "HD textures for " + game.Name, FontSize = 20, FontWeight = FontWeights.SemiBold });
+        var head = new StackPanel { Orientation = Orientation.Horizontal };
+        head.Children.Add(new TextBlock { Text = "HD textures for " + game.Name, FontSize = 20, FontWeight = FontWeights.SemiBold });
+        head.Children.Add(new Border
+        {
+            Background = new SolidColorBrush(Color.FromRgb(0xFF, 0xE0, 0xB0)), CornerRadius = new CornerRadius(4),
+            Padding = new Thickness(6, 1, 6, 1), Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+            Child = new TextBlock { Text = "Experimental", FontSize = 11, FontWeight = FontWeights.SemiBold },
+            ToolTip = "New, and tried mostly on Escape from Monster Manor: some games may have pictures that aren't replaced or look out of place. HD textures in the pause menu switches the pack off.",
+        });
+        root.Children.Add(head);
         root.Children.Add(new TextBlock
         {
             Text = "Sharper, more detailed walls, sprites and menus, made from the game's own pictures by an AI upscaler here on your PC. " +

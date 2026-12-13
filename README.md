@@ -557,6 +557,11 @@ beside Save / Load state in the pause menu.
 
 ### HD texture packs
 
+> **Experimental.** HD texture packs are new and tried mostly on Escape from Monster Manor.
+> Other games may have pictures that aren't found, or replacements that look out of place.
+> The pause menu's **HD textures** switches a pack off at any time, and at Detail 1× a game
+> is always as on the console. Reports are welcome.
+
 A pack replaces a game's pictures (walls, sprites, menus) with finer ones, drawn at the F12
 detail level (2× to 4×); at 1× the game is as on the console. Everything a game draws with
 the cel engine can be replaced; movies and pictures a game makes pixel by pixel with the CPU

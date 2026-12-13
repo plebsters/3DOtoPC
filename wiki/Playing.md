@@ -164,6 +164,10 @@ ones the patch was made for, so a patch for another release of the disc is left 
 
 ## HD texture packs
 
+> **Experimental:** new, and tried mostly on Escape from Monster Manor. Some games may have
+> pictures that aren't replaced, or that look out of place. **HD textures** in the pause menu
+> switches the pack off at any time.
+
 A pack swaps a game's pictures (walls, sprites, menus) for finer ones when you play at Detail
 2× or more (F12). The launcher makes one for you: right-click a game → **HD textures…** →
 **Make an HD texture pack**. It reads the game's pictures from its files and upscales each 4×
