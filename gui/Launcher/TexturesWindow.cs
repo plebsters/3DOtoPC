@@ -60,6 +60,7 @@ public sealed class TexturesWindow : Window
     Process? _proc;
     bool _busy;
     readonly object _checkedLock = new();
+    readonly HashSet<string> _logged = new();
 
     enum UpStyle { Detailed, Drawn, Fast, Smooth, Pixels }
     static readonly (UpStyle s, string label, string? model)[] Styles =
@@ -514,25 +515,69 @@ public sealed class TexturesWindow : Window
     }
     const double BrokenDistance = 20;   // average levels off: AI upscales measured 0-11 (Monster Manor, EDSR), broken Real-ESRGAN output 80-147 (Road Rash)
 
-    /// Real-ESRGAN, checked: every result is compared with its picture; the
-    /// broken ones are tried again on each other graphics card in the PC
-    /// (a laptop's other GPU often works), and what's still broken is
-    /// returned to be enlarged smoothly. err: the upscaler didn't run at all.
+    /// Real-ESRGAN, checked: every result is compared with its picture, and
+    /// what's still broken at the end is returned to be enlarged smoothly.
+    /// The pictures go in batches, one upscaler run each: when the graphics
+    /// driver drops the upscaler ("vkQueueSubmit failed -4", device lost:
+    /// seen on an RTX 5080, after which every picture of that run came back
+    /// black) only that batch is lost, and its pictures are tried again one
+    /// at a time with small tiles. Then the broken ones are tried on each
+    /// other graphics card in the PC (a laptop's other GPU often works).
+    /// err: the upscaler didn't run at all.
     (List<string> bad, string? err) RunAiChecked(List<string> files, string model, IProgress<(int, string)> progress, CancellationToken ct)
     {
+        const int Batch = 64;
         var log = new System.Text.StringBuilder();
-        var (bad, err, gpus) = RunAi(files, model, null, progress, ct, log);
-        if (err == null)
-            for (int g = 0; g < gpus.Count && bad.Count > 0; ++g)
+        _logged.Clear();
+        var bad = new List<string>();
+        var gpus = new List<string>();
+        string? err = null;
+        int lostRuns = 0, singleTries = 0, singleFails = 0;
+        try
+        {
+            for (int b = 0; b < files.Count; b += Batch)
             {
-                if (gpus.Count < 2) break;                  // one card: the same again would give the same
                 ct.ThrowIfCancellationRequested();
-                progress.Report((0, $"{bad.Count} came out wrong: trying the graphics card \"{gpus[g]}\"…"));
-                var (bad2, err2, _) = RunAi(bad, model, g, progress, ct, log);
-                if (err2 == null) bad = bad2;
+                var part = files.GetRange(b, Math.Min(Batch, files.Count - b));
+                var r = RunAi(part, model, null, null, b, files.Count, progress, ct, log);
+                if (r.gpus.Count > 0) gpus = r.gpus;
+                if (r.err != null)
+                {
+                    if (b == 0) { err = r.err; return (files, err); }   // didn't run at all
+                    bad.AddRange(part);
+                    continue;
+                }
+                if (r.lost && r.bad.Count > 0)
+                {
+                    ++lostRuns;
+                    log.AppendLine($"  the graphics driver dropped the upscaler: {r.bad.Count} pictures again, one at a time");
+                    var again = new List<string>();
+                    int k = 0;
+                    foreach (var f in r.bad)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        if (singleTries >= 10 && singleFails * 10 >= singleTries * 8) { again.Add(f); continue; }   // one at a time doesn't help on this PC
+                        progress.Report((b + part.Count - r.bad.Count + k++, $"Trying again one at a time: {k} of {r.bad.Count}"));
+                        var one = RunAi(new List<string> { f }, model, null, 64, b, files.Count, null, ct, log);
+                        ++singleTries;
+                        if (one.err != null || one.bad.Count > 0) { again.Add(f); ++singleFails; }
+                    }
+                    bad.AddRange(again);
+                }
+                else bad.AddRange(r.bad);
             }
-        try { File.WriteAllText(Path.Combine(_tex, "upscaler.log"), log.ToString()); } catch { }
-        return (err != null ? files : bad, err);
+            if (gpus.Count >= 2)                            // one card: the same again would give the same
+                for (int g = 0; g < gpus.Count && bad.Count > 0; ++g)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    progress.Report((0, $"{bad.Count} came out wrong: trying the graphics card \"{gpus[g]}\"…"));
+                    var r = RunAi(bad, model, g, null, 0, bad.Count, progress, ct, log);
+                    if (r.err == null) bad = r.bad;
+                }
+            if (lostRuns > 0) log.AppendLine($"The graphics driver dropped the upscaler {lostRuns} times. Updating the graphics driver may help.");
+            return (bad, null);
+        }
+        finally { try { File.WriteAllText(Path.Combine(_tex, "upscaler.log"), log.ToString()); } catch { } }
     }
 
     /// Real-ESRGAN over a folder of the pictures (transparent parts filled in
@@ -540,8 +585,9 @@ public sealed class TexturesWindow : Window
     /// then each result gets the picture's own transparency back and is saved
     /// if it's close to the picture. Returns the pictures that weren't saved,
     /// an error when it didn't run, and the graphics cards it listed.
-    (List<string> bad, string? err, List<string> gpus) RunAi(List<string> files, string model, int? gpu,
-                                                           IProgress<(int, string)> progress, CancellationToken ct, System.Text.StringBuilder log)
+    (List<string> bad, string? err, List<string> gpus, bool lost) RunAi(List<string> files, string model, int? gpu, int? tile,
+                                                           int doneBefore, int total, IProgress<(int, string)>? progress,
+                                                           CancellationToken ct, System.Text.StringBuilder log)
     {
         string work = Path.Combine(Path.GetTempPath(), "3do2pc-hd-" + Guid.NewGuid().ToString("N"));
         string inDir = Path.Combine(work, "in"), outDir = Path.Combine(work, "out");
@@ -560,7 +606,7 @@ public sealed class TexturesWindow : Window
                 for (int i = 3; i < filled.Length; i += 4) filled[i] = 255;
                 WriteBgra(Path.Combine(inDir, Path.GetFileName(f)), filled, w, h);
             }
-            progress.Report((0, "Working on your graphics card…"));
+            progress?.Report((doneBefore, $"Working on your graphics card: {doneBefore} of {total}"));
             var psi = new ProcessStartInfo(UpscalerExe)
             {
                 UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true,
@@ -568,6 +614,7 @@ public sealed class TexturesWindow : Window
             };
             var args = new List<string> { "-i", inDir, "-o", outDir, "-n", model, "-s", "4", "-f", "png" };
             if (gpu != null) { args.Add("-g"); args.Add(gpu.Value.ToString()); }
+            if (tile != null) { args.Add("-t"); args.Add(tile.Value.ToString()); }
             foreach (var a in args) psi.ArgumentList.Add(a);
             log.AppendLine($"> realesrgan-ncnn-vulkan {string.Join(' ', args.Select(a => a.Contains(' ') ? $"\"{a}\"" : a))}   ({files.Count} pictures)");
             using var p = Process.Start(psi) ?? throw new InvalidOperationException("couldn't start it");
@@ -579,8 +626,8 @@ public sealed class TexturesWindow : Window
             while (!p.WaitForExit(400))
             {
                 if (ct.IsCancellationRequested) { try { p.Kill(true); } catch { } ct.ThrowIfCancellationRequested(); }
-                int n = Directory.GetFiles(outDir, "*.png").Length;
-                progress.Report((n, $"{n} of {files.Count} done on your graphics card"));
+                int n = doneBefore + Directory.GetFiles(outDir, "*.png").Length;
+                progress?.Report((n, $"Working on your graphics card: {n} of {total}"));
             }
             p.WaitForExit();
             ct.ThrowIfCancellationRequested();
@@ -588,7 +635,7 @@ public sealed class TexturesWindow : Window
             // The card list it prints: "[0 NVIDIA GeForce GTX 1650]  queueC=..." (the progress lines are "12.50%").
             foreach (var line in errAll.Split('\n').Select(x => x.Trim()).Where(x => x.Length > 0 && !x.EndsWith('%')))
             {
-                log.AppendLine(line);
+                if (_logged.Add(line)) log.AppendLine(line);      // each message once (a lost device repeats one thousands of times)
                 var m = System.Text.RegularExpressions.Regex.Match(line, @"^\[(\d+) ([^\]]+)\]");
                 if (m.Success && int.Parse(m.Groups[1].Value) == gpus.Count) gpus.Add(m.Groups[2].Value.Trim());
             }
@@ -598,7 +645,7 @@ public sealed class TexturesWindow : Window
                 var why = errAll.Split('\n').Select(x => x.Trim()).LastOrDefault(x => x.Length > 0 && !x.EndsWith('%')) ?? $"exit code {p.ExitCode}";
                 if (errAll.Contains("vkCreateInstance", StringComparison.OrdinalIgnoreCase) || errAll.Contains("invalid gpu", StringComparison.OrdinalIgnoreCase))
                     why = "no graphics card with Vulkan found";
-                return (files, why, gpus);
+                return (files, why, gpus, false);
             }
             int done = 0, good = 0;
             foreach (var (name, s) in src)
@@ -610,10 +657,12 @@ public sealed class TexturesWindow : Window
                 double d = Distance(s.px, s.w, s.h, up, uw, uh);
                 if (d > BrokenDistance) { bad.Add(s.path); log.AppendLine($"  {name}: {d:F0} levels off, not used"); }
                 else { ApplyAlpha(up, uw, uh, s.px, s.w, s.h); Save(s.path, up, uw, uh); ++good; }
-                progress.Report((++done, $"Checking and saving {done} of {files.Count}"));
+                ++done;
             }
-            log.AppendLine($"  {good} good, {bad.Count} broken");
-            return (bad, null, gpus);
+            // Device lost: the driver dropped the upscaler and the rest of the run came out black.
+            bool lost = errAll.Contains("failed -4", StringComparison.Ordinal) || errAll.Contains("DEVICE_LOST", StringComparison.OrdinalIgnoreCase);
+            log.AppendLine($"  {good} good, {bad.Count} broken" + (lost ? " (device lost)" : ""));
+            return (bad, null, gpus, lost);
         }
         finally { try { Directory.Delete(work, true); } catch { } }
     }

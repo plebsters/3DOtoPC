@@ -594,8 +594,12 @@ and say so.
 Each AI result is checked against the picture it was made from (averaged back down, it must be
 within 20 levels; good upscales measured 0-11). On some graphics cards and drivers the upscaler
 gives solid black or coloured noise (Road Rash and The Need for Speed on one PC: 80-147 levels
-off). Those are tried again on the PC's other graphics card, if it has one, and what's still
-broken is enlarged smoothly instead, with a note saying so. A pack made before this check is
+off). The cause seen so far is the graphics driver dropping the upscaler partway through
+("vkQueueSubmit failed -4", device lost, on an RTX 5080: 79 pictures came out right, the
+other 6005 of that run black). So the pictures go in batches of 64, one upscaler run each: a
+dropped run loses only its batch, whose pictures are tried again one at a time with small
+tiles (`-t 64`). Broken results are then tried on the PC's other graphics card, if it has one,
+and what's still broken is enlarged smoothly instead, with a note saying so. A pack made before this check is
 repaired the next time the button is pressed: broken pictures are taken out and made again
 (`textures\checked.txt` lists the pictures already checked). `textures\upscaler.log` keeps the
 upscaler's output and which pictures were broken.
