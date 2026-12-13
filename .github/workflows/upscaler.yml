@@ -1,6 +1,6 @@
 # Builds the picture upscaler the launcher's "HD textures" uses: Real-ESRGAN
 # ncnn Vulkan (MIT) from source with a current ncnn (BSD-3-Clause), and
-# publishes it as the pre-release "upscaler-ncnn-20261020" for
+# publishes it as the pre-release "upscaler-ncnn-20261020-2" for
 # tools/hd/Get-Upscaler.ps1, which downloads it by its SHA-256 (printed
 # below; Get-Upscaler.ps1 pins it).
 #
@@ -26,7 +26,7 @@ env:
   ESRGAN_COMMIT: 37026f49824c5cf84062e7c6a5dd71445dcf610f   # Real-ESRGAN-ncnn-vulkan, 2022-04-24 (last change)
   NCNN_COMMIT: 7e36d25cb153092ba87a60530455c7376fedf452     # ncnn 20261020
   WEBP_COMMIT: 8ea81561d2fdd382da60f57958741a7c23a18eb6     # libwebp, as Real-ESRGAN-ncnn-vulkan pins it
-  RELEASE_TAG: upscaler-ncnn-20261020
+  RELEASE_TAG: upscaler-ncnn-20261020-2
 
 jobs:
   windows:
@@ -68,15 +68,15 @@ jobs:
           $omp = Get-ChildItem "$env:VCToolsRedistDir\x64" -Recurse -Filter vcomp140.dll | Select-Object -First 1
           if ($omp) { Copy-Item $omp.FullName pkg/ } else { throw "vcomp140.dll not found" }
           Copy-Item tools/upscaler/README.txt pkg/
-          Compress-Archive -Path pkg/* -DestinationPath realesrgan-ncnn-vulkan-ncnn20261020-windows.zip -Force
-          $h = (Get-FileHash realesrgan-ncnn-vulkan-ncnn20261020-windows.zip -Algorithm SHA256).Hash
-          "SHA-256 realesrgan-ncnn-vulkan-ncnn20261020-windows.zip: $h"
+          Compress-Archive -Path pkg/* -DestinationPath realesrgan-ncnn-vulkan-ncnn20261020-2-windows.zip -Force
+          $h = (Get-FileHash realesrgan-ncnn-vulkan-ncnn20261020-2-windows.zip -Algorithm SHA256).Hash
+          "SHA-256 realesrgan-ncnn-vulkan-ncnn20261020-2-windows.zip: $h"
           "### Upscaler zip SHA-256`n``$h``" >> $env:GITHUB_STEP_SUMMARY
 
       - uses: actions/upload-artifact@v4
         with:
           name: upscaler-windows
-          path: realesrgan-ncnn-vulkan-ncnn20261020-windows.zip
+          path: realesrgan-ncnn-vulkan-ncnn20261020-2-windows.zip
 
       - name: Publish (pre-release)
         shell: bash
@@ -88,8 +88,8 @@ jobs:
               --title "Upscaler: Real-ESRGAN ncnn Vulkan with ncnn 20261020" \
               --notes "The picture upscaler for HD textures, built from source by .github/workflows/upscaler.yml (Real-ESRGAN-ncnn-vulkan $ESRGAN_COMMIT, ncnn $NCNN_COMMIT). Downloaded by tools/hd/Get-Upscaler.ps1, which checks its SHA-256. Not a 3DO to PC release."
           # Never replaced once published: Get-Upscaler.ps1 pins its hash (a new build gets a new tag).
-          if gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' | grep -qx realesrgan-ncnn-vulkan-ncnn20261020-windows.zip; then
+          if gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' | grep -qx realesrgan-ncnn-vulkan-ncnn20261020-2-windows.zip; then
             echo "Already published; not replaced."
           else
-            gh release upload "$RELEASE_TAG" realesrgan-ncnn-vulkan-ncnn20261020-windows.zip
+            gh release upload "$RELEASE_TAG" realesrgan-ncnn-vulkan-ncnn20261020-2-windows.zip
           fi

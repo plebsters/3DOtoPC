@@ -607,6 +607,23 @@ public sealed class TexturesWindow : Window
                     catch { }
                     return (bad, null, true);
                 }
+                if (cpu && r.crashed && part.Count > 1)
+                {
+                    // On the processor a retry can't hurt the graphics card: one picture at a time,
+                    // so one picture the upscaler can't take doesn't cost the whole batch.
+                    var retry = r.err != null ? part : r.bad;
+                    log.AppendLine($"  {retry.Count} pictures again, one at a time");
+                    int k = 0, fails = 0;
+                    foreach (var f in retry)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        progress.Report((b + k, $"Trying again one at a time: {++k} of {retry.Count}"));
+                        var one = RunAi(new List<string> { f }, model, true, b, files.Count, null, ct, log);
+                        if (one.err != null || one.bad.Count > 0) { bad.Add(f); ++fails; }
+                    }
+                    if (b == 0 && fails == retry.Count && r.err != null) return (files, r.err, false);   // it doesn't run at all
+                    continue;
+                }
                 if (r.err != null)
                 {
                     if (b == 0) return (files, r.err, false);    // didn't run at all
@@ -635,7 +652,7 @@ public sealed class TexturesWindow : Window
     /// then each result gets the picture's own transparency back and is saved
     /// if it's close to the picture. Returns the pictures that weren't saved,
     /// an error when it didn't run, and the graphics cards it listed.
-    (List<string> bad, string? err, bool lost) RunAi(List<string> files, string model, bool cpu, int doneBefore, int total,
+    (List<string> bad, string? err, bool lost, bool crashed) RunAi(List<string> files, string model, bool cpu, int doneBefore, int total,
                                                     IProgress<(int, string)>? progress, CancellationToken ct, System.Text.StringBuilder log)
     {
         string work = Path.Combine(Path.GetTempPath(), "3do2pc-hd-" + Guid.NewGuid().ToString("N"));
@@ -704,13 +721,16 @@ public sealed class TexturesWindow : Window
                 if (_logged.Add(line)) log.AppendLine(line);      // each message once (a lost device repeats one thousands of times)
             }
             var made = Directory.GetFiles(outDir, "*.png");
-            if (lostNow) { log.AppendLine("  device lost: stopped"); return (files, null, true); }
+            if (lostNow) { log.AppendLine("  device lost: stopped"); return (files, null, true, false); }
+            // Crashed (e.g. 0xC0000005, an access violation: exit code -1073741819).
+            bool crashed = p.ExitCode < 0 || (uint)p.ExitCode >= 0xC0000000u;
+            if (crashed) log.AppendLine($"  the upscaler crashed (exit code {p.ExitCode})");
             if (p.ExitCode != 0 && made.Length == 0)
             {
                 var why = errAll.Split('\n').Select(x => x.Trim()).LastOrDefault(x => x.Length > 0 && !x.EndsWith('%')) ?? $"exit code {p.ExitCode}";
                 if (errAll.Contains("vkCreateInstance", StringComparison.OrdinalIgnoreCase) || errAll.Contains("invalid gpu", StringComparison.OrdinalIgnoreCase))
                     why = "no graphics card with Vulkan found";
-                return (files, why, false);
+                return (files, crashed ? $"the upscaler crashed (exit code {p.ExitCode})" : why, false, crashed);
             }
             int done = 0, good = 0;
             foreach (var (name, s) in src)
@@ -725,7 +745,7 @@ public sealed class TexturesWindow : Window
                 ++done;
             }
             log.AppendLine($"  {good} good, {bad.Count} broken");
-            return (bad, null, false);
+            return (bad, null, false, crashed);
         }
         finally { try { Directory.Delete(work, true); } catch { } }
     }

@@ -15,6 +15,8 @@ shaders from spv/, ncnn's default layer list, no -static-libstdc++ with MSVC.
 One fix to src/main.cpp (Windows): the model's scale was given to swprintf
 "%s" as a std::string object, which is undefined behaviour; now a wide string.
 And the processor path, -g -1 (cpu_path.py): runs without the graphics card.
+The preprocess shaders clamp their reads into the picture (fix_shaders): for
+pictures thinner than the padding they read past the picture's memory.
 Nothing else.
 """
 import os
@@ -29,7 +31,24 @@ SHADERS = ["realesrgan_preproc", "realesrgan_postproc", "realesrgan_preproc_tta"
 VARIANTS = [("", []), ("_fp16s", ["-DNCNN_fp16_storage=1"]), ("_int8s", ["-DNCNN_fp16_storage=1", "-DNCNN_int8_storage=1"])]
 
 
+def fix_shaders(src):
+    # The preprocess shaders mirror at the picture's edges with abs(); for a picture
+    # thinner than the padding (10 pixels: Need for Speed's thin strips) that still
+    # lands outside it and reads past the picture's memory, which a strict graphics
+    # driver can answer by dropping the device. Clamped into the picture afterwards.
+    for s in ("realesrgan_preproc", "realesrgan_preproc_tta"):
+        p = os.path.join(src, s + ".comp")
+        t = open(p, encoding="utf-8").read()
+        old = "    y = (p.h - 1) - abs(y - (p.h - 1));\n"
+        if "clamp(x, 0, p.w - 1)" not in t:
+            if t.count(old) != 1:
+                sys.exit(f"prepare.py: {s}.comp didn't look as expected")
+            t = t.replace(old, old + "    x = clamp(x, 0, p.w - 1);\n    y = clamp(y, 0, p.h - 1);\n")
+            open(p, "w", encoding="utf-8").write(t)
+
+
 def make_spv(src):
+    fix_shaders(src)
     os.makedirs(SPV, exist_ok=True)
     for s in SHADERS:
         for suffix, defs in VARIANTS:
@@ -55,6 +74,7 @@ def fix_main(src):
 
 def patch(src):
     fix_main(src)
+    fix_shaders(src)   # the sources match spv/ (made from the fixed ones)
     sys.path.insert(0, HERE)
     import cpu_path
     cpu_path.add_cpu(src)

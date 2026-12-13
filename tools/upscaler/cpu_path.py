@@ -84,8 +84,11 @@ int RealESRGAN::process_cpu(const ncnn::Mat& inimage, ncnn::Mat& outimage) const
                 int pad_left = std::max(prepadding - xi * TILE_SIZE_X, 0);
                 int pad_right = std::max(std::min((xi + 1) * TILE_SIZE_X + prepadding - w, prepadding), 0);
 
+                // Edge pixels repeated (BORDER_REPLICATE), as the Vulkan path's shader clamps:
+                // mirroring (realsr's BORDER_REFLECT) reads outside a picture thinner than the
+                // padding (Need for Speed's 4-pixel strips) and crashed the upscaler.
                 ncnn::Mat in_tile_padded;
-                ncnn::copy_make_border(in_tile, in_tile_padded, pad_top, pad_bottom, pad_left, pad_right, 2, 0.f, net.opt);
+                ncnn::copy_make_border(in_tile, in_tile_padded, pad_top, pad_bottom, pad_left, pad_right, 1, 0.f, net.opt);
                 in_tile = in_tile_padded;
             }
 
