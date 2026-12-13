@@ -69,6 +69,12 @@ TDO_API int32_t tdo_extract_disc(const char* disc_path, const char* dest_dir, td
 TDO_API int32_t tdo_unpack_disc(const char* packed_path, const char* dest_dir, char* image_buf, int32_t image_len,
                                 tdo_log_cb log, void* user);
 
+/* HD texture packs: the pictures in a converted game's disc files (standard
+   cel and animation files, and games' own formats it knows) into
+   <game_dir>\textures\dump, named as the game names them when it draws them.
+   Returns how many new pictures were saved, or -1 (reason logged). */
+TDO_API int32_t tdo_collect_textures(const char* game_dir, tdo_log_cb log, void* user);
+
 TDO_API int32_t tdo_find_cover(const char* disc_path, const char* out_png, char* source_buf, int32_t source_len);
 
 /* Describes the compiler that would be used, e.g. "Bundled LLVM (C:\...\clang-cl.exe)".

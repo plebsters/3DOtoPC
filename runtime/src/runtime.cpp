@@ -894,6 +894,10 @@ int Runtime::run(Platform* platform) {
         std::string err;
         if (!save_state((state_dir / "resume.state").u8string(), err)) log("resume state: %s", err.c_str());
     }
+    if (hd_ && hd_->has_pack() && hd_->drawn_hd + hd_->drawn_plain)
+        log("HD textures: %llu of %llu cels drawn at 2x-4x had a replacement (%.0f%%)", (unsigned long long)hd_->drawn_hd,
+            (unsigned long long)(hd_->drawn_hd + hd_->drawn_plain), 100.0 * double(hd_->drawn_hd) / double(hd_->drawn_hd + hd_->drawn_plain));
+    if (hd_ && hd_->dumping()) log("HD textures: %zu new pictures saved to textures\\dump\\", hd_->dumped());
     if (os) {
         const std::string verdict = os->write_report(crashed ? "crashed" : cpu.halted ? "exited" : "stopped", screen_change_frame_);
         log("diagnosis: %s", verdict.c_str());

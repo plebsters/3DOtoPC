@@ -109,6 +109,24 @@ public partial class MainWindow
         Rescan();
     }
 
+    /// Updates one game (the HD textures window: a game an older version made
+    /// can't use a pack). True when it worked.
+    internal async System.Threading.Tasks.Task<bool> UpdateOne(Game g)
+    {
+        if (_updating || string.Equals(_runningFolder, g.Folder, StringComparison.OrdinalIgnoreCase)) return false;
+        _updating = true; _updatingFolder = g.Folder;
+        StatusText.Text = $"Updating {g.Name}…";
+        int code = await System.Threading.Tasks.Task.Run(() => RebuildGame(g, Path.Combine(g.Folder, "update.log")));
+        if (code == 0) try { if (File.Exists(g.ResumePath)) File.Delete(g.ResumePath); } catch { }
+        _updating = false; _updatingFolder = null;
+        StatusText.Text = code == 0 ? $"{g.Name} updated." : $"{g.Name} couldn't be updated (see update.log in its folder).";
+        Rescan(g.Folder);
+        return code == 0;
+    }
+
+    internal string? InstalledBuildId() => BuildId();
+    internal static string CliExe => CliPath;
+
     /// Converts one game again from its own folder; the CLI's exit code.
     static int RebuildGame(Game g, string logPath)
     {

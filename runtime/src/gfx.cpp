@@ -2,6 +2,7 @@
 // CEL engine (data unpacker, pixel decoder, pixel processor, projector).
 #include "tdort/gfx.h"
 #include "hd_textures.h"
+#include "tdort/cel_image.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -216,6 +217,7 @@ struct HiRow {
     // the cel's size in its own pixels (the replacement covers all of it).
     const HdTex* tex = nullptr;
     uint16_t tex_row = 0, tex_w = 1, tex_h = 1;
+    uint16_t tex_k[3] = {256, 256, 256};  // shading of the replacement per channel, in 256ths
 };
 struct HiPix { uint16_t col, color; uint8_t bits, amv_r, amv_g, amv_b; };   // bits: 1 pmode, 2 msb, 4-8 b0
 
@@ -619,6 +621,15 @@ static void hi_raster_row(const HiRow& r, const HiPix* pix, uint16_t* hi, int W,
         // The replacement's colour at finer pixel (xx, yy), as a 3DO pixel
         // (bilinear); false: transparent there.
         static const bool hd_bilinear = std::getenv("TDORT_HD_BILINEAR") != nullptr;
+        // The game's colours darker or tinted than the replacement's: the same per channel.
+        const bool shaded = r.tex_k[0] != 256 || r.tex_k[1] != 256 || r.tex_k[2] != 256;
+        auto shade = [&](uint16_t c) -> uint16_t {
+            if (!shaded) return c;
+            const uint32_t rr = std::min<uint32_t>(31, (((c >> 10) & 31u) * r.tex_k[0] + 128) >> 8);
+            const uint32_t gg = std::min<uint32_t>(31, (((c >> 5) & 31u) * r.tex_k[1] + 128) >> 8);
+            const uint32_t bb = std::min<uint32_t>(31, ((c & 31u) * r.tex_k[2] + 128) >> 8);
+            return uint16_t((rr << 10) | (gg << 5) | bb);
+        };
         auto tex_at = [&](int xx, int yy, uint16_t& out) -> bool {
             const float u = std::clamp(t_u0 + float(xx) * t_dux + float(yy) * t_duy, t_ulo, t_uhi);
             const float v = std::clamp(t_v0 + float(xx) * t_dvx + float(yy) * t_dvy, t_vlo, t_vhi);
@@ -626,7 +637,7 @@ static void hi_raster_row(const HiRow& r, const HiPix* pix, uint16_t* hi, int W,
                 const int sx = std::clamp(int(u + 0.5f), 0, tx->w - 1), sy = std::clamp(int(v + 0.5f), 0, tx->h - 1);
                 const uint16_t c = tx->c555[size_t(sy) * size_t(tx->w) + size_t(sx)];
                 if (c == 0xFFFF) return false;
-                out = c;
+                out = shade(c);
                 return true;
             }
             const int x0 = int(std::floor(u)), y0 = int(std::floor(v));
@@ -640,7 +651,7 @@ static void hi_raster_row(const HiRow& r, const HiPix* pix, uint16_t* hi, int W,
             if (tx->opaque) {
                 auto ch = [&](int sh) { return (int((c00 >> sh) & 255) * w00 + int((c01 >> sh) & 255) * w01 +
                                                 int((c10 >> sh) & 255) * w10 + int((c11 >> sh) & 255) * w11) >> 19; };   // 5 bits
-                out = uint16_t((ch(16) << 10) | (ch(8) << 5) | ch(0));
+                out = shade(uint16_t((ch(16) << 10) | (ch(8) << 5) | ch(0)));
                 return true;
             }
             const int a00 = int(c00 >> 24) * w00, a01 = int(c01 >> 24) * w01, a10 = int(c10 >> 24) * w10, a11 = int(c11 >> 24) * w11;
@@ -648,7 +659,7 @@ static void hi_raster_row(const HiRow& r, const HiPix* pix, uint16_t* hi, int W,
             if (at < 128LL * 65536) return false;
             auto ch = [&](int sh) { return int((int64_t((c00 >> sh) & 255) * a00 + int64_t((c01 >> sh) & 255) * a01 +
                                                 int64_t((c10 >> sh) & 255) * a10 + int64_t((c11 >> sh) & 255) * a11) / at) >> 3; };
-            out = uint16_t((ch(16) << 10) | (ch(8) << 5) | ch(0));
+            out = shade(uint16_t((ch(16) << 10) | (ch(8) << 5) | ch(0)));
             return true;
         };
         // Write one finer pixel: the replacement's colour through the pixel processor.
@@ -1390,51 +1401,66 @@ void Gfx::draw_one(const CelTarget& t, uint32_t src) {
     const bool turned_rect = !old_turned && r_.hddx == 0 && r_.hddy == 0 && r_.hdx == 0 && r_.vdy == 0;
     const bool mapped = !turned_rect && (r_.hdy != 0 || r_.vdx != 0 || r_.hddx != 0 || r_.hddy != 0);
 
-    // HD texture pack: the cel's fingerprint (its data, format and colour
-    // table), the replacement to draw at scale 2..4, and in dump mode the
-    // picture as the console sees it.
+    // HD texture pack (hd_textures.h, tdort/cel_image.h): the picture's name
+    // from its data and format; a replacement drawn with the colours it was
+    // made from is used as it is, one drawn with them darker or tinted is
+    // shaded to match (hd_k), and one drawn in other colours altogether is
+    // another picture (its name with its colours). In dump mode each new
+    // picture is saved as the console shows it.
     const HdTex* hd_tex = nullptr;
     uint64_t hd_key = 0;
     int hd_w = 1;
     bool hd_dump = false;
+    uint16_t hd_k[3] = {256, 256, 256};
+    uint16_t hd_cols[32];
+    int hd_ncols = 0;
+    int hd_row0 = 0, hd_tw = 1, hd_th = 1;     // the replacement: this cel's first row in it, and its size in pixels
     std::vector<uint32_t> hd_img;
-    if (hd_ && (hd_->dumping() || (cur_ >= 0 && hd_->has_pack() && hd_->enabled))) {
-        static const bool old_pskip_k = std::getenv("TDORT_OLD_PACKED_SKIPX") != nullptr;
-        uint32_t end = src;
-        if (packed) {                     // walk the rows: the data's length, and the widest row
-            uint32_t ra = src;
-            for (int r = 0; r < rows && ra < kRamEnd - 4; ++r) {
-                const uint32_t hdr = rd32(mem_, ra);
-                const uint32_t off = bpp >= 8 ? ((hdr >> 16) & 0x3FF) : (hdr >> 24);
-                const uint32_t nx = ra + (off + 2) * 4;
-                uint64_t bit = uint64_t(ra) * 8 + (bpp >= 8 ? 16 : 8);
-                const uint64_t e = uint64_t(nx) * 8;
-                int col = 0;
-                while (bit + 2 <= e && col < 2048) {
-                    const uint32_t type = bits_at(mem_, bit, 2); bit += 2;
-                    if (type == 0) break;
-                    const int count = int(bits_at(mem_, bit, 6)) + 1; bit += 6;
-                    col += count;
-                    if (type == 1) bit += uint64_t(count) * uint64_t(bpp);
-                    else if (type == 3) bit += uint64_t(bpp);
+    if (hd_ && src < kRamEnd && (hd_->dumping() || (cur_ >= 0 && hd_->has_pack() && hd_->enabled))) {
+        const cel::Format cf = cel::format(flags, r_.pre0, r_.pre1);
+        const cel::Extent ce = cel::extent(cf, &mem_.ram[src], kRamEnd - src);
+        if (ce.ok) {
+            hd_w = ce.w;
+            const uint64_t base = cel::base_key(cf, &mem_.ram[src], ce);
+            hd_ncols = cel::palette(cf, r_.plut, hd_cols);
+            const uint64_t full = hd_ncols ? cel::full_key(base, hd_cols, hd_ncols) : base;
+            hd_key = base;
+            hd_tw = hd_w; hd_th = rows;
+            std::vector<uint64_t> row_keys;          // worked out only when needed
+            auto rows_of = [&]() -> const std::vector<uint64_t>& {
+                if (row_keys.empty() && !cf.lrform && rows >= 2) row_keys = cel::row_keys(cf, &mem_.ram[src], ce);
+                return row_keys;
+            };
+            if (cur_ >= 0) {
+                if (hd_ncols && (hd_tex = hd_->find(full))) {}                  // this very version has its own
+                else if ((hd_tex = hd_->find(base)) && hd_ncols && hd_tex->ref.size() == size_t(hd_ncols) &&
+                         !cel::palette_scale(hd_tex->ref.data(), hd_cols, hd_ncols, hd_k))
+                    hd_tex = nullptr;                                            // other colours: not this replacement
+                // Some rows of a bigger picture (a wall partly hidden): its replacement, from that row on.
+                uint64_t parent = 0; int first = 0;
+                if (!hd_tex && hd_->has_rows(true) && hd_->find_rows(rows_of(), true, parent, first)) {
+                    const HdTex* t = hd_->find(parent);
+                    if (t && t->src_w > 0 && t->src_h > 0 &&
+                        (!hd_ncols || t->ref.size() != size_t(hd_ncols) || cel::palette_scale(t->ref.data(), hd_cols, hd_ncols, hd_k))) {
+                        hd_tex = t; hd_row0 = first; hd_tw = t->src_w; hd_th = t->src_h;
+                    }
                 }
-                hd_w = std::max(hd_w, col - (old_pskip_k ? 0 : skipx));
-                ra = nx;
             }
-            end = ra;
-        } else {
-            end = src + uint32_t(lrform ? rows / 2 : rows) * stride;
-            hd_w = std::max(1, width - skipx);
+            if (cur_ >= 0 && hd_->has_pack()) ++(hd_tex ? hd_->drawn_hd : hd_->drawn_plain);
+            if (hd_->dumping()) {
+                uint64_t parent = 0; int first = 0;
+                const bool part = hd_->has_rows(false) && hd_->find_rows(rows_of(), false, parent, first) && parent != base;
+                if (part) {}                         // rows of a picture already dumped: nothing new
+                else if (hd_->want_dump(base)) { hd_dump = true; hd_key = base; if (!rows_of().empty()) hd_->dump_rows(base, rows_of(), hd_w, rows); }
+                else if (hd_ncols) {      // seen before: in other colours altogether, it is another picture
+                    uint16_t k[3];
+                    const std::vector<uint16_t>* ref = hd_->dumped_colours(base);
+                    if (ref && ref->size() == size_t(hd_ncols) && !cel::palette_scale(ref->data(), hd_cols, hd_ncols, k) &&
+                        hd_->want_dump(full)) { hd_dump = true; hd_key = full; }
+                }
+                if (hd_dump) hd_img.assign(size_t(hd_w) * size_t(rows), 0u);
+            }
         }
-        uint64_t h = 1469598103934665603ull;
-        auto mix = [&](uint32_t v) { for (int k = 0; k < 4; ++k) { h ^= (v >> (k * 8)) & 0xFF; h *= 1099511628211ull; } };
-        mix(uint32_t(bpp) | (packed ? 0x100u : 0) | (uncoded ? 0x200u : 0) | (lrform ? 0x400u : 0) | (uint32_t(skipx) << 16));
-        mix(uint32_t(rows)); mix(uint32_t(hd_w));
-        for (uint32_t a = src; a < end && a < kRamEnd; ++a) { h ^= mem_.ram[a]; h *= 1099511628211ull; }
-        if (!uncoded) for (int i = 0; i < 32; ++i) mix(r_.plut[i]);
-        hd_key = h;
-        if (cur_ >= 0) hd_tex = hd_->find(hd_key);
-        if (hd_->want_dump(hd_key)) { hd_dump = true; hd_img.assign(size_t(hd_w) * size_t(rows), 0u); }
     }
     uint32_t row_addr = src;
     for (int row = 0; row < rows; ++row) {
@@ -1448,7 +1474,10 @@ void Gfx::draw_one(const CelTarget& t, uint32_t src) {
                                     int16_t(std::clamp(t.clip_w, 0, 32000)), int16_t(std::clamp(t.clip_h, 0, 32000)),
                                     r_.pixc, r_.flags, uint32_t(hp.pix.size()), 0, uint8_t(scale_)});
             hrow = &hp.rows.back();
-            if (hd_tex) { hrow->tex = hd_tex; hrow->tex_row = uint16_t(row); hrow->tex_w = uint16_t(hd_w); hrow->tex_h = uint16_t(rows); }
+            if (hd_tex) {
+                hrow->tex = hd_tex; hrow->tex_row = uint16_t(hd_row0 + row); hrow->tex_w = uint16_t(hd_tw); hrow->tex_h = uint16_t(hd_th);
+                hrow->tex_k[0] = hd_k[0]; hrow->tex_k[1] = hd_k[1]; hrow->tex_k[2] = hd_k[2];
+            }
         }
         auto emit = [&](int col, uint32_t raw) {
             ++src_pixels;
@@ -1520,7 +1549,7 @@ void Gfx::draw_one(const CelTarget& t, uint32_t src) {
         }
         ox = nox; oy = noy; hx = nhx; hy = nhy;
     }
-    if (hd_dump) hd_->dump(hd_key, hd_img, hd_w, rows);
+    if (hd_dump) hd_->dump(hd_key, hd_img, hd_w, rows, hd_cols, hd_ncols);
     // The corner engine leaves its position after the last row: the next cel
     // starts there unless its CCB loads a new one (YOXY).
     r_.xpos = int32_t(ox >> 4); r_.ypos = int32_t(oy >> 4);

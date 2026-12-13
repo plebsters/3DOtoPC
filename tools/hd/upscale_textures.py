@@ -1,9 +1,9 @@
 """Make an HD texture pack from a game's dumped pictures, with an AI upscaler.
 
-   1. Play the game with a folder  textures\\dump  next to its .exe (make it, or
-      start the game with TDORT_DUMP_TEXTURES=1). Every picture the game draws
-      is saved there once, as <fingerprint>.png. Visit the places you want
-      covered: only pictures that were drawn are dumped.
+   1. Collect the pictures into  textures\\dump  next to the game's .exe:
+        "3DO to PC CLI" textures <game folder>    reads the ones in the disc files;
+      and/or play the game with that folder there (or TDORT_DUMP_TEXTURES=1):
+      every new picture the game draws is saved, as <fingerprint>.png.
    2. Upscale them into the pack (textures\\ next to the .exe):
 
         python upscale_textures.py <game>\\textures\\dump <game>\\textures --model EDSR_x4.pb
@@ -23,6 +23,7 @@ The pictures are the game's own art: keep packs made from your discs to yourself
 """
 import argparse
 import os
+import shutil
 import sys
 import time
 
@@ -73,6 +74,13 @@ def main():
             ua = cv2.resize(alpha, (up.shape[1], up.shape[0]), interpolation=cv2.INTER_CUBIC)
             ua = np.where(ua >= 128, 255, 0).astype(np.uint8)
         cv2.imwrite(out, np.dstack([up, ua]))
+        # The colours (.plut) and rows (.rows) the dump keeps beside a picture
+        # go into the pack too: with them the game finds the picture when it
+        # draws it shaded or cropped.
+        for ext in (".plut", ".rows"):
+            side = os.path.join(a.dump, f[:-4] + ext)
+            if os.path.exists(side):
+                shutil.copyfile(side, os.path.join(a.pack, f[:-4] + ext))
         done += 1
         print(f"{i + 1}/{len(names)} {f}", flush=True)
     print(f"{done} pictures upscaled in {time.time() - t0:.0f} s into {a.pack}")

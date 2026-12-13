@@ -1,13 +1,18 @@
-// TexturesWindow.cs - make an HD texture pack for one game, on this PC.
+// TexturesWindow.cs - make an HD texture pack for one game, on this PC, in
+// one click: right-click a game in the launcher, "HD textures...".
 //
-//   1. Collect: while textures\dump exists next to the game, the game saves
-//      every picture it draws there, once (see runtime/src/hd_textures.h).
-//      "Play and collect" makes the folder and starts the game.
-//   2. Upscale: each collected picture 4x into textures\ with Real-ESRGAN
-//      (upscaler\ next to the launcher, on the graphics card through Vulkan),
-//      or a built-in smooth or pixel-doubled enlargement when there is no
-//      upscaler or graphics card. Transparent parts stay transparent.
-//   3. Play at Detail 2x-4x (F12); the pause menu's "HD textures" compares.
+//   Make an HD texture pack:
+//     0. a game an older 3DO to PC made is updated first (it couldn't show a pack);
+//     1. the pictures in the game's disc files are read ("3DO to PC CLI" textures:
+//        standard cel and animation files, and formats of games it knows) into
+//        textures\dump, named as the game names them when it draws them;
+//     2. each is upscaled 4x into textures\ with Real-ESRGAN (upscaler\ next to
+//        the launcher, on the graphics card through Vulkan), or a built-in smooth
+//        enlargement without one; letters and dots are left as they are.
+//   Then: play at Detail 4x. Optional: "Play and collect more" (while
+//   textures\dump exists the game saves each new picture it draws there),
+//   then "Upscale the new pictures". More options: the style, redoing, the
+//   pictures with the game's version beside the pack's, deleting the pack.
 // Everything stays on this PC: the pictures are the game's own art.
 using System;
 using System.Collections.Generic;
@@ -27,75 +32,112 @@ public sealed class TexturesWindow : Window
 {
     readonly Game _game;
     readonly Action<Game> _play;
-    readonly string _tex, _dump, _kept;
+    readonly MainWindow _main;
+    readonly string _tex, _dump;
     static readonly string UpscalerDir = Path.Combine(AppContext.BaseDirectory, "upscaler");
     static string UpscalerExe => Path.Combine(UpscalerDir, "realesrgan-ncnn-vulkan.exe");
+    const int TinyPixels = 256;            // pictures smaller than 16x16 (letters, dots) stay as they are
 
-    readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 10) };
-    readonly Button _collect = new() { Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(0, 0, 8, 0) };
-    readonly Button _stopCollect = new() { Content = "Stop collecting", Padding = new Thickness(12, 6, 12, 6) };
-    readonly ComboBox _style = new() { Width = 300, Margin = new Thickness(0, 0, 8, 0) };
-    readonly CheckBox _redo = new() { Content = "Redo pictures already in the pack", Margin = new Thickness(0, 6, 0, 0) };
-    readonly Button _upscale = new() { Padding = new Thickness(14, 6, 14, 6), FontWeight = FontWeights.SemiBold };
-    readonly ProgressBar _bar = new() { Height = 14, Margin = new Thickness(0, 8, 0, 0), Visibility = Visibility.Collapsed };
-    readonly TextBlock _progress = new() { Foreground = Brushes.Gray, Margin = new Thickness(0, 4, 0, 0) };
-    readonly ListBox _list = new() { Height = 260 };
+    static readonly SolidColorBrush Accent = new(Color.FromRgb(0xE0, 0xB0, 0x40));
+    readonly Border _oldBanner = new() { Background = new SolidColorBrush(Color.FromRgb(0xFF, 0xF1, 0xD0)), Padding = new Thickness(10), Margin = new Thickness(0, 10, 0, 0), CornerRadius = new CornerRadius(6) };
+    readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0), FontSize = 13 };
+    readonly Button _make = new() { Padding = new Thickness(22, 10, 22, 10), FontSize = 15, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 12, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
+    readonly TextBlock _step = new() { Margin = new Thickness(0, 10, 0, 0), FontWeight = FontWeights.SemiBold };
+    readonly ProgressBar _bar = new() { Height = 16, Margin = new Thickness(0, 6, 0, 0) };
+    readonly TextBlock _progress = new() { Foreground = Brushes.Gray, Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap };
+    readonly StackPanel _working = new() { Visibility = Visibility.Collapsed };
+    readonly Border _done = new() { Background = new SolidColorBrush(Color.FromRgb(0xE6, 0xF4, 0xE6)), Padding = new Thickness(12), Margin = new Thickness(0, 12, 0, 0), CornerRadius = new CornerRadius(6), Visibility = Visibility.Collapsed };
+    readonly TextBlock _doneText = new() { TextWrapping = TextWrapping.Wrap };
+    readonly CheckBox _set4x = new() { Content = "Set the detail to 4× for me (all games; F12 changes it back)", IsChecked = true, Margin = new Thickness(0, 8, 0, 0) };
+    readonly Button _collectMore = new() { Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(0, 6, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
+    readonly ComboBox _style = new() { Width = 360, Margin = new Thickness(0, 0, 8, 0) };
+    readonly CheckBox _redo = new() { Content = "Redo pictures already in the pack (another style)", Margin = new Thickness(0, 6, 0, 0) };
+    readonly CheckBox _tiny = new() { Content = "Upscale letters and dots too (smaller than 16×16; they usually look best as they are)", Margin = new Thickness(0, 4, 0, 0) };
+    readonly ListBox _list = new() { Height = 230 };
     readonly Image _before = new() { Stretch = Stretch.Uniform }, _after = new() { Stretch = Stretch.Uniform };
     readonly Button _removePack = new() { Content = "Delete the pack", Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 8, 0) };
     CancellationTokenSource? _cancel;
     Process? _proc;
+    bool _busy;
 
     enum Style { Detailed, Drawn, Fast, Smooth, Pixels }
     static readonly (Style s, string label, string? model)[] Styles =
     {
-        (Style.Detailed, "Detailed: AI upscaling (walls, photos, painted art)", "realesrgan-x4plus"),
-        (Style.Drawn, "Drawn art: AI upscaling for cartoons and sprites", "realesrgan-x4plus-anime"),
-        (Style.Fast, "Fast: lighter AI upscaling", "realesr-animevideov3"),
+        (Style.Detailed, "Detailed: AI (walls, photos, painted art) - recommended", "realesrgan-x4plus"),
+        (Style.Drawn, "Drawn art: AI for cartoons and sprites", "realesrgan-x4plus-anime"),
+        (Style.Fast, "Fast: lighter AI", "realesr-animevideov3"),
         (Style.Smooth, "Smooth: no AI (works without a graphics card)", null),
         (Style.Pixels, "Pixel-doubled: looks like no pack (a check)", null),
     };
 
-    public TexturesWindow(Game game, Action<Game> play)
+    public TexturesWindow(Game game, Action<Game> play, MainWindow main)
     {
-        _game = game; _play = play;
+        _game = game; _play = play; _main = main;
         _tex = Path.Combine(game.Folder, "textures");
         _dump = Path.Combine(_tex, "dump");
-        _kept = Path.Combine(_tex, "collected");      // collected pictures while not collecting
         Title = $"HD textures · {game.Name}";
-        Width = 820; SizeToContent = SizeToContent.Height; ResizeMode = ResizeMode.CanMinimize;
+        Width = 760; SizeToContent = SizeToContent.Height; ResizeMode = ResizeMode.CanMinimize;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         FontFamily = new FontFamily("Segoe UI");
         try { Icon = BitmapFrame.Create(new Uri("pack://application:,,,/3do2pc.ico")); } catch { }
 
-        var root = new StackPanel { Margin = new Thickness(16) };
-        root.Children.Add(new TextBlock { Text = "HD textures for " + game.Name, FontSize = 18, FontWeight = FontWeights.SemiBold });
+        var root = new StackPanel { Margin = new Thickness(20) };
+        root.Children.Add(new TextBlock { Text = "HD textures for " + game.Name, FontSize = 20, FontWeight = FontWeights.SemiBold });
         root.Children.Add(new TextBlock
         {
-            Text = "Finer pictures for the game's walls, sprites and menus, shown when you play at Detail 2× or more (F12). " +
-                   "Made here on your PC from the game's own pictures: keep the pack to yourself.",
-            TextWrapping = TextWrapping.Wrap, Foreground = Brushes.Gray, Margin = new Thickness(0, 2, 0, 0),
+            Text = "Sharper, more detailed walls, sprites and menus, made from the game's own pictures by an AI upscaler here on your PC. " +
+                   "You see them when the game draws at 4× detail.",
+            TextWrapping = TextWrapping.Wrap, Foreground = Brushes.DimGray, Margin = new Thickness(0, 4, 0, 0),
         });
+
+        var oldPanel = new StackPanel();
+        oldPanel.Children.Add(new TextBlock
+        {
+            Text = "This game was made by an older version of 3DO to PC, which can't show HD textures. It will be updated first " +
+                   "(a few minutes; its saves are kept).",
+            TextWrapping = TextWrapping.Wrap,
+        });
+        _oldBanner.Child = oldPanel;
+        root.Children.Add(_oldBanner);
         root.Children.Add(_status);
+        root.Children.Add(_make);
 
-        root.Children.Add(Heading("1.  Collect the game's pictures"));
-        root.Children.Add(Note("Play the parts you want covered. Each picture the game shows is saved once (it costs nothing you'd notice)."));
-        var row1 = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
-        row1.Children.Add(_collect); row1.Children.Add(_stopCollect);
-        root.Children.Add(row1);
+        _working.Children.Add(_step);
+        _working.Children.Add(_bar);
+        _working.Children.Add(_progress);
+        root.Children.Add(_working);
 
-        root.Children.Add(Heading("2.  Upscale them"));
+        var donePanel = new StackPanel();
+        donePanel.Children.Add(new TextBlock { Text = "Your pack is ready", FontSize = 15, FontWeight = FontWeights.SemiBold });
+        donePanel.Children.Add(_doneText);
+        donePanel.Children.Add(_set4x);
+        var play = new Button { Content = "▶  Play now", Padding = new Thickness(18, 7, 18, 7), Margin = new Thickness(0, 10, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, FontWeight = FontWeights.SemiBold, Background = Accent };
+        play.Click += (_, _) => { if (_set4x.IsChecked == true) SetDetail4x(); _play(_game); };
+        donePanel.Children.Add(play);
+        _done.Child = donePanel;
+        root.Children.Add(_done);
+
+        root.Children.Add(new TextBlock { Text = "Want more of the game covered?", FontSize = 14, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 18, 0, 0) });
+        root.Children.Add(new TextBlock
+        {
+            Text = "Some pictures are only made while the game runs. Play with collecting on: every new picture the game shows is saved " +
+                   "(you won't notice it). Then come back here and press the button above to upscale the new ones.",
+            TextWrapping = TextWrapping.Wrap, Foreground = Brushes.DimGray,
+        });
+        root.Children.Add(_collectMore);
+
+        var more = new Expander { Header = "More options", Margin = new Thickness(0, 16, 0, 0) };
+        var mp = new StackPanel { Margin = new Thickness(4, 6, 0, 0) };
         foreach (var st in Styles) _style.Items.Add(new ComboBoxItem { Content = st.label, Tag = st.s });
         _style.SelectedIndex = 0;
-        var row2 = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
-        row2.Children.Add(_style); row2.Children.Add(_upscale);
-        root.Children.Add(row2);
-        root.Children.Add(_redo);
-        root.Children.Add(_bar);
-        root.Children.Add(_progress);
-
-        root.Children.Add(Heading("3.  Look at them"));
-        var grid = new Grid { Margin = new Thickness(0, 6, 0, 0) };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(250) });
+        var sr = new StackPanel { Orientation = Orientation.Horizontal };
+        sr.Children.Add(new TextBlock { Text = "Style:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
+        sr.Children.Add(_style);
+        mp.Children.Add(sr);
+        mp.Children.Add(_redo);
+        mp.Children.Add(_tiny);
+        var grid = new Grid { Margin = new Thickness(0, 10, 0, 0) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(230) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         var dark = new SolidColorBrush(Color.FromRgb(0x20, 0x20, 0x29));
@@ -104,80 +146,94 @@ public sealed class TexturesWindow : Window
             var g = new Grid();
             g.Children.Add(img);
             g.Children.Add(new TextBlock { Text = label, Foreground = Brushes.LightGray, Margin = new Thickness(6, 4, 0, 0), VerticalAlignment = VerticalAlignment.Top });
-            return new Border { Background = dark, Margin = new Thickness(8, 0, 0, 0), Height = 260, Child = g };
+            return new Border { Background = dark, Margin = new Thickness(8, 0, 0, 0), Height = 230, Child = g };
         }
         RenderOptions.SetBitmapScalingMode(_before, BitmapScalingMode.NearestNeighbor);
         RenderOptions.SetBitmapScalingMode(_after, BitmapScalingMode.HighQuality);
         var p1 = Pane(_before, "The game's"); var p2 = Pane(_after, "The pack's");
         Grid.SetColumn(p1, 1); Grid.SetColumn(p2, 2);
         grid.Children.Add(_list); grid.Children.Add(p1); grid.Children.Add(p2);
-        root.Children.Add(grid);
-
-        var bottom = new DockPanel { Margin = new Thickness(0, 14, 0, 0), LastChildFill = false };
+        mp.Children.Add(grid);
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
         var open = new Button { Content = "Open the folder", Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 8, 0) };
-        var close = new Button { Content = "Close", Padding = new Thickness(16, 6, 16, 6), IsCancel = true };
         open.Click += (_, _) => { Directory.CreateDirectory(_tex); Process.Start(new ProcessStartInfo("explorer.exe", $"\"{_tex}\"") { UseShellExecute = true }); };
-        close.Click += (_, _) => Close();
-        var left = new StackPanel { Orientation = Orientation.Horizontal };
-        left.Children.Add(open); left.Children.Add(_removePack);
-        DockPanel.SetDock(left, Dock.Left); DockPanel.SetDock(close, Dock.Right);
-        bottom.Children.Add(left); bottom.Children.Add(close);
-        root.Children.Add(bottom);
-        Content = root;
+        row.Children.Add(open); row.Children.Add(_removePack);
+        mp.Children.Add(row);
+        more.Content = mp;
+        root.Children.Add(more);
 
-        _collect.Click += (_, _) => Collect();
-        _stopCollect.Click += (_, _) => StopCollecting();
-        _upscale.Click += async (_, _) => await UpscaleClick();
+        var close = new Button { Content = "Close", Padding = new Thickness(16, 6, 16, 6), IsCancel = true, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
+        close.Click += (_, _) => Close();
+        root.Children.Add(close);
+        Content = new ScrollViewer { Content = root, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = SystemParameters.WorkArea.Height - 40 };
+
+        _make.Click += async (_, _) => await MakeClick();
+        _collectMore.Click += (_, _) => CollectMore();
         _removePack.Click += (_, _) => RemovePack();
         _list.SelectionChanged += (_, _) => ShowPreview();
-        Activated += (_, _) => { if (_cancel == null) Refresh(); };   // back from playing: new pictures
-        Closing += (_, e) => { if (_cancel != null) { _cancel.Cancel(); try { _proc?.Kill(true); } catch { } } };
+        _redo.Checked += (_, _) => Refresh(); _redo.Unchecked += (_, _) => Refresh();
+        _tiny.Checked += (_, _) => Refresh(); _tiny.Unchecked += (_, _) => Refresh();
+        Activated += (_, _) => { if (!_busy) Refresh(); };   // back from playing: new pictures
+        Closing += (_, _) => { _cancel?.Cancel(); try { _proc?.Kill(true); } catch { } };
         Refresh();
     }
 
-    static TextBlock Heading(string t) => new() { Text = t, FontSize = 14, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 12, 0, 0) };
-    static TextBlock Note(string t) => new() { Text = t, TextWrapping = TextWrapping.Wrap, Foreground = Brushes.Gray };
+    // ---- state -------------------------------------------------------------------
 
-    bool Collecting => Directory.Exists(_dump);
-    string? SourceDir => Directory.Exists(_dump) ? _dump : Directory.Exists(_kept) ? _kept : null;
-    List<string> Collected() => SourceDir is { } d ? Directory.GetFiles(d, "*.png").OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList() : new();
+    bool Outdated()
+    {
+        string? id = _main.InstalledBuildId();
+        if (id == null) return false;
+        try
+        {
+            string cfg = Path.Combine(_game.Folder, "game.cfg");
+            if (File.Exists(cfg))
+                foreach (var l in File.ReadLines(cfg))
+                    if (l.StartsWith("converter=", StringComparison.Ordinal)) return l[10..].Trim() != id;
+        }
+        catch { }
+        return true;
+    }
+    List<string> Collected() => Directory.Exists(_dump) ? Directory.GetFiles(_dump, "*.png").OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList() : new();
     HashSet<string> InPack() => Directory.Exists(_tex)
         ? Directory.GetFiles(_tex, "*.png").Select(f => Path.GetFileName(f)).ToHashSet(StringComparer.OrdinalIgnoreCase)
         : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    static bool IsTiny(string png)
+    {
+        try { var d = BitmapDecoder.Create(new Uri(png), BitmapCreateOptions.DelayCreation, BitmapCacheOption.None); var f = d.Frames[0]; return f.PixelWidth * f.PixelHeight < TinyPixels || f.PixelWidth < 4 || f.PixelHeight < 4; }
+        catch { return true; }
+    }
+    List<string> ToDo(List<string> got, HashSet<string> pack) =>
+        got.Where(f => (_redo.IsChecked == true || !pack.Contains(Path.GetFileName(f))) && (_tiny.IsChecked == true || !IsTiny(f))).ToList();
 
     void Refresh()
     {
         var got = Collected();
         var pack = InPack();
-        int todo = got.Count(f => !pack.Contains(Path.GetFileName(f)));
-        bool ai = File.Exists(UpscalerExe);
-        _status.Text = $"Pictures collected: {got.Count}.  In the pack: {pack.Count}.  Not upscaled yet: {todo}." +
-                       (Collecting ? "  Collecting is on: playing adds pictures." : "") +
-                       (ai ? "" : "  (The AI upscaler isn't installed here: Smooth and Pixel-doubled still work.)");
-        _collect.Content = Collecting ? "Play (collecting)" : "Play and collect";
-        _stopCollect.Visibility = Collecting ? Visibility.Visible : Visibility.Collapsed;
-        _upscale.Content = _redo.IsChecked == true ? $"Upscale all {got.Count}" : todo > 0 ? $"Upscale {todo} pictures" : "Nothing new to upscale";
-        _upscale.IsEnabled = got.Count > 0 && (todo > 0 || _redo.IsChecked == true);
-        _removePack.IsEnabled = pack.Count > 0;
+        var todo = ToDo(got, pack);
+        bool old = Outdated();
+        _oldBanner.Visibility = old ? Visibility.Visible : Visibility.Collapsed;
+        _status.Text = got.Count == 0 && pack.Count == 0
+            ? "No pack yet. Press the button: it reads the game's pictures from its files and upscales them (a few minutes)."
+            : $"Pictures found: {got.Count}.   In your pack: {pack.Count}." + (todo.Count > 0 && pack.Count > 0 ? $"   New, not upscaled yet: {todo.Count}." : "");
+        if (!_busy)
+        {
+            _make.Content = pack.Count == 0 ? "✨  Make an HD texture pack" : todo.Count > 0 ? $"✨  Upscale the {todo.Count} new pictures" : "✨  Look for new pictures and update the pack";
+            _make.Background = Accent;
+            _make.IsEnabled = true;
+        }
+        _collectMore.Content = Directory.Exists(_dump) ? "▶  Play and collect more" : "▶  Play and collect";
+        _removePack.IsEnabled = pack.Count > 0 && !_busy;
         string? sel = (_list.SelectedItem as ListBoxItem)?.Tag as string;
         _list.Items.Clear();
         foreach (var f in got)
         {
             string name = Path.GetFileName(f);
-            var item = new ListBoxItem { Content = (pack.Contains(name) ? "✓  " : "     ") + Path.GetFileNameWithoutExtension(f) + "  " + SizeOf(f), Tag = f };
+            var item = new ListBoxItem { Content = (pack.Contains(name) ? "✓  " : "     ") + Path.GetFileNameWithoutExtension(f), Tag = f };
             _list.Items.Add(item);
             if (f == sel) _list.SelectedItem = item;
         }
         if (_list.SelectedItem == null && _list.Items.Count > 0) _list.SelectedIndex = 0;
-        _redo.Checked -= RedoChanged; _redo.Unchecked -= RedoChanged;
-        _redo.Checked += RedoChanged; _redo.Unchecked += RedoChanged;
-    }
-    void RedoChanged(object? s, RoutedEventArgs e) => Refresh();
-
-    static string SizeOf(string png)
-    {
-        try { var d = BitmapDecoder.Create(new Uri(png), BitmapCreateOptions.DelayCreation, BitmapCacheOption.None); return $"{d.Frames[0].PixelWidth}×{d.Frames[0].PixelHeight}"; }
-        catch { return ""; }
     }
 
     static BitmapSource? LoadImage(string path)
@@ -200,59 +256,125 @@ public sealed class TexturesWindow : Window
         _after.Source = File.Exists(packed) ? LoadImage(packed) : null;
     }
 
-    void Collect()
+    void CollectMore()
     {
-        if (!Directory.Exists(_dump) && Directory.Exists(_kept))
-            try { Directory.Move(_kept, _dump); } catch { }
         Directory.CreateDirectory(_dump);
         Refresh();
         _play(_game);
     }
 
-    void StopCollecting()
-    {
-        try
-        {
-            if (Directory.Exists(_kept)) { foreach (var f in Directory.GetFiles(_dump)) File.Move(f, Path.Combine(_kept, Path.GetFileName(f)), true); Directory.Delete(_dump, true); }
-            else Directory.Move(_dump, _kept);
-        }
-        catch (Exception ex) { MessageBox.Show(this, "Couldn't stop collecting:\n" + ex.Message, "HD textures"); }
-        Refresh();
-    }
-
     void RemovePack()
     {
         var pack = InPack();
-        if (MessageBox.Show(this, $"Delete the {pack.Count} pictures of the pack? The collected pictures stay, so you can upscale them again.",
+        if (MessageBox.Show(this, $"Delete the {pack.Count} pictures of the pack? The pictures found stay, so you can upscale them again.",
                             "HD textures", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
-        foreach (var n in pack) try { File.Delete(Path.Combine(_tex, n)); } catch { }
+        foreach (var n in pack)
+            foreach (var ext in new[] { ".png", ".plut", ".rows" })
+                try { File.Delete(Path.Combine(_tex, Path.GetFileNameWithoutExtension(n) + ext)); } catch { }
+        _done.Visibility = Visibility.Collapsed;
         Refresh(); ShowPreview();
     }
 
-    async Task UpscaleClick()
+    /// The detail setting every converted game reads (display.cfg, as F12 saves it).
+    static void SetDetail4x()
     {
-        if (_cancel != null) { _cancel.Cancel(); try { _proc?.Kill(true); } catch { } return; }
-        var style = (Style)((ComboBoxItem)_style.SelectedItem).Tag;
-        var pack = InPack();
-        var todo = Collected().Where(f => _redo.IsChecked == true || !pack.Contains(Path.GetFileName(f))).ToList();
-        if (todo.Count == 0) return;
+        try
+        {
+            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "3DO to PC");
+            Directory.CreateDirectory(dir);
+            string file = Path.Combine(dir, "display.cfg");
+            var lines = File.Exists(file) ? File.ReadAllLines(file).Where(l => !l.StartsWith("detail=", StringComparison.Ordinal)).ToList() : new List<string>();
+            lines.Add("detail=4");
+            File.WriteAllLines(file, lines);
+        }
+        catch { }
+    }
+
+    // ---- making the pack ----------------------------------------------------------
+
+    async Task MakeClick()
+    {
+        if (_busy) { _cancel?.Cancel(); try { _proc?.Kill(true); } catch { } return; }
+        _busy = true;
         _cancel = new CancellationTokenSource();
-        _upscale.Content = "Stop";
-        _style.IsEnabled = _collect.IsEnabled = _removePack.IsEnabled = false;
-        _bar.Visibility = Visibility.Visible; _bar.Maximum = todo.Count; _bar.Value = 0;
-        var progress = new Progress<(int done, string what)>(p => { _bar.Value = p.done; _progress.Text = p.what; });
-        string result;
-        try { result = await Task.Run(() => Upscale(todo, style, progress, _cancel.Token)); }
-        catch (OperationCanceledException) { result = "Stopped. The pictures done so far are in the pack."; }
-        catch (Exception ex) { result = "Upscaling failed: " + ex.Message; }
-        _cancel = null; _proc = null;
-        _bar.Visibility = Visibility.Collapsed;
-        _style.IsEnabled = _collect.IsEnabled = true;
-        _progress.Text = result;
+        var ct = _cancel.Token;
+        _make.Content = "Stop"; _make.Background = null;
+        _removePack.IsEnabled = _collectMore.IsEnabled = _style.IsEnabled = false;
+        _done.Visibility = Visibility.Collapsed;
+        _working.Visibility = Visibility.Visible;
+        string result = "";
+        bool ok = false;
+        try
+        {
+            bool old = Outdated();
+            int steps = old ? 3 : 2, n = 1;
+            if (old)
+            {
+                Step($"Step {n++} of {steps}: updating the game to this version of 3DO to PC (a few minutes)…", indeterminate: true);
+                if (!await _main.UpdateOne(_game)) throw new InvalidOperationException("the game couldn't be updated (see update.log in its folder). Try again when it isn't running.");
+            }
+            ct.ThrowIfCancellationRequested();
+            Step($"Step {n++} of {steps}: reading the game's pictures from its files…", indeterminate: true);
+            string log = await Task.Run(() => ReadDiscFiles(ct));
+            _progress.Text = log;
+            ct.ThrowIfCancellationRequested();
+            var pack = InPack();
+            var todo = ToDo(Collected(), pack);
+            if (todo.Count == 0) { result = pack.Count > 0 ? "No new pictures: the pack is up to date." : "No pictures were found in this game's files. Use \"Play and collect\" below, then press the button again."; ok = pack.Count > 0; }
+            else
+            {
+                var style = (Style)((ComboBoxItem)_style.SelectedItem).Tag;
+                Step($"Step {n} of {steps}: upscaling {todo.Count} pictures…", indeterminate: false, max: todo.Count);
+                var progress = new Progress<(int done, string what)>(p => { _bar.Value = p.done; _progress.Text = p.what; });
+                result = await Task.Run(() => Upscale(todo, style, progress, ct));
+                ok = true;
+            }
+        }
+        catch (OperationCanceledException) { result = "Stopped. What was done so far is kept: press the button again to go on."; }
+        catch (Exception ex) { result = "That didn't work: " + ex.Message; }
+        _busy = false; _cancel = null; _proc = null;
+        _working.Visibility = Visibility.Collapsed;
+        _collectMore.IsEnabled = _style.IsEnabled = true;
+        int inPack = InPack().Count;
+        if (ok && inPack > 0)
+        {
+            _doneText.Text = $"{result}\n\nYour pack has {inPack} pictures. Start the game and play at 4× detail (F12 changes the detail). " +
+                             "In the game, Esc opens the menu, where \"HD textures\" switches the pack off and on so you can compare.";
+            _done.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            _working.Visibility = Visibility.Visible;     // why nothing was made stays on show
+            _step.Text = ""; _bar.Visibility = Visibility.Collapsed;
+            _progress.Text = result;
+        }
         Refresh(); ShowPreview();
     }
 
-    // ---- the work (not on the window's thread) --------------------------------
+    void Step(string text, bool indeterminate, int max = 1)
+    {
+        _step.Text = text;
+        _bar.Visibility = Visibility.Visible;
+        _bar.IsIndeterminate = indeterminate;
+        _bar.Maximum = max; _bar.Value = 0;
+        _progress.Text = "";
+    }
+
+    /// "3DO to PC CLI" textures <game>: the pictures in the disc files into textures\dump.
+    string ReadDiscFiles(CancellationToken ct)
+    {
+        string cli = MainWindow.CliExe;
+        if (!File.Exists(cli)) return "(3DO to PC CLI.exe isn't next to the launcher: only pictures collected while playing can be used.)";
+        var psi = new ProcessStartInfo(cli) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = Path.GetDirectoryName(cli)! };
+        psi.ArgumentList.Add("textures"); psi.ArgumentList.Add(_game.Folder);
+        using var p = Process.Start(psi);
+        if (p == null) return "";
+        _proc = p;
+        string outText = p.StandardOutput.ReadToEnd() + p.StandardError.ReadToEnd();
+        p.WaitForExit();
+        ct.ThrowIfCancellationRequested();
+        return outText.Trim().Split('\n').LastOrDefault()?.Trim() ?? "";
+    }
 
     string Upscale(List<string> files, Style style, IProgress<(int, string)> progress, CancellationToken ct)
     {
@@ -261,13 +383,13 @@ public sealed class TexturesWindow : Window
         string note = "";
         if (model != null)
         {
-            if (!File.Exists(UpscalerExe)) { note = " The AI upscaler isn't installed: used Smooth instead."; style = Style.Smooth; }
+            if (!File.Exists(UpscalerExe)) { note = " (The AI upscaler isn't installed here, so they were enlarged smoothly instead.)"; style = Style.Smooth; }
             else
             {
                 string? err = RunAi(files, model, progress, ct);
-                if (err == null) return $"Done: {files.Count} pictures upscaled with {Styles.First(s => s.s == style).label.Split(':')[0]}. Play at Detail 2× or more (F12).";
+                if (err == null) return $"{files.Count} pictures upscaled.";
                 ct.ThrowIfCancellationRequested();
-                note = $" The AI upscaler couldn't run here ({err}): used Smooth instead.";
+                note = $" (The AI upscaler couldn't run on this PC: {err}. They were enlarged smoothly instead.)";
                 style = Style.Smooth;
             }
         }
@@ -278,10 +400,22 @@ public sealed class TexturesWindow : Window
             var (px, w, h) = ReadBgra(f);
             var (up, uw, uh) = style == Style.Pixels ? Nearest(px, w, h, 4) : Bicubic(FillTransparent(px, w, h), w, h, 4);
             if (style != Style.Pixels) ApplyAlpha(up, uw, uh, px, w, h);
-            WriteBgra(Path.Combine(_tex, Path.GetFileName(f)), up, uw, uh);
-            progress.Report((++done, $"{done} of {files.Count}: {Path.GetFileName(f)}"));
+            Save(f, up, uw, uh);
+            progress.Report((++done, $"{done} of {files.Count}"));
         }
-        return $"Done: {files.Count} pictures.{note} Play at Detail 2× or more (F12).";
+        return $"{files.Count} pictures done.{note}";
+    }
+
+    /// The upscaled picture into the pack, with the dump's colours and rows beside it.
+    void Save(string source, byte[] px, int w, int h)
+    {
+        string name = Path.GetFileName(source);
+        WriteBgra(Path.Combine(_tex, name), px, w, h);
+        foreach (var ext in new[] { ".plut", ".rows" })
+        {
+            string side = Path.ChangeExtension(source, ext);
+            if (File.Exists(side)) File.Copy(side, Path.Combine(_tex, Path.GetFileNameWithoutExtension(name) + ext), true);
+        }
     }
 
     /// Real-ESRGAN over a folder of the pictures (transparent parts filled in
@@ -295,17 +429,17 @@ public sealed class TexturesWindow : Window
         Directory.CreateDirectory(inDir); Directory.CreateDirectory(outDir);
         try
         {
-            var src = new Dictionary<string, (byte[] px, int w, int h)>(StringComparer.OrdinalIgnoreCase);
+            var src = new Dictionary<string, (string path, byte[] px, int w, int h)>(StringComparer.OrdinalIgnoreCase);
             foreach (var f in files)
             {
                 ct.ThrowIfCancellationRequested();
                 var (px, w, h) = ReadBgra(f);
-                src[Path.GetFileName(f)] = (px, w, h);
+                src[Path.GetFileName(f)] = (f, px, w, h);
                 var filled = FillTransparent(px, w, h);
                 for (int i = 3; i < filled.Length; i += 4) filled[i] = 255;
                 WriteBgra(Path.Combine(inDir, Path.GetFileName(f)), filled, w, h);
             }
-            progress.Report((0, "Upscaling on the graphics card…"));
+            progress.Report((0, "Working on your graphics card…"));
             var psi = new ProcessStartInfo(UpscalerExe)
             {
                 UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true,
@@ -322,7 +456,7 @@ public sealed class TexturesWindow : Window
             {
                 if (ct.IsCancellationRequested) { try { p.Kill(true); } catch { } ct.ThrowIfCancellationRequested(); }
                 int n = Directory.GetFiles(outDir, "*.png").Length;
-                progress.Report((n, $"Upscaled {n} of {files.Count} on the graphics card…"));
+                progress.Report((n, $"{n} of {files.Count} done on your graphics card"));
             }
             ct.ThrowIfCancellationRequested();
             var made = Directory.GetFiles(outDir, "*.png");
@@ -342,8 +476,8 @@ public sealed class TexturesWindow : Window
                 if (!File.Exists(o)) continue;
                 var (up, uw, uh) = ReadBgra(o);
                 ApplyAlpha(up, uw, uh, s.px, s.w, s.h);
-                WriteBgra(Path.Combine(_tex, name), up, uw, uh);
-                progress.Report((++done, $"{done} of {files.Count}: {name}"));
+                Save(s.path, up, uw, uh);
+                progress.Report((++done, $"Saving {done} of {files.Count}"));
             }
             return null;
         }

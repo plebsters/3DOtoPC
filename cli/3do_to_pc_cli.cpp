@@ -20,6 +20,7 @@ static void usage() {
               "  \"3DO to PC CLI\" cover <disc.iso> <cover.png>   (the cover art a conversion would use)\n"
               "  \"3DO to PC CLI\" unpack <disc.chd|.zip|.7z|.rar> <out_dir>   (prints the disc image's path)\n"
               "  \"3DO to PC CLI\" toolchain\n"
+              "  \"3DO to PC CLI\" textures <game folder>   (the pictures in its disc files, for an HD texture pack)\n"
               "  \"3DO to PC CLI\" version     (\"3DO to PC build <fingerprint>\"; games record it in game.cfg)\n"
               "A disc can be an .iso, .bin, .img or .cue, a .chd, a .zip, .7z or .rar holding one,\n"
               "or a folder of the disc's files.");
@@ -42,6 +43,10 @@ int main(int argc, char** argv) {
         const int rc = tdo_unpack_disc(argv[2], argv[3], img, sizeof img, on_log, nullptr);
         if (rc == 0) std::printf("Image: %s\n", img);
         return rc;
+    }
+    if (cmd == "textures" && argc >= 3) {
+        const int n = tdo_collect_textures(argv[2], on_log, nullptr);
+        return n < 0 ? 2 : 0;
     }
     if (cmd == "version") { std::printf("%s\n", tdo_version()); return 0; }
     if (cmd == "toolchain") {

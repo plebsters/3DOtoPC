@@ -237,7 +237,7 @@ public partial class MainWindow : Window
     void MenuTextures_Click(object sender, RoutedEventArgs e)
     {
         if (MenuGame(sender) is not { } g) return;
-        var w = new TexturesWindow(g, game => Launch(game)) { Owner = this };
+        var w = new TexturesWindow(g, game => Launch(game), this) { Owner = this };
         w.Show();                       // not modal: the game is played from it while it stays open
     }
 

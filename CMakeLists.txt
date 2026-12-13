@@ -24,7 +24,8 @@ set(TDO_CORE_SOURCES
     core/src/pipeline.cpp
     core/src/cover.cpp
     core/src/disc_source.cpp
-    core/src/disc_source_rar.cpp)
+    core/src/disc_source_rar.cpp
+    core/src/cel_extract.cpp)
 
 # The sources' fingerprint (tdo_build_id.h), recorded in each converted game's
 # game.cfg so the launcher can offer to update games an older version built.

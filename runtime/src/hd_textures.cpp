@@ -25,6 +25,28 @@ std::string hd_key_name(uint64_t key) {
     return b;
 }
 
+// <key>.plut: the colours as hex words, e.g. "0842 294A 2908 ...".
+static std::vector<uint16_t> read_colours(const fs::path& p) {
+    std::vector<uint16_t> v;
+    std::ifstream f(p);
+    std::string w;
+    while (f >> w && v.size() < 32) v.push_back(uint16_t(std::strtoul(w.c_str(), nullptr, 16)));
+    return v;
+}
+static void write_colours(const fs::path& p, const uint16_t* c, int n) {
+    std::ofstream f(p);
+    for (int i = 0; i < n; ++i) { char b[8]; std::snprintf(b, sizeof b, "%04X", c[i]); f << b << (i + 1 < n ? " " : "\n"); }
+}
+
+// <key>.rows: "w h" on the first line, then one row fingerprint (hex) a line.
+static bool read_rows(const fs::path& p, std::vector<uint64_t>& keys, int& w, int& h) {
+    std::ifstream f(p);
+    if (!(f >> w >> h)) return false;
+    std::string s;
+    while (f >> s) keys.push_back(std::strtoull(s.c_str(), nullptr, 16));
+    return !keys.empty();
+}
+
 static bool parse_key(const std::string& stem, uint64_t& key) {
     if (stem.size() != 16) return false;
     char* end = nullptr;
@@ -43,6 +65,8 @@ void HdTextures::set_folder(const std::string& game_dir) {
             uint64_t k;
             if (e.path().extension() == ".png" && parse_key(e.path().stem().u8string(), k)) seen_.insert(k);
         }
+    index_rows(tex.u8string(), true);
+    if (dump_) index_rows((tex / "dump").u8string(), false);
     if (fs::is_directory(tex, ec))
         for (auto& e : fs::directory_iterator(tex, ec)) {
             uint64_t k;
@@ -78,6 +102,9 @@ const HdTex* HdTextures::find(uint64_t key) {
         static const bool bilinear = std::getenv("TDORT_HD_BILINEAR") != nullptr;
         if (!bilinear) { t->argb.clear(); t->argb.shrink_to_fit(); }
         stbi_image_free(px);
+        t->ref = read_colours(fs::u8path(dir_ + hd_key_name(key) + ".plut"));
+        auto pr = pack_rows_.find(key);
+        if (pr != pack_rows_.end()) { t->src_w = pr->second.w; t->src_h = pr->second.h; }
     }
     const HdTex* r = t.get();
     loaded_[key] = std::move(t);          // a file that won't load stays null: not read again
@@ -88,12 +115,67 @@ bool HdTextures::want_dump(uint64_t key) {
     return dump_ && seen_.insert(key).second;
 }
 
-void HdTextures::dump(uint64_t key, const std::vector<uint32_t>& argb, int w, int h) {
+void HdTextures::dump(uint64_t key, const std::vector<uint32_t>& argb, int w, int h, const uint16_t* colours, int n) {
     if (w <= 0 || h <= 0) return;
+    const std::string stem = dir_ + "dump" + std::string(1, char(fs::path::preferred_separator)) + hd_key_name(key);
+    if (n > 0) {
+        write_colours(fs::u8path(stem + ".plut"), colours, n);
+        dumped_colours_[key].assign(colours, colours + n);
+    }
     const std::vector<uint8_t> png = png_encode(argb.data(), w, h, true);
-    std::ofstream f(fs::u8path(dir_ + "dump" + std::string(1, char(fs::path::preferred_separator)) + hd_key_name(key) + ".png"),
-                    std::ios::binary);
+    std::ofstream f(fs::u8path(stem + ".png"), std::ios::binary);
     if (f.write(reinterpret_cast<const char*>(png.data()), std::streamsize(png.size()))) ++dumped_count_;
+}
+
+const std::vector<uint16_t>* HdTextures::dumped_colours(uint64_t key) {
+    auto it = dumped_colours_.find(key);
+    if (it == dumped_colours_.end()) {
+        std::vector<uint16_t> v = read_colours(fs::u8path(dir_ + "dump" + std::string(1, char(fs::path::preferred_separator)) +
+                                                          hd_key_name(key) + ".plut"));
+        it = dumped_colours_.emplace(key, std::move(v)).first;
+    }
+    return it->second.empty() ? nullptr : &it->second;
+}
+
+void HdTextures::index_rows(const std::string& folder, bool pack) {
+    std::error_code ec;
+    auto& pics = pack ? pack_rows_ : dump_rows_;
+    auto& at = pack ? pack_row_at_ : dump_row_at_;
+    for (auto& e : fs::directory_iterator(fs::u8path(folder), ec)) {
+        uint64_t k;
+        if (e.path().extension() != ".rows" || !parse_key(e.path().stem().u8string(), k)) continue;
+        if (pack && !pack_.count(k)) continue;                // rows of a picture the pack has
+        Rows r;
+        if (!read_rows(e.path(), r.keys, r.w, r.h)) continue;
+        for (size_t i = 0; i < r.keys.size(); ++i) at.emplace(r.keys[i], std::make_pair(k, int(i)));
+        pics[k] = std::move(r);
+    }
+}
+
+bool HdTextures::find_rows(const std::vector<uint64_t>& rows, bool pack, uint64_t& key, int& first_row) {
+    if (rows.empty()) return false;
+    auto& pics = pack ? pack_rows_ : dump_rows_;
+    auto& at = pack ? pack_row_at_ : dump_row_at_;
+    auto range = at.equal_range(rows[0]);
+    for (auto it = range.first; it != range.second; ++it) {
+        const Rows& r = pics[it->second.first];
+        const int f = it->second.second;
+        if (size_t(f) + rows.size() > r.keys.size()) continue;
+        bool same = true;
+        for (size_t i = 1; i < rows.size() && same; ++i) same = r.keys[size_t(f) + i] == rows[i];
+        if (same) { key = it->second.first; first_row = f; return true; }
+    }
+    return false;
+}
+
+void HdTextures::dump_rows(uint64_t key, const std::vector<uint64_t>& rows, int w, int h) {
+    if (rows.size() < 2) return;
+    std::ofstream f(fs::u8path(dir_ + "dump" + std::string(1, char(fs::path::preferred_separator)) + hd_key_name(key) + ".rows"));
+    f << w << " " << h << "\n";
+    for (uint64_t r : rows) f << hd_key_name(r) << "\n";
+    Rows& d = dump_rows_[key];
+    d.keys = rows; d.w = w; d.h = h;
+    for (size_t i = 0; i < rows.size(); ++i) dump_row_at_.emplace(rows[i], std::make_pair(key, int(i)));
 }
 
 } // namespace tdort

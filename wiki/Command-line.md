@@ -22,6 +22,7 @@ next to `3DO to PC.exe`.
 | `convert` | Converts a disc (or an extracted folder) into `out\` and builds the game |
 | `cover` | Saves the cover a conversion would use |
 | `toolchain` | Shows which compiler would build the games |
+| `textures` | Saves the pictures in a converted game's disc files to its `textures\dump` folder, for an [HD texture pack](Playing#hd-texture-packs) (`textures <game folder>`) |
 
 ## Options for convert
 

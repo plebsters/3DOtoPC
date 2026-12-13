@@ -1,14 +1,18 @@
 // hd_textures.h - HD texture packs: pictures that replace a game's cel art
 // when it is drawn at the F12 detail level (2x-4x).
 //
-// Every cel picture is known by a fingerprint of what the cel engine reads
-// to draw it: its pixel data, its format (bits a pixel, packed or not, size)
-// and, for coded pixels, its colour table (PLUT), since games recolour the
-// same picture. In the game's folder:
+// Every cel picture is known by a fingerprint of its pixel data and format
+// (tdort/cel_image.h): the same picture drawn darker or tinted by another
+// colour table keeps its name and the replacement is shaded to match; drawn
+// in other colours altogether it is another picture (its name includes them).
+// In the game's folder:
 //   textures\<fingerprint>.png        a replacement (any size; transparency kept)
+//   textures\<fingerprint>.plut       the colours it was made from (from the dump)
 //   textures\dump\<fingerprint>.png   dump mode: each picture the game draws, as the
 //                                     console sees it, once (made when the folder
-//                                     textures\dump exists, or TDORT_DUMP_TEXTURES=1)
+//                                     textures\dump exists, or TDORT_DUMP_TEXTURES=1;
+//                                     the converter's "textures" command also puts
+//                                     the pictures from the disc's files there)
 // A replacement is drawn where the cel's own pixels would be: each finer pixel
 // takes its colour from the replacement at the same place in the picture, and
 // the 3DO's blending (translucency, shading) still applies on top. At 1x the
@@ -30,6 +34,8 @@ struct HdTex {
     std::vector<uint32_t> argb;           // 0xAARRGGBB, w x h (kept only with TDORT_HD_BILINEAR)
     bool opaque = true;                   // no pixel less than fully opaque (the faster path)
     std::vector<uint16_t> c555;           // the same as 3DO pixels; 0xFFFF where transparent (nearest sampling)
+    std::vector<uint16_t> ref;            // the colours it was made from (<key>.plut); empty: none known
+    int src_w = 0, src_h = 0;             // the picture's own size in pixels (<key>.rows), 0: not known
 };
 
 class HdTextures {
@@ -43,9 +49,21 @@ public:
     const HdTex* find(uint64_t key);
     // Dump mode: true the first time a fingerprint is seen (and it isn't on disk yet).
     bool want_dump(uint64_t key);
-    void dump(uint64_t key, const std::vector<uint32_t>& argb, int w, int h);
+    // ...and the picture with the colours it was drawn with (n of them, 0: uncoded).
+    void dump(uint64_t key, const std::vector<uint32_t>& argb, int w, int h, const uint16_t* colours, int n);
+    // The colours a dumped picture was saved with (dump\<key>.plut); null if none.
+    const std::vector<uint16_t>* dumped_colours(uint64_t key);
+    // A picture some of whose rows these are (rows[0..n) are row_keys of what is
+    // drawn): its fingerprint and the first row's number in it; from the pack
+    // (pack = true) or from the dump. False if none.
+    bool find_rows(const std::vector<uint64_t>& rows, bool pack, uint64_t& key, int& first_row);
+    bool has_rows(bool pack) const { return pack ? !pack_rows_.empty() : !dump_rows_.empty(); }
+    // Dump mode: the picture's rows and size, saved as <key>.rows beside it.
+    void dump_rows(uint64_t key, const std::vector<uint64_t>& rows, int w, int h);
     size_t dumped() const { return dumped_count_; }
     size_t loaded() const { return loaded_.size(); }
+    // Cels drawn at 2x-4x with and without a replacement (the log's summary).
+    uint64_t drawn_hd = 0, drawn_plain = 0;
 
 private:
     std::string dir_;                     // textures folder, with a trailing separator
@@ -53,6 +71,11 @@ private:
     std::unordered_set<uint64_t> pack_;   // fingerprints with a replacement file
     std::unordered_map<uint64_t, std::unique_ptr<HdTex>> loaded_;
     std::unordered_set<uint64_t> seen_;   // dump mode: done (dumped, or already on disk)
+    std::unordered_map<uint64_t, std::vector<uint16_t>> dumped_colours_;
+    struct Rows { std::vector<uint64_t> keys; int w = 0, h = 0; };
+    std::unordered_map<uint64_t, Rows> pack_rows_, dump_rows_;          // picture -> its rows
+    std::unordered_multimap<uint64_t, std::pair<uint64_t, int>> pack_row_at_, dump_row_at_;   // row -> (picture, row number)
+    void index_rows(const std::string& folder, bool pack);
     size_t dumped_count_ = 0;
 };
 

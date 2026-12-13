@@ -165,22 +165,24 @@ ones the patch was made for, so a patch for another release of the disc is left 
 ## HD texture packs
 
 A pack swaps a game's pictures (walls, sprites, menus) for finer ones when you play at Detail
-2× or more (F12). The launcher makes one for you: right-click a game → **HD textures…**
+2× or more (F12). The launcher makes one for you: right-click a game → **HD textures…** →
+**Make an HD texture pack**. It reads the game's pictures from its files and upscales each 4×
+with an AI upscaler (Real-ESRGAN, on your graphics card; *Smooth* works without one). Then
+press **Play now**: it sets Detail 4× for you. **HD textures** in the pause menu turns the
+pack off and on, to compare.
 
-1. **Play and collect**, and play the parts you want covered: each picture the game shows is
-   saved once.
-2. **Upscale**: an AI upscaler (Real-ESRGAN, on your graphics card) makes each picture 4×
-   bigger. *Detailed* suits walls and painted art, *Drawn art* suits sprites and cartoons;
-   *Smooth* works without a graphics card.
-3. Play at Detail 2× to 4×. **HD textures** in the pause menu turns the pack off and on.
+Some pictures are only made while the game runs: **Play and collect more**, play the parts
+you want covered, and come back to upscale the new pictures. A game made by an older 3DO to
+PC is updated first (saves kept).
 
 Everything happens on your PC. By hand, without the launcher:
 
-1. Make a folder `textures\dump` next to the game's `.exe` and play: each picture the game
-   draws is saved there once.
+1. `"3DO to PC CLI" textures <game folder>` saves the pictures in the disc files to
+   `textures\dump`; playing with that folder there adds each new picture the game draws.
 2. Upscale them into `textures\` with `tools\hd\upscale_textures.py` (an AI upscaler, on the
-   CPU), or paint your own: same file names, any size.
-3. Play at Detail 2× to 4×. **HD textures** in the pause menu turns the pack off and on.
+   CPU), or paint your own: same file names, any size, with the `.plut`/`.rows` files beside
+   them copied too.
+3. Play at Detail 2× to 4×.
 
 Movies, and pictures a game draws pixel by pixel, aren't replaced. Packs made from your
 discs are the game's art: keep them to yourself. Details in the

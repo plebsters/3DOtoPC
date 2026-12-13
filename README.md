@@ -562,17 +562,22 @@ detail level (2× to 4×); at 1× the game is as on the console. Everything a ga
 the cel engine can be replaced; movies and pictures a game makes pixel by pixel with the CPU
 can't.
 
-**The easy way: the launcher.** Right-click a game → **HD textures…**:
+**The easy way: the launcher.** Right-click a game → **HD textures…** → **Make an HD texture
+pack**. One button does it all, with a progress bar and Stop:
 
-- **Play and collect** turns collecting on and starts the game; play the parts you want
-  covered. **Stop collecting** keeps what was collected (`textures\collected`).
-- **Upscale** turns every collected picture into the pack, 4× bigger: *Detailed*
-  (Real-ESRGAN x4plus: walls, photos, painted art), *Drawn art* (Real-ESRGAN x4plus-anime),
-  *Fast* (realesr-animevideov3), on the graphics card through Vulkan; or *Smooth* (bicubic,
-  no graphics card needed) and *Pixel-doubled* (looks like no pack: a check). Transparent
-  parts of a picture stay transparent. A progress bar, and Stop.
-- The list shows each picture, ✓ when it's in the pack, and the game's picture beside the
-  pack's. **Delete the pack** keeps the collected pictures to upscale again.
+1. A game an older 3DO to PC made is **updated** first (it couldn't show a pack; saves kept).
+2. The game's pictures are **read from its disc files** (`3DO to PC CLI textures`, below).
+3. Each is **upscaled** 4× into the pack: *Detailed* (Real-ESRGAN x4plus: walls, photos,
+   painted art; the default), *Drawn art* (Real-ESRGAN x4plus-anime), *Fast*
+   (realesr-animevideov3), on the graphics card through Vulkan; or *Smooth* (bicubic, no
+   graphics card needed) and *Pixel-doubled* (looks like no pack: a check). Transparent parts
+   stay transparent. Letters and dots (smaller than 16×16) are left as they are.
+
+Then **Play now** (a tick sets Detail 4× for you). Some pictures are only made while the game
+runs: **Play and collect more** saves each new one the game shows, and the button then
+upscales the new ones. *More options*: the style, redoing the pack, upscaling letters too,
+each picture with the game's version beside the pack's, **Delete the pack** (the pictures
+found stay).
 
 The upscaler is Real-ESRGAN ncnn Vulkan (realesrgan-ncnn-vulkan 20220424 from the official
 Real-ESRGAN v0.2.5.0 release; BSD-3-Clause and MIT, `upscaler\NOTICES.txt`), put in
@@ -583,15 +588,27 @@ and say so.
 
 **By hand:**
 
-1. **Dump:** make a folder `textures\dump` next to the game's `.exe` (or start it with
-   `TDORT_DUMP_TEXTURES=1`) and play. Each picture the game draws is saved there once, as
-   `<fingerprint>.png`: the fingerprint is of the cel's pixel data, its format and its colour
-   table, so a recoloured picture is a different one.
+1. **Collect** the pictures into `textures\dump` next to the game's `.exe`:
+   - `"3DO to PC CLI" textures <game folder>` reads the disc files: the standard cel files
+     (CCB/PLUT/PDAT chunks, ANIM frames) and Escape from Monster Manor's `.loaf` wall files.
+     Monster Manor: 140 files, 591 pictures in 1.5 seconds.
+   - and/or play with that folder there (or `TDORT_DUMP_TEXTURES=1`): each new picture the
+     game draws is saved once, as `<fingerprint>.png`.
 2. **Make the pack:** put a replacement with the same name in `textures\` (any size; it
-   covers the whole picture; transparency kept). `tools\hd\upscale_textures.py` makes a pack
-   from a dump with an AI upscaler (OpenCV's EDSR, on the CPU, about 2 seconds a picture).
+   covers the whole picture; transparency kept), with the `.plut` and `.rows` files beside
+   it copied too. `tools\hd\upscale_textures.py` makes a pack from a dump with an AI
+   upscaler (OpenCV's EDSR, on the CPU, about 2 seconds a picture).
 3. **Play** at Detail 2× or more. The pause menu's **HD textures** turns the pack off and on,
-   to compare. `tdort.log` says whether a pack was found.
+   to compare. `tdort.log` says whether a pack was found, and at the end how many cels were
+   drawn from it.
+
+How a picture is found. Its name is a fingerprint of the cel's pixel data and format (not its
+colours), the same whether it was read from a file or caught while drawing. The `.plut` file
+keeps the colours the picture was saved with: a game that draws the same picture darker or
+tinted (Monster Manor shades walls by distance) gets the replacement shaded the same way;
+other colours are another picture (saved as `<fingerprint+colours>.png`). The `.rows` file
+keeps a fingerprint of each row: a game that draws only part of a picture (Monster Manor's
+walls cut off at a door) gets that part of the replacement.
 
 Each finer pixel takes the replacement's texel at the same place in the picture; the 3DO's
 blending (translucent and shaded cels) still applies on top. The nearest texel is used (a
@@ -599,13 +616,14 @@ replacement 4× the size, at 4× detail, is about one texel a pixel); `TDORT_HD_
 blends four, at about twice the cost. A replacement takes about half a megabyte of memory per
 512×512 picture, loaded the first time it's drawn.
 
-Escape from Monster Manor, first floor (the prototype): one walk dumps 128 pictures (stone,
-wood and bookshelf walls, the window, cobwebs, the reaper, the gun, the title art), each wall
-one 128×128 picture drawn in perspective. Upscaled 4× with EDSR, the stone and wood show
-grain instead of blocks. At 4× detail on a 2-core PC a frame took 12 ms with the pack, 6 ms
-without. A pack of each dump just enlarged pixel for pixel draws the same picture as no pack
-(apart from texel edges with bilinear), which checks the mapping. Packs made from your discs
-are the game's art: keep them to yourself.
+Escape from Monster Manor (the prototype): the disc files give 591 pictures, which cover every
+picture bigger than 9×9 the game draws on a walk of the first floor (stone, wood and bookshelf
+walls, the window, cobwebs, the reaper, the gun, the title art); only letters and dots are
+caught by playing. Upscaled 4× with EDSR, the stone and wood show grain instead of blocks. At
+4× detail on a 2-core PC a frame took 12 ms with the pack, 6 ms without. A pack of each
+picture just enlarged pixel for pixel draws the same picture as no pack (apart from texel
+edges with bilinear), which checks the mapping. Packs made from your discs are the game's art:
+keep them to yourself.
 
 ### Patches and cheats (`patches.cfg`)
 
@@ -1823,6 +1841,7 @@ against the local game builds before release.
 5. Picture: (done: 2x-4x internal resolution, F12; the Direct3D 11 presenter; Sharp smooth and
    CRT looks) texture filtering for the finer picture, xBR and FSR 1 scaling, and driver frame
    generation (NVIDIA Smooth Motion, AMD AFMF).
-6. HD texture packs: (done: dumping, replacement at detail 2×-4×, an EDSR upscaling script,
-   a prototype pack for Escape from Monster Manor) mipmaps for far walls, one picture for a
-   texture the game draws in several cut-down versions, and trying more games.
+6. HD texture packs: (done: collecting from disc files and while playing, replacement at
+   detail 2×-4× with shading and cut-down versions, one-button packs in the launcher with
+   Real-ESRGAN, a prototype for Escape from Monster Manor) mipmaps for far walls, more
+   games' own file formats, and trying more games.
