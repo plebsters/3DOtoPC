@@ -542,7 +542,10 @@ it keeps a snapshot of the machine every quarter second, packed to about 1 MB by
 runs of zero bytes, so 20 seconds take about 100 MB of memory). A key or trigger
 given to a 3DO button in `controls.cfg` is that button instead.
 
-Rewind and save states (version 10) keep everything the OS replacement holds for a game.
+Rewind and save states (version 11) keep everything the OS replacement holds for a game.
+Version 10 still left out each event listener's settings (focus listener or observer, queue
+size, dropped events, the focus it was told about): after a rewind Killing Time's player kept
+spinning, the turn button's release never reaching the game.
 Version 9 left out the items each task had opened, which the graphics folio checks before a
 task may draw: Road Rash rewound and then stopped, its Renderer thread refused DrawCels and
 DisplayScreen ("not owned or opened") and the game waiting for a picture that never came. It

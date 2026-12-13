@@ -75,7 +75,14 @@ struct StateIO {
     static void io(StateAr& a, Portfolio::VblIo& v) { a(v.ior); a(v.task); a(v.err); a(v.actual); a(v.due_frame); }
     static void io(StateAr& a, Portfolio::Phantom& p) { a(p.item); a(p.parent); a(p.end_frame); }
     static void io(StateAr& a, Portfolio::TimedSignal& t) { a(t.task); a(t.mask); a(t.at_ticks); }
-    static void io(StateAr& a, Portfolio::Listener& l) { a(l.port); a(l.trigger); a(l.capture); a(l.fresh); a(l.held); a(l.held2); }
+    static void io(StateAr& a, Portfolio::Listener& l) {
+        a(l.port); a(l.trigger); a(l.capture); a(l.fresh); a(l.held); a(l.held2);
+        // 11: the listener's category, queue size, dropped-events flag and the focus it was
+        // last told about. Left out, they came back as a focus listener with a queue of 3:
+        // Killing Time's player kept spinning after a rewind (the turn button's release
+        // never reached it).
+        a(l.category); a(l.queue_max); a(l.lost); a(l.told_focus);
+    }
 
     static void io(StateAr& a, Audio::Sample& s) {
         a(s.addr); a(s.bytes); a(s.frames); a(s.channels); a(s.bits); a(s.codec); a(s.rate); a(s.base_note); a(s.detune);
@@ -164,7 +171,7 @@ template <class T> void StateAr::io_struct(T& v) { StateIO::io(*this, v); }
 
 // File layout: magic, version, the game's LaunchMe hash, the frame, then the data.
 static constexpr char kMagic[8] = {'3', 'D', 'O', 'S', 'T', 'A', 'T', 'E'};
-static constexpr uint32_t kVersion = 10;  // 9: second control pad; 10: tasks' opened items
+static constexpr uint32_t kVersion = 11;  // 9: second control pad; 10: tasks' opened items; 11: listeners' settings
 
 static uint64_t checksum(const uint8_t* p, size_t n) {
     uint64_t h = 1469598103934665603ull;
