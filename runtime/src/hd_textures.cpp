@@ -76,6 +76,42 @@ void HdTextures::set_folder(const std::string& game_dir) {
         }
 }
 
+// Each level half the one above (odd sizes round up; the last row or column
+// averages what it has), down to 1x1. A texel is the average of the opaque
+// texels under it, weighted by their alpha, so transparent surroundings don't
+// darken a sprite's edge; it's transparent (0xFFFF) where most of them are.
+static void build_mips(HdTex& t, bool keep_argb) {
+    const std::vector<uint32_t>* src = &t.argb;
+    int w = t.w, h = t.h;
+    while (w > 1 || h > 1) {
+        HdTex::Level L;
+        L.w = (w + 1) / 2; L.h = (h + 1) / 2;
+        L.argb.resize(size_t(L.w) * L.h);
+        L.c555.resize(L.argb.size());
+        for (int y = 0; y < L.h; ++y)
+            for (int x = 0; x < L.w; ++x) {
+                uint32_t sa = 0, sr = 0, sg = 0, sb = 0, n = 0;
+                for (int dy = 0; dy < 2; ++dy)
+                    for (int dx = 0; dx < 2; ++dx) {
+                        const int xx = x * 2 + dx, yy = y * 2 + dy;
+                        if (xx >= w || yy >= h) continue;
+                        const uint32_t c = (*src)[size_t(yy) * w + xx], a = c >> 24;
+                        sa += a; sr += ((c >> 16) & 255) * a; sg += ((c >> 8) & 255) * a; sb += (c & 255) * a; ++n;
+                    }
+                const uint32_t a = n ? (sa + n / 2) / n : 0;
+                uint32_t c = 0;
+                if (sa) c = (a << 24) | (((sr + sa / 2) / sa) << 16) | (((sg + sa / 2) / sa) << 8) | ((sb + sa / 2) / sa);
+                L.argb[size_t(y) * L.w + x] = c;
+                L.c555[size_t(y) * L.w + x] = a < 128 ? uint16_t(0xFFFF)
+                    : uint16_t((((c >> 19) & 31) << 10) | (((c >> 11) & 31) << 5) | ((c >> 3) & 31));
+            }
+        t.mips.push_back(std::move(L));
+        src = &t.mips.back().argb;
+        w = t.mips.back().w; h = t.mips.back().h;
+    }
+    if (!keep_argb) for (auto& L : t.mips) { L.argb.clear(); L.argb.shrink_to_fit(); }
+}
+
 const HdTex* HdTextures::find(uint64_t key) {
     if (!enabled || !pack_.count(key)) return nullptr;
     auto it = loaded_.find(key);
@@ -100,6 +136,8 @@ const HdTex* HdTextures::find(uint64_t key) {
         // Nearest-texel sampling (the default) needs only the 3DO pixels;
         // TDORT_HD_BILINEAR=1 blends the full-colour picture instead.
         static const bool bilinear = std::getenv("TDORT_HD_BILINEAR") != nullptr;
+        static const bool old_mips = std::getenv("TDORT_OLD_HD_MIPMAPS") != nullptr;
+        if (!old_mips) build_mips(*t, bilinear);
         if (!bilinear) { t->argb.clear(); t->argb.shrink_to_fit(); }
         stbi_image_free(px);
         t->ref = read_colours(fs::u8path(dir_ + hd_key_name(key) + ".plut"));

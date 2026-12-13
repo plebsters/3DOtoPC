@@ -483,7 +483,14 @@ public sealed class TexturesWindow : Window
         {
             ct.ThrowIfCancellationRequested();
             var (px, w, h) = ReadBgra(f);
-            var (up, uw, uh) = style == UpStyle.Pixels ? Nearest(px, w, h, 4) : Bicubic(FillTransparent(px, w, h), w, h, 4);
+            byte[] up; int uw, uh;
+            if (style == UpStyle.Pixels) (up, uw, uh) = Nearest(px, w, h, 4);
+            else
+            {
+                var pd = Pad(FillTransparent(px, w, h), w, h);           // repeating textures: wrapped (see Repeats)
+                var (bu, bw, bh) = Bicubic(pd.img, pd.w, pd.h, 4);
+                (up, uw, uh) = Crop(bu, bw, bh, pd.px, pd.py, w, h, 4);
+            }
             if (style != UpStyle.Pixels) ApplyAlpha(up, uw, uh, px, w, h);
             Save(f, up, uw, uh);
             progress.Report((++done, $"Enlarging smoothly: {done} of {smooth.Count}"));
@@ -662,14 +669,17 @@ public sealed class TexturesWindow : Window
         try
         {
             var src = new Dictionary<string, (string path, byte[] px, int w, int h)>(StringComparer.OrdinalIgnoreCase);
+            var pads = new Dictionary<string, (int px, int py)>(StringComparer.OrdinalIgnoreCase);   // wrapped repeating textures
             foreach (var f in files)
             {
                 ct.ThrowIfCancellationRequested();
                 var (px, w, h) = ReadBgra(f);
                 src[Path.GetFileName(f)] = (f, px, w, h);
-                var filled = FillTransparent(px, w, h);
+                var pd = Pad(FillTransparent(px, w, h), w, h);          // repeating textures: wrapped (see Repeats)
+                if (pd.px != 0 || pd.py != 0) pads[Path.GetFileName(f)] = (pd.px, pd.py);
+                var filled = pd.img;
                 for (int i = 3; i < filled.Length; i += 4) filled[i] = 255;
-                WriteBgra(Path.Combine(inDir, Path.GetFileName(f)), filled, w, h);
+                WriteBgra(Path.Combine(inDir, Path.GetFileName(f)), filled, pd.w, pd.h);
             }
             string where = cpu ? "on the processor" : "on your graphics card";
             progress?.Report((doneBefore, $"Working {where}: {doneBefore} of {total}"));
@@ -739,6 +749,7 @@ public sealed class TexturesWindow : Window
                 string o = Path.Combine(outDir, name);
                 if (!File.Exists(o)) { bad.Add(s.path); continue; }
                 var (up, uw, uh) = ReadBgra(o);
+                if (pads.TryGetValue(name, out var pad)) (up, uw, uh) = Crop(up, uw, uh, pad.px, pad.py, s.w, s.h, 4);
                 double d = Distance(s.px, s.w, s.h, up, uw, uh);
                 if (d > BrokenDistance) { bad.Add(s.path); log.AppendLine($"  {name}: {d:F0} levels off, not used"); }
                 else { ApplyAlpha(up, uw, uh, s.px, s.w, s.h); Save(s.path, up, uw, uh); ++good; }
@@ -772,6 +783,61 @@ public sealed class TexturesWindow : Window
     }
 
     /// Transparent pixels take the colour of the nearest opaque one.
+    // ---- repeating textures ------------------------------------------------------
+    // Walls and floors repeat one picture side by side. An upscaler doesn't know that and
+    // treats the picture's edges as edges, so where two copies meet a seam can show. A
+    // picture that repeats is wrapped around itself (Pad: a strip of its far side added
+    // to each side) before upscaling and the strips cut off afterwards (Crop), so its
+    // edges are made knowing what comes next.
+    //
+    // Repeats across: no transparency, and the jump from its last column to its first
+    // no bigger than the biggest jump between neighbouring columns inside it (the same
+    // down). Monster Manor: its stone walls both ways, the bookshelves across; the
+    // full-screen pictures and the door with its frame not. Wrapping one that doesn't
+    // repeat only lets the upscaler see a little of its other side near the edges.
+    const int WrapPad = 16;                 // pixels of the picture's far side added to each side
+    static (bool x, bool y) Repeats(byte[] px, int w, int h)
+    {
+        if (w < 8 || h < 8) return (false, false);
+        for (int i = 3; i < px.Length; i += 4) if (px[i] != 255) return (false, false);
+        double ColDiff(int x0, int x1) { double s = 0; for (int y = 0; y < h; ++y) for (int c = 0; c < 3; ++c) s += Math.Abs(px[(y * w + x0) * 4 + c] - px[(y * w + x1) * 4 + c]); return s / (h * 3); }
+        double RowDiff(int y0, int y1) { double s = 0; for (int x = 0; x < w; ++x) for (int c = 0; c < 3; ++c) s += Math.Abs(px[(y0 * w + x) * 4 + c] - px[(y1 * w + x) * 4 + c]); return s / (w * 3); }
+        double maxX = 0, maxY = 0;
+        for (int x = 0; x + 1 < w; ++x) maxX = Math.Max(maxX, ColDiff(x, x + 1));
+        for (int y = 0; y + 1 < h; ++y) maxY = Math.Max(maxY, RowDiff(y, y + 1));
+        return (ColDiff(w - 1, 0) <= maxX, RowDiff(h - 1, 0) <= maxY);
+    }
+    /// The picture with WrapPad pixels of its far side around it where it repeats
+    /// (px, py: the strips added on each side across and down).
+    static (byte[] img, int w, int h, int px, int py) Pad(byte[] src, int w, int h)
+    {
+        var (rx, ry) = Repeats(src, w, h);
+        int px = rx ? Math.Min(WrapPad, w) : 0, py = ry ? Math.Min(WrapPad, h) : 0;
+        if (px == 0 && py == 0) return (src, w, h, 0, 0);
+        int W = w + 2 * px, H = h + 2 * py;
+        var o = new byte[W * H * 4];
+        for (int y = 0; y < H; ++y)
+        {
+            int sy = Math.Clamp(((y - py) % h + h) % h, 0, h - 1);
+            for (int x = 0; x < W; ++x)
+            {
+                int sx = ((x - px) % w + w) % w;
+                Buffer.BlockCopy(src, (sy * w + sx) * 4, o, (y * W + x) * 4, 4);
+            }
+        }
+        return (o, W, H, px, py);
+    }
+    /// The upscaled picture without the added strips (k: the scale).
+    static (byte[], int, int) Crop(byte[] up, int uw, int uh, int px, int py, int w, int h, int k)
+    {
+        if (px == 0 && py == 0) return (up, uw, uh);
+        int W = w * k, H = h * k, ox = px * uw / (w + 2 * px), oy = py * uh / (h + 2 * py);
+        W = Math.Min(W, uw - ox); H = Math.Min(H, uh - oy);
+        var o = new byte[W * H * 4];
+        for (int y = 0; y < H; ++y) Buffer.BlockCopy(up, ((y + oy) * uw + ox) * 4, o, y * W * 4, W * 4);
+        return (o, W, H);
+    }
+
     static byte[] FillTransparent(byte[] px, int w, int h)
     {
         var o = (byte[])px.Clone();

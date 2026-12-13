@@ -655,8 +655,26 @@ walls cut off at a door) gets that part of the replacement.
 Each finer pixel takes the replacement's texel at the same place in the picture; the 3DO's
 blending (translucent and shaded cels) still applies on top. The nearest texel is used (a
 replacement 4× the size, at 4× detail, is about one texel a pixel); `TDORT_HD_BILINEAR=1`
-blends four, at about twice the cost. A replacement takes about half a megabyte of memory per
-512×512 picture, loaded the first time it's drawn.
+blends four, at about twice the cost. A replacement takes about two thirds of a megabyte of
+memory per 512×512 picture, loaded the first time it's drawn.
+
+**Mipmaps.** Each replacement is also kept halved again and again, down to 1×1 (each texel the
+average of the opaque ones under it). A cel drawn small, like a wall far down a corridor,
+takes its texels from the copy with about one texel per finer pixel; sampling the full
+picture there skipped most of its texels, and far walls sparkled as the player moved.
+Monster Manor's first corridor at 4× (frames 1400-1419): fine-detail noise down 14% over the
+whole screen, the far stone wall calm instead of speckled; pictures drawn near full size are
+unchanged. `TDORT_OLD_HD_MIPMAPS=1`: none.
+
+**Repeating textures.** Walls and floors repeat one picture side by side, and an upscaler
+treats a picture's edges as edges, so a seam could show where copies meet. The launcher (and
+`upscale_textures.py`) wraps a picture that repeats around itself, 16 pixels of its far side
+on each side, before upscaling, and cuts that back off afterwards. A picture repeats across
+when it has no transparency and the jump from its last column to its first is no bigger than
+the biggest jump between neighbouring columns inside it (the same down). Monster Manor: its
+stone walls both ways and its bookshelves across; the full-screen pictures and the door in
+its frame not. With Real-ESRGAN (Detailed) a bookshelf's seam went from 16 times a normal
+neighbouring step to 5.7, and the stone walls lost the blurred band along their seams.
 
 Escape from Monster Manor (the prototype): the disc files give 591 pictures, which cover every
 picture bigger than 9×9 the game draws on a walk of the first floor (stone, wood and bookshelf
@@ -905,6 +923,7 @@ Environment variables:
 | `TDORT_OLD_ONE_PAD=1` | a second controller is not the 3DO's second control pad (player 2) |
 | `TDORT_DUMP_TEXTURES=1` | save every picture the game draws to `textures\dump\` (making the folder; see [HD texture packs](#hd-texture-packs)) |
 | `TDORT_HD_BILINEAR=1` | an HD texture pack is blended from four texels instead of the nearest one |
+| `TDORT_OLD_HD_MIPMAPS=1` | an HD texture pack's pictures without mipmaps (far walls sample the full-size picture and sparkle) |
 | `TDORT_REWIND_SECONDS=<s>` | how far back rewind can go (default 20, about 100 MB; 0: no rewind, no snapshots kept) |
 | `TDORT_TEST_REWIND=<from>-<to>` | headless tests: hold rewind on those frames |
 | `TDORT_PRESS2=...` | headless tests: buttons on player 2's pad, as `TDORT_PRESS` (a second pad is plugged in while set) |

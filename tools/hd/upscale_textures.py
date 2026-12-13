@@ -28,6 +28,23 @@ import sys
 import time
 
 
+WRAP_PAD = 16
+
+
+def repeats(rgb, alpha):
+    """(across, down): the picture repeats seamlessly that way, as the launcher decides
+    (TexturesWindow.Repeats): no transparency, and the jump from its last column to its
+    first no bigger than the biggest jump between neighbouring columns inside it."""
+    import numpy as np
+    h, w = rgb.shape[:2]
+    if w < 8 or h < 8 or (alpha < 255).any():
+        return False, False
+    f = rgb.astype(np.float32)
+    col = np.abs(np.diff(f, axis=1)).mean(axis=(0, 2))
+    row = np.abs(np.diff(f, axis=0)).mean(axis=(1, 2))
+    return (np.abs(f[:, -1] - f[:, 0]).mean() <= col.max(), np.abs(f[-1] - f[0]).mean() <= row.max())
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("dump", help="the textures\\dump folder")
@@ -70,7 +87,14 @@ def main():
             hole = (alpha < 128).astype(np.uint8)
             if hole.any() and not hole.all():
                 rgb = cv2.inpaint(rgb, hole, 3, cv2.INPAINT_TELEA)
-            up = sr.upsample(rgb)
+            # A picture that repeats (a wall) is wrapped around itself first and cut back
+            # after, so its edges are made knowing what comes next: no seams where copies meet.
+            rx, ry = repeats(rgb, alpha)
+            px, py = (min(WRAP_PAD, rgb.shape[1]) if rx else 0), (min(WRAP_PAD, rgb.shape[0]) if ry else 0)
+            up = sr.upsample(np.pad(rgb, ((py, py), (px, px), (0, 0)), mode="wrap") if px or py else rgb)
+            if px or py:
+                k = up.shape[1] // (rgb.shape[1] + 2 * px)
+                up = up[py * k:py * k + rgb.shape[0] * k, px * k:px * k + rgb.shape[1] * k]
             ua = cv2.resize(alpha, (up.shape[1], up.shape[0]), interpolation=cv2.INTER_CUBIC)
             ua = np.where(ua >= 128, 255, 0).astype(np.uint8)
         cv2.imwrite(out, np.dstack([up, ua]))

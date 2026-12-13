@@ -630,22 +630,42 @@ static void hi_raster_row(const HiRow& r, const HiPix* pix, uint16_t* hi, int W,
             const uint32_t bb = std::min<uint32_t>(31, ((c & 31u) * r.tex_k[2] + 128) >> 8);
             return uint16_t((rr << 10) | (gg << 5) | bb);
         };
+        // Mipmap level: about one replacement texel per finer pixel (see HdTex::mips).
+        // The texels a finer pixel step covers, along the screen's x and y; the larger
+        // one picks the level (nearest level, as GL_NEAREST_MIPMAP_NEAREST).
+        int t_lw = 0, t_lh = 0;
+        const uint16_t* t_c555 = nullptr;
+        const uint32_t* t_argb = nullptr;
+        float t_inv = 1.0f;
+        if (tx) {
+            t_lw = tx->w; t_lh = tx->h; t_c555 = tx->c555.data(); t_argb = tx->argb.data();
+            if (!tx->mips.empty()) {
+                const float rho = std::max(std::sqrt(t_dux * t_dux + t_dvx * t_dvx), std::sqrt(t_duy * t_duy + t_dvy * t_dvy));
+                if (rho >= 1.41421356f) {
+                    const int lv = std::min<int>(int(std::floor(std::log2(rho) + 0.5f)), int(tx->mips.size()));
+                    const HdTex::Level& L = tx->mips[size_t(lv - 1)];
+                    t_lw = L.w; t_lh = L.h; t_c555 = L.c555.data(); t_argb = L.argb.data();
+                    t_inv = 1.0f / float(1 << lv);
+                }
+            }
+        }
         auto tex_at = [&](int xx, int yy, uint16_t& out) -> bool {
-            const float u = std::clamp(t_u0 + float(xx) * t_dux + float(yy) * t_duy, t_ulo, t_uhi);
-            const float v = std::clamp(t_v0 + float(xx) * t_dvx + float(yy) * t_dvy, t_vlo, t_vhi);
+            float u = std::clamp(t_u0 + float(xx) * t_dux + float(yy) * t_duy, t_ulo, t_uhi);
+            float v = std::clamp(t_v0 + float(xx) * t_dvx + float(yy) * t_dvy, t_vlo, t_vhi);
+            if (t_inv != 1.0f) { u = (u + 0.5f) * t_inv - 0.5f; v = (v + 0.5f) * t_inv - 0.5f; }   // into the level's texels
             if (!hd_bilinear) {           // nearest texel, already a 3DO pixel
-                const int sx = std::clamp(int(u + 0.5f), 0, tx->w - 1), sy = std::clamp(int(v + 0.5f), 0, tx->h - 1);
-                const uint16_t c = tx->c555[size_t(sy) * size_t(tx->w) + size_t(sx)];
+                const int sx = std::clamp(int(u + 0.5f), 0, t_lw - 1), sy = std::clamp(int(v + 0.5f), 0, t_lh - 1);
+                const uint16_t c = t_c555[size_t(sy) * size_t(t_lw) + size_t(sx)];
                 if (c == 0xFFFF) return false;
                 out = shade(c);
                 return true;
             }
             const int x0 = int(std::floor(u)), y0 = int(std::floor(v));
             const int fx = int((u - float(x0)) * 256.0f), fy = int((v - float(y0)) * 256.0f);
-            const int xa = std::clamp(x0, 0, tx->w - 1), xb = std::clamp(x0 + 1, 0, tx->w - 1);
-            const int ya = std::clamp(y0, 0, tx->h - 1), yb = std::clamp(y0 + 1, 0, tx->h - 1);
-            const uint32_t* row_a = &tx->argb[size_t(ya) * size_t(tx->w)];
-            const uint32_t* row_b = &tx->argb[size_t(yb) * size_t(tx->w)];
+            const int xa = std::clamp(x0, 0, t_lw - 1), xb = std::clamp(x0 + 1, 0, t_lw - 1);
+            const int ya = std::clamp(y0, 0, t_lh - 1), yb = std::clamp(y0 + 1, 0, t_lh - 1);
+            const uint32_t* row_a = &t_argb[size_t(ya) * size_t(t_lw)];
+            const uint32_t* row_b = &t_argb[size_t(yb) * size_t(t_lw)];
             const uint32_t c00 = row_a[xa], c01 = row_a[xb], c10 = row_b[xa], c11 = row_b[xb];
             const int w00 = (256 - fx) * (256 - fy), w01 = fx * (256 - fy), w10 = (256 - fx) * fy, w11 = fx * fy;   // of 65536
             if (tx->opaque) {

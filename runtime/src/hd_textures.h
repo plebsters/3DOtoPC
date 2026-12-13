@@ -36,6 +36,13 @@ struct HdTex {
     std::vector<uint16_t> c555;           // the same as 3DO pixels; 0xFFFF where transparent (nearest sampling)
     std::vector<uint16_t> ref;            // the colours it was made from (<key>.plut); empty: none known
     int src_w = 0, src_h = 0;             // the picture's own size in pixels (<key>.rows), 0: not known
+    // Mipmaps: the picture halved again and again (mips[0] is half size, down to 1x1),
+    // each texel the average of the opaque ones under it. A cel drawn small (a far wall)
+    // samples the copy with about one texel per finer pixel; sampling the full picture
+    // there skipped most of its texels and the wall sparkled as it moved.
+    // TDORT_OLD_HD_MIPMAPS=1: none.
+    struct Level { int w = 0, h = 0; std::vector<uint16_t> c555; std::vector<uint32_t> argb; };
+    std::vector<Level> mips;
 };
 
 class HdTextures {
