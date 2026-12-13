@@ -420,7 +420,7 @@ Drop the same game again and the code it had to interpret is recompiled (`interp
 | `core/` | Converter: Opera FS, disassembler, analysis, C++ emitter, toolchain discovery, C API (`tdo/api.h`) |
 | `runtime/` | `tdort`, linked into every converted game: CPU, memory map, interpreter, dispatcher, HLE, gfx, platform |
 | `cli/` | `3DO to PC CLI` command line |
-| `tools/hd/` | `upscale_textures.py`: an HD texture pack from a game's dumped pictures |
+| `tools/hd/` | `Get-Upscaler.ps1` (the Real-ESRGAN upscaler into `dist\upscaler`), `upscale_textures.py` (a pack by hand, with Python) |
 | `gui/TdoConverter/` | C# WPF front end (P/Invoke into `tdocore.dll`) |
 | `third_party/` | Disc unpacking, built from source: libchdr (CHD, BSD-3-Clause, with miniz and zstd), the LZMA SDK's 7z decoder (public domain), UnRAR (freeware licence: unpacking only); licences are next to each |
 | `tests/` | Unit tests; end-to-end tests on synthetic discs: a hand-assembled ARM program, and a C program (`tests/guest/`) compiled for the 3DO CPU that exercises the OS replacement |
@@ -561,6 +561,27 @@ A pack replaces a game's pictures (walls, sprites, menus) with finer ones, drawn
 detail level (2× to 4×); at 1× the game is as on the console. Everything a game draws with
 the cel engine can be replaced; movies and pictures a game makes pixel by pixel with the CPU
 can't.
+
+**The easy way: the launcher.** Right-click a game → **HD textures…**:
+
+- **Play and collect** turns collecting on and starts the game; play the parts you want
+  covered. **Stop collecting** keeps what was collected (`textures\collected`).
+- **Upscale** turns every collected picture into the pack, 4× bigger: *Detailed*
+  (Real-ESRGAN x4plus: walls, photos, painted art), *Drawn art* (Real-ESRGAN x4plus-anime),
+  *Fast* (realesr-animevideov3), on the graphics card through Vulkan; or *Smooth* (bicubic,
+  no graphics card needed) and *Pixel-doubled* (looks like no pack: a check). Transparent
+  parts of a picture stay transparent. A progress bar, and Stop.
+- The list shows each picture, ✓ when it's in the pack, and the game's picture beside the
+  pack's. **Delete the pack** keeps the collected pictures to upscale again.
+
+The upscaler is Real-ESRGAN ncnn Vulkan (realesrgan-ncnn-vulkan 20220424 from the official
+Real-ESRGAN v0.2.5.0 release; BSD-3-Clause and MIT, `upscaler\NOTICES.txt`), put in
+`dist\upscaler` by `tools\hd\Get-Upscaler.ps1` when Build-App.bat runs (one pinned
+download, checked by SHA-256), so the installer has it and nothing is downloaded on the PC
+it's installed on. Without a graphics card that has Vulkan, the AI styles fall back to Smooth
+and say so.
+
+**By hand:**
 
 1. **Dump:** make a folder `textures\dump` next to the game's `.exe` (or start it with
    `TDORT_DUMP_TEXTURES=1`) and play. Each picture the game draws is saved there once, as

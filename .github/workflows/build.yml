@@ -92,6 +92,12 @@ jobs:
           ./toolchain/Get-Toolchain.ps1 -Dest dist/toolchain
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
+      - name: Add the picture upscaler (Real-ESRGAN ncnn Vulkan, for HD textures)
+        shell: pwsh
+        run: |
+          ./tools/hd/Get-Upscaler.ps1 -Dest dist/upscaler
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
       - name: Convert a test disc with the bundled compiler only
         shell: pwsh
         run: |

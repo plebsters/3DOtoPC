@@ -165,7 +165,16 @@ ones the patch was made for, so a patch for another release of the disc is left 
 ## HD texture packs
 
 A pack swaps a game's pictures (walls, sprites, menus) for finer ones when you play at Detail
-2× or more (F12). To make one:
+2× or more (F12). The launcher makes one for you: right-click a game → **HD textures…**
+
+1. **Play and collect**, and play the parts you want covered: each picture the game shows is
+   saved once.
+2. **Upscale**: an AI upscaler (Real-ESRGAN, on your graphics card) makes each picture 4×
+   bigger. *Detailed* suits walls and painted art, *Drawn art* suits sprites and cartoons;
+   *Smooth* works without a graphics card.
+3. Play at Detail 2× to 4×. **HD textures** in the pause menu turns the pack off and on.
+
+Everything happens on your PC. By hand, without the launcher:
 
 1. Make a folder `textures\dump` next to the game's `.exe` and play: each picture the game
    draws is saved there once.

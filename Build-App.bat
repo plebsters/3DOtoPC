@@ -100,6 +100,9 @@ echo.
 echo [3/4] Adding the compiler for converting games (zig, CMake, Ninja)...
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0toolchain\Get-Toolchain.ps1" -Dest "%DIST%\toolchain"
 if errorlevel 1 goto :fail
+echo   Adding the picture upscaler for HD textures (Real-ESRGAN, 45 MB download once)...
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\hd\Get-Upscaler.ps1" -Dest "%DIST%\upscaler"
+if errorlevel 1 echo   (the upscaler could not be added: HD textures will use the built-in smooth enlarging)
 
 :done
 echo.

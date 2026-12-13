@@ -215,6 +215,7 @@ public partial class MainWindow : Window
         Item("Open game folder", MenuOpenFolder_Click);
         Item("Buttons…", MenuButtons_Click);
         Item("Add to Steam", MenuSteam_Click);
+        Item("HD textures…", MenuTextures_Click);
         menu.Items.Add(new Separator());
         Item("Choose box art online…", MenuChooseBoxArt_Click);
         Item("Set cover image from file…", MenuSetCover_Click);
@@ -231,6 +232,14 @@ public partial class MainWindow : Window
 
     Game? MenuGame(object sender) =>
         (sender as FrameworkElement)?.DataContext as Game ?? GameList.SelectedItem as Game;
+
+    // HD texture pack for a game: collect its pictures, upscale them (TexturesWindow).
+    void MenuTextures_Click(object sender, RoutedEventArgs e)
+    {
+        if (MenuGame(sender) is not { } g) return;
+        var w = new TexturesWindow(g, game => Launch(game)) { Owner = this };
+        w.Show();                       // not modal: the game is played from it while it stays open
+    }
 
     // Steam: the selected game (right-click) or every game (header button).
     void MenuSteam_Click(object sender, RoutedEventArgs e) { if (MenuGame(sender) is { } g) AddToSteam(new[] { g }); }
