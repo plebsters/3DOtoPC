@@ -48,6 +48,11 @@ struct StateIO {
         a(t.st); a(t.wake_frame); a(t.waiting); a(t.blocked_since); a(t.parent); a(t.owned_stack); a(t.program);
         a(t.image_lo); a(t.image_hi); a(t.past_sleep_frame); a(t.past_sleeps); a(t.exit_msg); a(t.exit_status);
         a(t.cwd); a(t.name); a(t.calls);
+        // 10: the items a task has opened, which the graphics folio checks before letting it
+        // draw (Road Rash: after a rewind or a loaded state its Renderer thread was refused
+        // DrawCels and DisplayScreen, "not owned or opened", and the game stopped), and the
+        // part of a short timer delay not yet slept off.
+        a(t.opened); a(t.short_delay_us);
     }
     static void io(StateAr& a, Portfolio::ReadRec& r) { a(r.path); a(r.block); a(r.bytes); a(r.dest); a(r.frame); }
     static void io(StateAr& a, Portfolio::TemplateAttach& t) { a(t.item); a(t.sample); a(t.envelope); a(t.fifo); a(t.flags); a(t.start_at); }
@@ -127,6 +132,12 @@ struct StateIO {
         a(p.kbase_); a(p.memhdr_dram_); a(p.memhdr_vram_); a(p.graphics_base_);
         a(p.items_); a(p.stub_counts_); a(p.free_dram_); a(p.free_vram_); a(p.allocs_); a(p.quiet_alloc_);
         a(p.alloc_owner_); a(p.aliases_);
+        // 10: the screens' colours and modes and the drive's timing were left out: after a
+        // rewind or a loaded state a game could lose its palettes or screen groups, or the
+        // drive's next read could be timed from the wrong place.
+        a(p.screen_pal_type_); a(p.screen_pal_); a(p.screen_clut_); a(p.screen_bg_); a(p.shown_screen_);
+        a(p.sg_added_); a(p.prim_ccb_); a(p.sport_blank_);
+        a(p.cd_open_from_); a(p.cd_last_file_); a(p.cd_last_block_); a(p.cd_waiter_); a(p.cd_wait_due_);
     }
     static void io(StateAr& a, Runtime::LoadedModule& m) {
         // The translated program by its position in the table of this build.
@@ -153,7 +164,7 @@ template <class T> void StateAr::io_struct(T& v) { StateIO::io(*this, v); }
 
 // File layout: magic, version, the game's LaunchMe hash, the frame, then the data.
 static constexpr char kMagic[8] = {'3', 'D', 'O', 'S', 'T', 'A', 'T', 'E'};
-static constexpr uint32_t kVersion = 9;   // 9: second control pad
+static constexpr uint32_t kVersion = 10;  // 9: second control pad; 10: tasks' opened items
 
 static uint64_t checksum(const uint8_t* p, size_t n) {
     uint64_t h = 1469598103934665603ull;

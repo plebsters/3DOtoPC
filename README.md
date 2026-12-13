@@ -542,6 +542,15 @@ it keeps a snapshot of the machine every quarter second, packed to about 1 MB by
 runs of zero bytes, so 20 seconds take about 100 MB of memory). A key or trigger
 given to a 3DO button in `controls.cfg` is that button instead.
 
+Rewind and save states (version 10) keep everything the OS replacement holds for a game.
+Version 9 left out the items each task had opened, which the graphics folio checks before a
+task may draw: Road Rash rewound and then stopped, its Renderer thread refused DrawCels and
+DisplayScreen ("not owned or opened") and the game waiting for a picture that never came. It
+also left out each screen's colours (SetScreenColor tables, background, PAL mode), the screen
+groups added, the last screen shown, the CD drive's timing and a short-delay remainder. A
+state saved by an older version isn't loaded (the game starts from its beginning, as after
+any change of the save format).
+
 **Player 2:** a second controller is the 3DO's second control pad, with the same buttons as
 player 1's controller; the game is told there are two pads (`EB_DescribePods`) and each pad's
 events carry its own pod number, as on a console with two pads chained. With the second

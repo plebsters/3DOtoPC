@@ -68,6 +68,12 @@ struct StateAr {
         s.clear();
         for (size_t i = 0; i < n && !bad; ++i) { K k{}; (*this)(k); s.insert(k); }
     }
+    template <class K, class C> void operator()(std::multiset<K, C>& s) {
+        size_t n = count(s.size());
+        if (saving) { for (K k : s) (*this)(k); return; }
+        s.clear();
+        for (size_t i = 0; i < n && !bad; ++i) { K k{}; (*this)(k); s.insert(k); }
+    }
     template <class K> void operator()(std::unordered_set<K>& s) {
         size_t n = count(s.size());
         if (saving) { for (K k : s) (*this)(k); return; }
