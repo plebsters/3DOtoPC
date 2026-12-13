@@ -1,0 +1,82 @@
+"""Make an HD texture pack from a game's dumped pictures, with an AI upscaler.
+
+   1. Play the game with a folder  textures\\dump  next to its .exe (make it, or
+      start the game with TDORT_DUMP_TEXTURES=1). Every picture the game draws
+      is saved there once, as <fingerprint>.png. Visit the places you want
+      covered: only pictures that were drawn are dumped.
+   2. Upscale them into the pack (textures\\ next to the .exe):
+
+        python upscale_textures.py <game>\\textures\\dump <game>\\textures --model EDSR_x4.pb
+
+   3. Play at Detail 2x-4x (F12). The pause menu's "HD textures" turns the pack
+      off and on, to compare.
+
+The upscaler is OpenCV's EDSR super-resolution network (runs on the CPU, about
+2 seconds a picture). Needs:  pip install "opencv-contrib-python-headless<5" numpy
+and the model file EDSR_x4.pb (38 MB) from https://github.com/Saafke/EDSR_Tensorflow
+(models folder). --model nearest makes a pack that just enlarges each picture,
+pixel for pixel: it should look exactly like the game without a pack (a check
+that the pack is picked up). Any other tool works too: a pack is just PNG files
+with the dumped names, any size, with transparency where the dump has it.
+
+The pictures are the game's own art: keep packs made from your discs to yourself.
+"""
+import argparse
+import os
+import sys
+import time
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("dump", help="the textures\\dump folder")
+    ap.add_argument("pack", help="the textures folder to write the pack into")
+    ap.add_argument("--model", default="EDSR_x4.pb", help="EDSR_x4.pb, or 'nearest'")
+    ap.add_argument("--scale", type=int, default=4, help="for --model nearest (EDSR_x4 is always 4)")
+    ap.add_argument("--force", action="store_true", help="redo pictures already in the pack")
+    a = ap.parse_args()
+    import numpy as np
+    import cv2
+    os.makedirs(a.pack, exist_ok=True)
+    sr = None
+    if a.model != "nearest":
+        if not hasattr(cv2, "dnn_superres"):
+            sys.exit('needs OpenCV with the contrib modules: pip install "opencv-contrib-python-headless<5"')
+        sr = cv2.dnn_superres.DnnSuperResImpl_create()
+        sr.readModel(a.model)
+        sr.setModel("edsr", 4)
+    names = sorted(f for f in os.listdir(a.dump) if f.lower().endswith(".png"))
+    t0, done = time.time(), 0
+    for i, f in enumerate(names):
+        out = os.path.join(a.pack, f)
+        if os.path.exists(out) and not a.force:
+            continue
+        im = cv2.imread(os.path.join(a.dump, f), cv2.IMREAD_UNCHANGED)
+        if im is None:
+            continue
+        if im.ndim == 2:
+            im = cv2.cvtColor(im, cv2.COLOR_GRAY2BGRA)
+        if im.shape[2] == 3:
+            im = np.dstack([im, np.full(im.shape[:2], 255, np.uint8)])
+        rgb, alpha = im[:, :, :3], im[:, :, 3]
+        if sr is None:
+            s = a.scale
+            up = cv2.resize(rgb, (rgb.shape[1] * s, rgb.shape[0] * s), interpolation=cv2.INTER_NEAREST)
+            ua = cv2.resize(alpha, (up.shape[1], up.shape[0]), interpolation=cv2.INTER_NEAREST)
+        else:
+            # Transparent pixels are filled from their neighbours first, so the
+            # network doesn't pull the empty colour into the picture's edges.
+            hole = (alpha < 128).astype(np.uint8)
+            if hole.any() and not hole.all():
+                rgb = cv2.inpaint(rgb, hole, 3, cv2.INPAINT_TELEA)
+            up = sr.upsample(rgb)
+            ua = cv2.resize(alpha, (up.shape[1], up.shape[0]), interpolation=cv2.INTER_CUBIC)
+            ua = np.where(ua >= 128, 255, 0).astype(np.uint8)
+        cv2.imwrite(out, np.dstack([up, ua]))
+        done += 1
+        print(f"{i + 1}/{len(names)} {f}", flush=True)
+    print(f"{done} pictures upscaled in {time.time() - t0:.0f} s into {a.pack}")
+
+
+if __name__ == "__main__":
+    main()

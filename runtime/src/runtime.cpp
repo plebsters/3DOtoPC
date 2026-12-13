@@ -7,6 +7,7 @@
 #include "tdort/audio.h"
 #include "tdort/platform.h"
 #include "hle_os.h"
+#include "hd_textures.h"
 #include <algorithm>
 #include <cstring>
 #include <cctype>
@@ -285,6 +286,13 @@ bool Runtime::load_game(std::string& err) {
     }
     if (recomp_enabled_) install_recompiled();
     load_patches();
+    hd_ = std::make_unique<HdTextures>();
+    hd_->set_folder(std::filesystem::u8path(cfg.data_dir).parent_path().u8string());
+    if (hd_->has_pack() || hd_->dumping()) {
+        gfx->set_hd(hd_.get());
+        log("HD textures: %s%s", hd_->has_pack() ? "a pack is in textures\\" : "no pack",
+            hd_->dumping() ? ", dumping new pictures to textures\\dump\\" : "");
+    }
 
     os = std::make_unique<Portfolio>(*this, img);   // sets r5/r6/r7, sp, sl
     if (const char* dump = std::getenv("TDORT_DUMP_API")) dump_api(dump);
@@ -672,6 +680,7 @@ int Runtime::run(Platform* platform) {
     mixbuf.resize(size_t(audio_frames) * 2);
     const std::filesystem::path state_dir = std::filesystem::u8path(cfg.data_dir).parent_path() / "savestates";
     platform->state_folder(state_dir.u8string());
+    platform->hd_pack(hd_ && hd_->has_pack());
     // Save states, between frames: a key in the window (F5 save, F6 load, or the
     // pause menu), TDORT_STATE_SAVE / TDORT_STATE_LOAD=<frame>:<slot> (tests,
     // headless), or --resume at the start (slot 0: resume.state, which the
@@ -857,6 +866,7 @@ int Runtime::run(Platform* platform) {
                 if (FILE* fp = std::fopen(name, "wb")) { std::fwrite(&mem.ram[a], 1, l, fp); std::fclose(fp); }
             }
         }
+        if (hd_) hd_->enabled = platform->hd_wanted();
         const uint32_t* pixels = show_frame();
         if (frames_ % 10 == 0) {     // when the picture last changed, for the diagnosis report
             uint64_t h = 1469598103934665603ull;

@@ -21,6 +21,7 @@ add_library(tdort STATIC
     src/hle_input.cpp
     src/hle_tasks.cpp
     src/gfx.cpp
+    src/hd_textures.cpp
     src/audio.cpp
     src/hle_audio.cpp
     src/savestate.cpp

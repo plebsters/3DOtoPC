@@ -23,8 +23,9 @@ inline uint32_t png_crc(const uint8_t* p, size_t n, uint32_t c = 0xFFFFFFFFu) {
     return c;
 }
 
-// PNG file bytes for a w x h image; each pixel is 0x00RRGGBB.
-inline std::vector<uint8_t> png_encode(const uint32_t* px, int w, int h) {
+// PNG file bytes for a w x h image; each pixel is 0x00RRGGBB (or 0xAARRGGBB
+// with alpha: an RGBA picture, for texture dumps).
+inline std::vector<uint8_t> png_encode(const uint32_t* px, int w, int h, bool alpha = false) {
     std::vector<uint8_t> out;
     auto be32 = [&](uint32_t v) { for (int s = 24; s >= 0; s -= 8) out.push_back(uint8_t(v >> s)); };
     auto chunk = [&](const char* type, const std::vector<uint8_t>& data) {
@@ -40,17 +41,18 @@ inline std::vector<uint8_t> png_encode(const uint32_t* px, int w, int h) {
     std::vector<uint8_t> ihdr;
     auto put32 = [](std::vector<uint8_t>& v, uint32_t x) { for (int s = 24; s >= 0; s -= 8) v.push_back(uint8_t(x >> s)); };
     put32(ihdr, uint32_t(w)); put32(ihdr, uint32_t(h));
-    ihdr.insert(ihdr.end(), {8, 2, 0, 0, 0});      // 8-bit RGB, no interlace
+    ihdr.insert(ihdr.end(), {8, uint8_t(alpha ? 6 : 2), 0, 0, 0});      // 8-bit RGB (or RGBA), no interlace
     chunk("IHDR", ihdr);
 
     // Raw scanlines: filter byte 0, then R G B per pixel.
     std::vector<uint8_t> raw;
-    raw.reserve(size_t(h) * (size_t(w) * 3 + 1));
+    raw.reserve(size_t(h) * (size_t(w) * (alpha ? 4 : 3) + 1));
     for (int y = 0; y < h; ++y) {
         raw.push_back(0);
         const uint32_t* row = px + size_t(y) * size_t(w);
         for (int x = 0; x < w; ++x) {
             raw.push_back(uint8_t(row[x] >> 16)); raw.push_back(uint8_t(row[x] >> 8)); raw.push_back(uint8_t(row[x]));
+            if (alpha) raw.push_back(uint8_t(row[x] >> 24));
         }
     }
     // zlib stream with stored blocks (at most 65535 bytes each) and an Adler-32.

@@ -1,6 +1,7 @@
 // gfx.cpp - framebuffer scan-out and a software implementation of the 3DO
 // CEL engine (data unpacker, pixel decoder, pixel processor, projector).
 #include "tdort/gfx.h"
+#include "hd_textures.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -211,6 +212,10 @@ struct HiRow {
     uint32_t pixc, flags;
     uint32_t first, count;                // pixels in HiPool::pix
     uint8_t scale;
+    // HD texture pack: the cel's replacement, this row's number in the cel and
+    // the cel's size in its own pixels (the replacement covers all of it).
+    const HdTex* tex = nullptr;
+    uint16_t tex_row = 0, tex_w = 1, tex_h = 1;
 };
 struct HiPix { uint16_t col, color; uint8_t bits, amv_r, amv_g, amv_b; };   // bits: 1 pmode, 2 msb, 4-8 b0
 
@@ -586,6 +591,74 @@ static void hi_raster_row(const HiRow& r, const HiPix* pix, uint16_t* hi, int W,
         const int64_t minx = min4(X), maxx = max4(X);
         // Entirely outside the clip window: nothing to draw (the bounds below would be empty).
         if (maxx < cx0f - 65536 || minx >= cx1f) continue;
+        // HD texture pack: where each finer pixel falls inside this source
+        // pixel's quad (a, b in 0..1 along its column and row edges) picks the
+        // spot of the replacement picture to draw there.
+        // Texture coordinates are linear across the quad: u = u0 + x*dux + y*duy,
+        // kept inside this source pixel's part of the picture.
+        float t_u0 = 0, t_dux = 0, t_duy = 0, t_v0 = 0, t_dvx = 0, t_dvy = 0, t_ulo = 0, t_uhi = 0, t_vlo = 0, t_vhi = 0;
+        const HdTex* tx = r.tex;
+        if (tx) {
+            const double e1x = double(X[1] - X[0]), e1y = double(Y[1] - Y[0]);
+            const double e2x = double(X[3] - X[0]), e2y = double(Y[3] - Y[0]);
+            const double det = e1x * e2y - e1y * e2x;
+            if (det == 0) tx = nullptr;
+            else {
+                // a = (dx*e2y - dy*e2x)/det, b = (dy*e1x - dx*e1y)/det, with dx = x*65536 + 32768 - X0
+                const double ia = e2y / det, ib = -e2x / det, ic = -e1y / det, id = e1x / det;
+                const double su = double(tx->w) / r.tex_w, sv = double(tx->h) / r.tex_h;
+                const double ox = 32768.0 - double(X[0]), oy = 32768.0 - double(Y[0]);
+                t_dux = float(su * ia * 65536.0); t_duy = float(su * ib * 65536.0);
+                t_dvx = float(sv * ic * 65536.0); t_dvy = float(sv * id * 65536.0);
+                t_u0 = float(su * (double(p.col) + ia * ox + ib * oy) - 0.5);
+                t_v0 = float(sv * (double(r.tex_row) + ic * ox + id * oy) - 0.5);
+                t_ulo = float(su * p.col - 0.5); t_uhi = float(su * (p.col + 1) - 0.5);
+                t_vlo = float(sv * r.tex_row - 0.5); t_vhi = float(sv * (r.tex_row + 1) - 0.5);
+            }
+        }
+        // The replacement's colour at finer pixel (xx, yy), as a 3DO pixel
+        // (bilinear); false: transparent there.
+        static const bool hd_bilinear = std::getenv("TDORT_HD_BILINEAR") != nullptr;
+        auto tex_at = [&](int xx, int yy, uint16_t& out) -> bool {
+            const float u = std::clamp(t_u0 + float(xx) * t_dux + float(yy) * t_duy, t_ulo, t_uhi);
+            const float v = std::clamp(t_v0 + float(xx) * t_dvx + float(yy) * t_dvy, t_vlo, t_vhi);
+            if (!hd_bilinear) {           // nearest texel, already a 3DO pixel
+                const int sx = std::clamp(int(u + 0.5f), 0, tx->w - 1), sy = std::clamp(int(v + 0.5f), 0, tx->h - 1);
+                const uint16_t c = tx->c555[size_t(sy) * size_t(tx->w) + size_t(sx)];
+                if (c == 0xFFFF) return false;
+                out = c;
+                return true;
+            }
+            const int x0 = int(std::floor(u)), y0 = int(std::floor(v));
+            const int fx = int((u - float(x0)) * 256.0f), fy = int((v - float(y0)) * 256.0f);
+            const int xa = std::clamp(x0, 0, tx->w - 1), xb = std::clamp(x0 + 1, 0, tx->w - 1);
+            const int ya = std::clamp(y0, 0, tx->h - 1), yb = std::clamp(y0 + 1, 0, tx->h - 1);
+            const uint32_t* row_a = &tx->argb[size_t(ya) * size_t(tx->w)];
+            const uint32_t* row_b = &tx->argb[size_t(yb) * size_t(tx->w)];
+            const uint32_t c00 = row_a[xa], c01 = row_a[xb], c10 = row_b[xa], c11 = row_b[xb];
+            const int w00 = (256 - fx) * (256 - fy), w01 = fx * (256 - fy), w10 = (256 - fx) * fy, w11 = fx * fy;   // of 65536
+            if (tx->opaque) {
+                auto ch = [&](int sh) { return (int((c00 >> sh) & 255) * w00 + int((c01 >> sh) & 255) * w01 +
+                                                int((c10 >> sh) & 255) * w10 + int((c11 >> sh) & 255) * w11) >> 19; };   // 5 bits
+                out = uint16_t((ch(16) << 10) | (ch(8) << 5) | ch(0));
+                return true;
+            }
+            const int a00 = int(c00 >> 24) * w00, a01 = int(c01 >> 24) * w01, a10 = int(c10 >> 24) * w10, a11 = int(c11 >> 24) * w11;
+            const int64_t at = int64_t(a00) + a01 + a10 + a11;              // alpha, of 255 * 65536
+            if (at < 128LL * 65536) return false;
+            auto ch = [&](int sh) { return int((int64_t((c00 >> sh) & 255) * a00 + int64_t((c01 >> sh) & 255) * a01 +
+                                                int64_t((c10 >> sh) & 255) * a10 + int64_t((c11 >> sh) & 255) * a11) / at) >> 3; };
+            out = uint16_t((ch(16) << 10) | (ch(8) << 5) | ch(0));
+            return true;
+        };
+        // Write one finer pixel: the replacement's colour through the pixel processor.
+        auto put_tex = [&](uint16_t* d, int xx, int yy, const Gfx::PixelState& ps0, const RowBlend& blend) {
+            uint16_t c;
+            if (!tex_at(xx, yy, c)) return;
+            Gfx::PixelState ps2 = ps0;
+            ps2.color = c;
+            d[xx] = row_blend(blend, ps2, d[xx], r.pixc, r.flags);
+        };
         // A rotated or skewed quad goes row by row as at 1x (fill_quad):
         // corners cut to whole shadow pixels, both ends of each row's span
         // drawn. TDORT_OLD_QUAD_CENTRES=1: pixel centres, as before.
@@ -618,7 +691,8 @@ static void hi_raster_row(const HiRow& r, const HiPix* pix, uint16_t* hi, int W,
                 uint16_t* dst = hi + size_t(yy) * W;
                 for (int k = 0; k + 1 < n; k += 2) {
                     const int xa = int(std::max<int64_t>(cross[k], cx0)), xb = int(std::min<int64_t>(cross[k + 1] + 1, cx1));
-                    for (int xx = xa; xx < xb; ++xx) dst[xx] = nfb ? row_blend(b, ps, dst[xx], r.pixc, r.flags) : flat;
+                    if (tx) for (int xx = xa; xx < xb; ++xx) put_tex(dst, xx, yy, ps, b);
+                    else for (int xx = xa; xx < xb; ++xx) dst[xx] = nfb ? row_blend(b, ps, dst[xx], r.pixc, r.flags) : flat;
                 }
             }
             continue;
@@ -642,7 +716,8 @@ static void hi_raster_row(const HiRow& r, const HiPix* pix, uint16_t* hi, int W,
             for (int yy = py0; yy < py1; ++yy) {
                 if (!row_ok(yy)) continue;
                 uint16_t* d = hi + size_t(yy) * W;
-                if (nfb) for (int xx = px0; xx < px1; ++xx) d[xx] = qb(d[xx]);
+                if (tx) for (int xx = px0; xx < px1; ++xx) put_tex(d, xx, yy, ps, b);
+                else if (nfb) for (int xx = px0; xx < px1; ++xx) d[xx] = qb(d[xx]);
                 else for (int xx = px0; xx < px1; ++xx) d[xx] = flat;
             }
             continue;
@@ -667,7 +742,7 @@ static void hi_raster_row(const HiRow& r, const HiPix* pix, uint16_t* hi, int W,
                 if (bw <= 6) {            // narrow: test each pixel
                     int64_t e0 = row_e[0], e1 = row_e[1], e2 = row_e[2], e3 = row_e[3];
                     for (int xx = bx0; xx < bx1; ++xx) {
-                        if ((e0 | e1 | e2 | e3) >= 0) d[xx] = nfb ? qb(d[xx]) : flat;
+                        if ((e0 | e1 | e2 | e3) >= 0) { if (tx) put_tex(d, xx, yy, ps, b); else d[xx] = nfb ? qb(d[xx]) : flat; }
                         e0 += dx_e[0]; e1 += dx_e[1]; e2 += dx_e[2]; e3 += dx_e[3];
                     }
                 } else {                  // wide: the run where all four edges agree
@@ -684,7 +759,8 @@ static void hi_raster_row(const HiRow& r, const HiPix* pix, uint16_t* hi, int W,
                             hi_k = -1;
                         }
                     }
-                    if (nfb) for (int64_t k = lo; k <= hi_k; ++k) { uint16_t& v = d[bx0 + int(k)]; v = qb(v); }
+                    if (tx) for (int64_t k = lo; k <= hi_k; ++k) put_tex(d, bx0 + int(k), yy, ps, b);
+                    else if (nfb) for (int64_t k = lo; k <= hi_k; ++k) { uint16_t& v = d[bx0 + int(k)]; v = qb(v); }
                     else for (int64_t k = lo; k <= hi_k; ++k) d[bx0 + int(k)] = flat;
                 }
             }
@@ -1313,6 +1389,53 @@ void Gfx::draw_one(const CelTarget& t, uint32_t src) {
     static const bool old_turned = std::getenv("TDORT_OLD_TURNED_RECT") != nullptr;
     const bool turned_rect = !old_turned && r_.hddx == 0 && r_.hddy == 0 && r_.hdx == 0 && r_.vdy == 0;
     const bool mapped = !turned_rect && (r_.hdy != 0 || r_.vdx != 0 || r_.hddx != 0 || r_.hddy != 0);
+
+    // HD texture pack: the cel's fingerprint (its data, format and colour
+    // table), the replacement to draw at scale 2..4, and in dump mode the
+    // picture as the console sees it.
+    const HdTex* hd_tex = nullptr;
+    uint64_t hd_key = 0;
+    int hd_w = 1;
+    bool hd_dump = false;
+    std::vector<uint32_t> hd_img;
+    if (hd_ && (hd_->dumping() || (cur_ >= 0 && hd_->has_pack() && hd_->enabled))) {
+        static const bool old_pskip_k = std::getenv("TDORT_OLD_PACKED_SKIPX") != nullptr;
+        uint32_t end = src;
+        if (packed) {                     // walk the rows: the data's length, and the widest row
+            uint32_t ra = src;
+            for (int r = 0; r < rows && ra < kRamEnd - 4; ++r) {
+                const uint32_t hdr = rd32(mem_, ra);
+                const uint32_t off = bpp >= 8 ? ((hdr >> 16) & 0x3FF) : (hdr >> 24);
+                const uint32_t nx = ra + (off + 2) * 4;
+                uint64_t bit = uint64_t(ra) * 8 + (bpp >= 8 ? 16 : 8);
+                const uint64_t e = uint64_t(nx) * 8;
+                int col = 0;
+                while (bit + 2 <= e && col < 2048) {
+                    const uint32_t type = bits_at(mem_, bit, 2); bit += 2;
+                    if (type == 0) break;
+                    const int count = int(bits_at(mem_, bit, 6)) + 1; bit += 6;
+                    col += count;
+                    if (type == 1) bit += uint64_t(count) * uint64_t(bpp);
+                    else if (type == 3) bit += uint64_t(bpp);
+                }
+                hd_w = std::max(hd_w, col - (old_pskip_k ? 0 : skipx));
+                ra = nx;
+            }
+            end = ra;
+        } else {
+            end = src + uint32_t(lrform ? rows / 2 : rows) * stride;
+            hd_w = std::max(1, width - skipx);
+        }
+        uint64_t h = 1469598103934665603ull;
+        auto mix = [&](uint32_t v) { for (int k = 0; k < 4; ++k) { h ^= (v >> (k * 8)) & 0xFF; h *= 1099511628211ull; } };
+        mix(uint32_t(bpp) | (packed ? 0x100u : 0) | (uncoded ? 0x200u : 0) | (lrform ? 0x400u : 0) | (uint32_t(skipx) << 16));
+        mix(uint32_t(rows)); mix(uint32_t(hd_w));
+        for (uint32_t a = src; a < end && a < kRamEnd; ++a) { h ^= mem_.ram[a]; h *= 1099511628211ull; }
+        if (!uncoded) for (int i = 0; i < 32; ++i) mix(r_.plut[i]);
+        hd_key = h;
+        if (cur_ >= 0) hd_tex = hd_->find(hd_key);
+        if (hd_->want_dump(hd_key)) { hd_dump = true; hd_img.assign(size_t(hd_w) * size_t(rows), 0u); }
+    }
     uint32_t row_addr = src;
     for (int row = 0; row < rows; ++row) {
         const int64_t nox = ox + vx, noy = oy + vy, nhx = hx + r_.hddx, nhy = hy + r_.hddy;
@@ -1325,11 +1448,17 @@ void Gfx::draw_one(const CelTarget& t, uint32_t src) {
                                     int16_t(std::clamp(t.clip_w, 0, 32000)), int16_t(std::clamp(t.clip_h, 0, 32000)),
                                     r_.pixc, r_.flags, uint32_t(hp.pix.size()), 0, uint8_t(scale_)});
             hrow = &hp.rows.back();
+            if (hd_tex) { hrow->tex = hd_tex; hrow->tex_row = uint16_t(row); hrow->tex_w = uint16_t(hd_w); hrow->tex_h = uint16_t(rows); }
         }
         auto emit = [&](int col, uint32_t raw) {
             ++src_pixels;
             const Pixel px = dec(raw);
             if (px.transparent) return;
+            if (hd_dump && col >= 0 && col < hd_w) {
+                const uint32_t c = px.color, r5 = (c >> 10) & 31, g5 = (c >> 5) & 31, b5 = c & 31;
+                hd_img[size_t(row) * size_t(hd_w) + size_t(col)] =
+                    0xFF000000u | (((r5 << 3) | (r5 >> 2)) << 16) | (((g5 << 3) | (g5 >> 2)) << 8) | ((b5 << 3) | (b5 >> 2));
+            }
             if (mapped) ++texels_mapped;
             if (hrow && col >= 0 && col < 65536) {
                 pool_->pix.push_back(HiPix{uint16_t(col), px.color, uint8_t((px.pmode ? 1 : 0) | (px.msb ? 2 : 0) | (px.b0 << 2)), px.amv_r, px.amv_g, px.amv_b});
@@ -1391,6 +1520,7 @@ void Gfx::draw_one(const CelTarget& t, uint32_t src) {
         }
         ox = nox; oy = noy; hx = nhx; hy = nhy;
     }
+    if (hd_dump) hd_->dump(hd_key, hd_img, hd_w, rows);
     // The corner engine leaves its position after the last row: the next cel
     // starts there unless its CCB loads a new one (YOXY).
     r_.xpos = int32_t(ox >> 4); r_.ypos = int32_t(oy >> 4);

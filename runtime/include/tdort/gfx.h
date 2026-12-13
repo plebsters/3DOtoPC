@@ -22,6 +22,8 @@ struct CelTarget {
     uint32_t ce_control = 0xE1500000;
 };
 
+class HdTextures;
+
 class Gfx {
     friend struct StateIO;   // savestate.cpp
 public:
@@ -83,6 +85,8 @@ public:
     // bitmap with a copy of what the cel engine last left there, and are
     // copied into the shadow as blocks.
     void set_scale(int s);
+    // HD texture packs (hd_textures.h): replacements drawn at scale 2..4, and dumping.
+    void set_hd(HdTextures* hd) { hd_ = hd; }
     int  scale() const { return scale_; }
     // The picture to show: out_width() x out_height() (320*scale x 240*scale).
     // scan_out() must run first. At scale 1 it is the scan_out() picture.
@@ -147,6 +151,7 @@ private:
     uint32_t bg_ = 0;
 
     int scale_ = 1;
+    HdTextures* hd_ = nullptr;
     std::vector<Shadow> shadows_;
     int cur_ = -1;                        // shadow of the bitmap being drawn
     uint64_t use_clock_ = 0;

@@ -420,6 +420,7 @@ Drop the same game again and the code it had to interpret is recompiled (`interp
 | `core/` | Converter: Opera FS, disassembler, analysis, C++ emitter, toolchain discovery, C API (`tdo/api.h`) |
 | `runtime/` | `tdort`, linked into every converted game: CPU, memory map, interpreter, dispatcher, HLE, gfx, platform |
 | `cli/` | `3DO to PC CLI` command line |
+| `tools/hd/` | `upscale_textures.py`: an HD texture pack from a game's dumped pictures |
 | `gui/TdoConverter/` | C# WPF front end (P/Invoke into `tdocore.dll`) |
 | `third_party/` | Disc unpacking, built from source: libchdr (CHD, BSD-3-Clause, with miniz and zstd), the LZMA SDK's 7z decoder (public domain), UnRAR (freeware licence: unpacking only); licences are next to each |
 | `tests/` | Unit tests; end-to-end tests on synthetic discs: a hand-assembled ARM program, and a C program (`tests/guest/`) compiled for the 3DO CPU that exercises the OS replacement |
@@ -553,6 +554,37 @@ pause menu has a **Volume** setting (both kept in `display.cfg`).
 
 **Save slot pictures:** each save state also keeps a small picture (`slotN.thumb`), shown
 beside Save / Load state in the pause menu.
+
+### HD texture packs
+
+A pack replaces a game's pictures (walls, sprites, menus) with finer ones, drawn at the F12
+detail level (2× to 4×); at 1× the game is as on the console. Everything a game draws with
+the cel engine can be replaced; movies and pictures a game makes pixel by pixel with the CPU
+can't.
+
+1. **Dump:** make a folder `textures\dump` next to the game's `.exe` (or start it with
+   `TDORT_DUMP_TEXTURES=1`) and play. Each picture the game draws is saved there once, as
+   `<fingerprint>.png`: the fingerprint is of the cel's pixel data, its format and its colour
+   table, so a recoloured picture is a different one.
+2. **Make the pack:** put a replacement with the same name in `textures\` (any size; it
+   covers the whole picture; transparency kept). `tools\hd\upscale_textures.py` makes a pack
+   from a dump with an AI upscaler (OpenCV's EDSR, on the CPU, about 2 seconds a picture).
+3. **Play** at Detail 2× or more. The pause menu's **HD textures** turns the pack off and on,
+   to compare. `tdort.log` says whether a pack was found.
+
+Each finer pixel takes the replacement's texel at the same place in the picture; the 3DO's
+blending (translucent and shaded cels) still applies on top. The nearest texel is used (a
+replacement 4× the size, at 4× detail, is about one texel a pixel); `TDORT_HD_BILINEAR=1`
+blends four, at about twice the cost. A replacement takes about half a megabyte of memory per
+512×512 picture, loaded the first time it's drawn.
+
+Escape from Monster Manor, first floor (the prototype): one walk dumps 128 pictures (stone,
+wood and bookshelf walls, the window, cobwebs, the reaper, the gun, the title art), each wall
+one 128×128 picture drawn in perspective. Upscaled 4× with EDSR, the stone and wood show
+grain instead of blocks. At 4× detail on a 2-core PC a frame took 12 ms with the pack, 6 ms
+without. A pack of each dump just enlarged pixel for pixel draws the same picture as no pack
+(apart from texel edges with bilinear), which checks the mapping. Packs made from your discs
+are the game's art: keep them to yourself.
 
 ### Patches and cheats (`patches.cfg`)
 
@@ -790,6 +822,8 @@ Environment variables:
 | `TDORT_OLD_REC_FPS=1` | a recording (`TDORT_RECORD`) says 60 frames a second and takes thumbnails from the picture's own height, as before, even for a PAL game |
 | `TDORT_OLD_BACKGROUND=1` | the game keeps running while another window has the focus, whatever the pause menu says |
 | `TDORT_OLD_ONE_PAD=1` | a second controller is not the 3DO's second control pad (player 2) |
+| `TDORT_DUMP_TEXTURES=1` | save every picture the game draws to `textures\dump\` (making the folder; see [HD texture packs](#hd-texture-packs)) |
+| `TDORT_HD_BILINEAR=1` | an HD texture pack is blended from four texels instead of the nearest one |
 | `TDORT_REWIND_SECONDS=<s>` | how far back rewind can go (default 20, about 100 MB; 0: no rewind, no snapshots kept) |
 | `TDORT_TEST_REWIND=<from>-<to>` | headless tests: hold rewind on those frames |
 | `TDORT_PRESS2=...` | headless tests: buttons on player 2's pad, as `TDORT_PRESS` (a second pad is plugged in while set) |
@@ -1768,9 +1802,6 @@ against the local game builds before release.
 5. Picture: (done: 2x-4x internal resolution, F12; the Direct3D 11 presenter; Sharp smooth and
    CRT looks) texture filtering for the finer picture, xBR and FSR 1 scaling, and driver frame
    generation (NVIDIA Smooth Motion, AMD AFMF).
-6. HD texture packs: a dump mode that saves every distinct cel picture a game draws as a PNG
-   named by a fingerprint of its pixels and palette, and replacement pictures
-   (`textures\<fingerprint>.png` next to the game) drawn in their place at the F12 detail
-   level, with the 3DO's blending still applied. First a prototype on one game (Gex or
-   Crash 'n Burn) with an AI-upscaled dump, to see how much of a game the cel engine covers.
-   Movies and pictures a game draws with the CPU aren't cels and stay as they are.
+6. HD texture packs: (done: dumping, replacement at detail 2×-4×, an EDSR upscaling script,
+   a prototype pack for Escape from Monster Manor) mipmaps for far walls, one picture for a
+   texture the game draws in several cut-down versions, and trying more games.

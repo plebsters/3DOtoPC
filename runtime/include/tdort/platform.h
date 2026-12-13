@@ -40,6 +40,10 @@ struct Platform {
     virtual bool     wants_resume_save() { return false; }
     // A save state went into slot 1..9 (the window keeps a small picture of it).
     virtual void     state_saved(int /*slot*/) {}
+    // HD texture pack: whether the game has one (the pause menu then offers
+    // to turn it off and on, to compare), and whether the player wants it.
+    virtual void     hd_pack(bool /*present*/) {}
+    virtual bool     hd_wanted() { return true; }
     // Fast-forward: how many game frames to run per frame shown (1 = normal).
     virtual int      speed() { return 1; }
     // Rewind: keep recent snapshots at all (a window, not headless runs), and

@@ -296,7 +296,10 @@ struct Win32Platform : Platform {
     // Esc, or Back+Start on the controller: the game stops (paused()) and a menu
     // shows everything the F-keys do, so a controller alone can reach it all.
     // Keyboard: arrows, Enter / Space, Esc. Controller: D-pad or stick, A, B.
-    enum MenuItem { MResume, MSave, MLoad, MButtons, MFull, MShape, MLook, MDetail, MVolume, MBackground, MDisc, MQuit, kMenuItems };
+    enum MenuItem { MResume, MSave, MLoad, MButtons, MFull, MShape, MLook, MDetail, MHd, MVolume, MBackground, MDisc, MQuit, kMenuItems };
+    bool hd_have = false, hd_on = true;    // HD texture pack: the game has one; the player wants it
+    void hd_pack(bool present) override { hd_have = present; }
+    bool hd_wanted() override { return hd_on; }
     bool menu_open = false;
     int menu_sel = 0;
     std::string menu_note;                 // last result (saved, loaded), shown under the menu
@@ -440,6 +443,7 @@ struct Win32Platform : Platform {
         t += line(MShape, std::string("Picture shape\t") + fit_name(fit));
         t += line(MLook, std::string("Look\t") + look_name(look));
         t += line(MDetail, "Detail\t" + std::to_string(detail) + "\xC3\x97");
+        t += line(MHd, std::string("HD textures\t") + (!hd_have ? "none for this game" : hd_on ? (detail > 1 ? "on" : "on (at Detail 2\xC3\x97 or more)") : "off"));
         t += line(MVolume, "Volume\t" + std::to_string(volume) + "%");
         t += line(MBackground, std::string("In the background\t") + (bg_pause ? "pause" : "keep running"));
         t += line(MDisc, "Next disc");
@@ -467,6 +471,7 @@ struct Win32Platform : Platform {
         case MLook: look = (look + dir + kLooks) % kLooks; save_settings(); break;
         case MDetail: detail = (detail - 1 + dir + 4) % 4 + 1; save_settings(); break;
         case MVolume: volume = std::clamp(volume + 10 * dir, 0, 100); save_settings(); break;
+        case MHd: if (hd_have) hd_on = !hd_on; break;
         case MBackground: bg_pause = !bg_pause; save_settings(); break;
         default: return;
         }

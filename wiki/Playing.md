@@ -161,3 +161,18 @@ frame). Each `[section]` is one; `on=0` turns it off. `expect=` lines check the 
 ones the patch was made for, so a patch for another release of the disc is left out.
 `tdort.log` says what was applied. No patches come with 3DO to PC yet. The format is in the
 [README](https://github.com/plebsters/3DOtoPC#patches-and-cheats-patchescfg).
+
+## HD texture packs
+
+A pack swaps a game's pictures (walls, sprites, menus) for finer ones when you play at Detail
+2× or more (F12). To make one:
+
+1. Make a folder `textures\dump` next to the game's `.exe` and play: each picture the game
+   draws is saved there once.
+2. Upscale them into `textures\` with `tools\hd\upscale_textures.py` (an AI upscaler, on the
+   CPU), or paint your own: same file names, any size.
+3. Play at Detail 2× to 4×. **HD textures** in the pause menu turns the pack off and on.
+
+Movies, and pictures a game draws pixel by pixel, aren't replaced. Packs made from your
+discs are the game's art: keep them to yourself. Details in the
+[README](https://github.com/plebsters/3DOtoPC#hd-texture-packs).

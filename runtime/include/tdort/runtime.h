@@ -75,6 +75,8 @@ struct Stats {
     uint64_t recomp_blocks = 0, interp_blocks = 0, hle_calls = 0, invalidations = 0;
 };
 
+class HdTextures;
+
 class Runtime {
     friend struct StateIO;   // savestate.cpp
 public:
@@ -188,6 +190,7 @@ private:
         std::vector<PatchWrite> writes;
     };
     std::vector<GamePatch> patches_;
+    std::unique_ptr<HdTextures> hd_;      // HD texture pack (hd_textures.h)
     void load_patches();
     void apply_patches();
 };
