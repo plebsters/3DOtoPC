@@ -60,14 +60,14 @@ public sealed class TexturesWindow : Window
     Process? _proc;
     bool _busy;
 
-    enum Style { Detailed, Drawn, Fast, Smooth, Pixels }
-    static readonly (Style s, string label, string? model)[] Styles =
+    enum UpStyle { Detailed, Drawn, Fast, Smooth, Pixels }
+    static readonly (UpStyle s, string label, string? model)[] Styles =
     {
-        (Style.Detailed, "Detailed: AI (walls, photos, painted art) - recommended", "realesrgan-x4plus"),
-        (Style.Drawn, "Drawn art: AI for cartoons and sprites", "realesrgan-x4plus-anime"),
-        (Style.Fast, "Fast: lighter AI", "realesr-animevideov3"),
-        (Style.Smooth, "Smooth: no AI (works without a graphics card)", null),
-        (Style.Pixels, "Pixel-doubled: looks like no pack (a check)", null),
+        (UpStyle.Detailed, "Detailed: AI (walls, photos, painted art) - recommended", "realesrgan-x4plus"),
+        (UpStyle.Drawn, "Drawn art: AI for cartoons and sprites", "realesrgan-x4plus-anime"),
+        (UpStyle.Fast, "Fast: lighter AI", "realesr-animevideov3"),
+        (UpStyle.Smooth, "Smooth: no AI (works without a graphics card)", null),
+        (UpStyle.Pixels, "Pixel-doubled: looks like no pack (a check)", null),
     };
 
     public TexturesWindow(Game game, Action<Game> play, MainWindow main)
@@ -111,9 +111,9 @@ public sealed class TexturesWindow : Window
         donePanel.Children.Add(new TextBlock { Text = "Your pack is ready", FontSize = 15, FontWeight = FontWeights.SemiBold });
         donePanel.Children.Add(_doneText);
         donePanel.Children.Add(_set4x);
-        var play = new Button { Content = "▶  Play now", Padding = new Thickness(18, 7, 18, 7), Margin = new Thickness(0, 10, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, FontWeight = FontWeights.SemiBold, Background = Accent };
-        play.Click += (_, _) => { if (_set4x.IsChecked == true) SetDetail4x(); _play(_game); };
-        donePanel.Children.Add(play);
+        var playNow = new Button { Content = "▶  Play now", Padding = new Thickness(18, 7, 18, 7), Margin = new Thickness(0, 10, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, FontWeight = FontWeights.SemiBold, Background = Accent };
+        playNow.Click += (_, _) => { if (_set4x.IsChecked == true) SetDetail4x(); _play(_game); };
+        donePanel.Children.Add(playNow);
         _done.Child = donePanel;
         root.Children.Add(_done);
 
@@ -200,7 +200,14 @@ public sealed class TexturesWindow : Window
         : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     static bool IsTiny(string png)
     {
-        try { var d = BitmapDecoder.Create(new Uri(png), BitmapCreateOptions.DelayCreation, BitmapCacheOption.None); var f = d.Frames[0]; return f.PixelWidth * f.PixelHeight < TinyPixels || f.PixelWidth < 4 || f.PixelHeight < 4; }
+        try
+        {
+            // Our own stream, closed at once, so the file isn't left open (it may be deleted).
+            using var fs = new FileStream(png, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var f = BitmapDecoder.Create(fs, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None).Frames[0];
+            int w = f.PixelWidth, h = f.PixelHeight;
+            return w * h < TinyPixels || w < 4 || h < 4;
+        }
         catch { return true; }
     }
     List<string> ToDo(List<string> got, HashSet<string> pack) =>
@@ -323,7 +330,7 @@ public sealed class TexturesWindow : Window
             if (todo.Count == 0) { result = pack.Count > 0 ? "No new pictures: the pack is up to date." : "No pictures were found in this game's files. Use \"Play and collect\" below, then press the button again."; ok = pack.Count > 0; }
             else
             {
-                var style = (Style)((ComboBoxItem)_style.SelectedItem).Tag;
+                var style = (UpStyle)((ComboBoxItem)_style.SelectedItem).Tag;
                 Step($"Step {n} of {steps}: upscaling {todo.Count} pictures…", indeterminate: false, max: todo.Count);
                 var progress = new Progress<(int done, string what)>(p => { _bar.Value = p.done; _progress.Text = p.what; });
                 result = await Task.Run(() => Upscale(todo, style, progress, ct));
@@ -376,21 +383,21 @@ public sealed class TexturesWindow : Window
         return outText.Trim().Split('\n').LastOrDefault()?.Trim() ?? "";
     }
 
-    string Upscale(List<string> files, Style style, IProgress<(int, string)> progress, CancellationToken ct)
+    string Upscale(List<string> files, UpStyle style, IProgress<(int, string)> progress, CancellationToken ct)
     {
         Directory.CreateDirectory(_tex);
         var model = Styles.First(s => s.s == style).model;
         string note = "";
         if (model != null)
         {
-            if (!File.Exists(UpscalerExe)) { note = " (The AI upscaler isn't installed here, so they were enlarged smoothly instead.)"; style = Style.Smooth; }
+            if (!File.Exists(UpscalerExe)) { note = " (The AI upscaler isn't installed here, so they were enlarged smoothly instead.)"; style = UpStyle.Smooth; }
             else
             {
                 string? err = RunAi(files, model, progress, ct);
                 if (err == null) return $"{files.Count} pictures upscaled.";
                 ct.ThrowIfCancellationRequested();
                 note = $" (The AI upscaler couldn't run on this PC: {err}. They were enlarged smoothly instead.)";
-                style = Style.Smooth;
+                style = UpStyle.Smooth;
             }
         }
         int done = 0;
@@ -398,8 +405,8 @@ public sealed class TexturesWindow : Window
         {
             ct.ThrowIfCancellationRequested();
             var (px, w, h) = ReadBgra(f);
-            var (up, uw, uh) = style == Style.Pixels ? Nearest(px, w, h, 4) : Bicubic(FillTransparent(px, w, h), w, h, 4);
-            if (style != Style.Pixels) ApplyAlpha(up, uw, uh, px, w, h);
+            var (up, uw, uh) = style == UpStyle.Pixels ? Nearest(px, w, h, 4) : Bicubic(FillTransparent(px, w, h), w, h, 4);
+            if (style != UpStyle.Pixels) ApplyAlpha(up, uw, uh, px, w, h);
             Save(f, up, uw, uh);
             progress.Report((++done, $"{done} of {files.Count}"));
         }
