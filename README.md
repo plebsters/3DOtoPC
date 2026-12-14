@@ -632,8 +632,12 @@ upscaler's output and which pictures were broken.
 
 1. **Collect** the pictures into `textures\dump` next to the game's `.exe`:
    - `"3DO to PC CLI" textures <game folder>` reads the disc files: the standard cel files
-     (CCB/PLUT/PDAT chunks, ANIM frames) and Escape from Monster Manor's `.loaf` wall files.
-     Monster Manor: 140 files, 591 pictures in 1.5 seconds.
+     (CCB/PLUT/PDAT chunks, ANIM frames), Escape from Monster Manor's `.loaf` wall files, and
+     stream files (a 3DO DataStreamer file: its objects are put back together from their
+     JOIN pieces and read like the rest, plus Killing Time's `CARY` texture sets).
+     Monster Manor: 140 files, 591 pictures in 1.5 seconds. Killing Time: 2,724 pictures
+     (walls, floors, monsters, items) from its 670 MB `ZStream` in 4 seconds, where 8 were
+     found before; its HUD text is built while playing, and its actors are video (below).
    - and/or play with that folder there (or `TDORT_DUMP_TEXTURES=1`): each new picture the
      game draws is saved once, as `<fingerprint>.png`.
 2. **Make the pack:** put a replacement with the same name in `textures\` (any size; it
@@ -673,7 +677,17 @@ filling at least half the area they span, not all one colour) is now enlarged sm
 (Catmull-Rom bicubic, across then down, on up to 4 cores: about 10 ms on one core for a full
 screen at 4×); small writes (text, dots) stay sharp. Only the pixels the game changed are
 redone, so finer cel drawing beside them stays. `tdort.log` says how often it happened.
+A screen the game writes with no cels drawn at all (Killing Time's intro movies) is
+enlarged smoothly the same way while it keeps changing in big areas, and for a second after.
 `TDORT_OLD_PIXEL_BLOCKS=1`: blocks always.
+
+**Video actors.** Killing Time's people are video frames drawn as cels: a new picture at the
+same address every few frames (the policeman is 96×216, 16-bit). Each frame was saved as a
+new picture to collect and listed in `missing.txt`, though a pack can never cover a video.
+A cel whose picture changes at the same address at least 4 times, each within half a second
+of the last, is now taken as video: it isn't collected or listed, and at 2×-4× it is drawn
+smoothed (bilinear) instead of in blocks. `tdort.log` says how many were drawn. 
+`TDORT_OLD_VIDEO_CELS=1`: as before.
 
 **Outlines.** A sprite's transparency is upscaled by the AI too, as a black-and-white picture
 (always with Fast: a mask needs no more), so its edge follows the shape instead of the original
@@ -950,6 +964,7 @@ Environment variables:
 | `TDORT_DUMP_TEXTURES=1` | save every picture the game draws to `textures\dump\` (making the folder; see [HD texture packs](#hd-texture-packs)) |
 | `TDORT_HD_BILINEAR=1` | an HD texture pack is blended from four texels instead of the nearest one |
 | `TDORT_OLD_PIXEL_BLOCKS=1` | pictures a game writes itself (movies, decoded pictures) come to 2×-4× as blocks, not enlarged smoothly |
+| `TDORT_OLD_VIDEO_CELS=1` | a cel whose picture keeps changing at one address (Killing Time's video actors) is collected, listed as missing and drawn in blocks at 2×-4×, as before |
 | `TDORT_OLD_HD_MIPMAPS=1` | an HD texture pack's pictures without mipmaps (far walls sample the full-size picture and sparkle) |
 | `TDORT_REWIND_SECONDS=<s>` | how far back rewind can go (default 20, about 100 MB; 0: no rewind, no snapshots kept) |
 | `TDORT_TEST_REWIND=<from>-<to>` | headless tests: hold rewind on those frames |
@@ -1931,5 +1946,5 @@ against the local game builds before release.
    generation (NVIDIA Smooth Motion, AMD AFMF).
 6. HD texture packs: (done: collecting from disc files and while playing, replacement at
    detail 2×-4× with shading and cut-down versions, one-button packs in the launcher with
-   Real-ESRGAN, a prototype for Escape from Monster Manor) mipmaps for far walls, more
-   games' own file formats, and trying more games.
+   Real-ESRGAN, a prototype for Escape from Monster Manor, mipmaps for far walls, Killing
+   Time's stream file) more games' own file formats, and trying more games.

@@ -900,6 +900,8 @@ int Runtime::run(Platform* platform) {
     if (gfx && gfx->smooth_frames)
         log("Pictures the game drew itself, enlarged smoothly: %llu times, %llu pixels on average",
             (unsigned long long)gfx->smooth_frames, (unsigned long long)(gfx->smooth_pixels / gfx->smooth_frames));
+    if (gfx && gfx->video_cels)
+        log("Video cels drawn smoothly: %llu (at %llu addresses)", (unsigned long long)gfx->video_cels, (unsigned long long)gfx->video_addrs);
     if (hd_ && hd_->has_pack()) hd_->write_missing();
     if (hd_ && hd_->has_pack() && hd_->drawn_hd + hd_->drawn_plain)
         log("HD textures: %llu of %llu cels drawn at 2x-4x had a replacement (%.0f%%)", (unsigned long long)hd_->drawn_hd,

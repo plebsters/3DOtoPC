@@ -2,6 +2,7 @@
 #pragma once
 #include <cstdint>
 #include <memory>
+#include <unordered_map>
 #include <vector>
 #include "memory.h"
 
@@ -23,6 +24,7 @@ struct CelTarget {
 };
 
 class HdTextures;
+struct HdTex;
 
 class Gfx {
     friend struct StateIO;   // savestate.cpp
@@ -151,8 +153,21 @@ private:
     uint32_t bg_ = 0;
 
     int scale_ = 1;
+    // Video cels: a big cel whose picture changes at the same address frame after frame
+    // (an actor in Killing Time, a movie played through a cel) is drawn at 2x-4x from
+    // its own picture with smooth (bilinear) sampling instead of as blocks, and is
+    // neither saved to an HD pack's dump nor listed as missing. TDORT_OLD_VIDEO_CELS=1: off.
+    struct VidCel { uint64_t hash = 0, changed = 0; int streak = 0; bool counted = false; std::shared_ptr<HdTex> tex; };
+    std::unordered_map<uint32_t, VidCel> vid_;
+    uint64_t frame_no_ = 0;
+    // A screen with no cels (a movie decoded into it): the last picture, and until which
+    // frame it counts as moving (enlarged smoothly), see scale_up.
+    std::vector<uint32_t> plain_prev_;
+    uint64_t plain_moving_until_ = 0;
+    void smooth_xrgb(const uint32_t* in, int w, int h, int s, uint32_t* out);
 public:
     uint64_t smooth_frames = 0, smooth_pixels = 0;   // areas the game wrote enlarged smoothly (sync)
+    uint64_t video_cels = 0, video_addrs = 0;        // cels drawn smoothly as video (draw_one), and their addresses
 private:
     HdTextures* hd_ = nullptr;
     std::vector<Shadow> shadows_;

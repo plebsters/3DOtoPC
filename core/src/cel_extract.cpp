@@ -8,6 +8,9 @@
 //   - standard 3DO cel and animation files: CCB, PLUT and PDAT chunks (the
 //     colour table and format of the last CCB/PLUT apply to the PDATs after
 //     them), found anywhere in any file;
+//   - Killing Time's stream file (ZStream): its objects are put back together
+//     from the stream's pieces, then read as above, plus its "CARY" texture
+//     sets (CCBs with offsets in place of pointers);
 //   - Escape from Monster Manor's .loaf files (its walls and power-ups): a
 //     table pairing each texture with a colour table, a count of textures,
 //     then six words each (flags, preamble 0 and 1, width, height, data size),
@@ -127,6 +130,79 @@ void loaf_pictures(const std::vector<uint8_t>& b, std::vector<Found>& out) {
     }
 }
 
+// Killing Time's world textures: "CARY" objects inside its stream file. A count
+// and a size, then the offset of each CCB (68 bytes, the game's own layout with
+// offsets from the object's start in place of the source and colour table
+// pointers), the packed pixels and the 32-entry colour tables.
+void cary_pictures(const std::vector<uint8_t>& b, std::vector<Found>& out) {
+    if (b.size() < 32 || std::memcmp(b.data(), "CARY", 4) != 0) return;
+    std::vector<uint32_t> at;
+    for (size_t i = 16; i + 4 <= b.size() && at.size() < 4096; i += 4) {
+        const uint32_t o = be32(b, i);
+        if (o == 0 || o + 68 > b.size() || (!at.empty() && o <= at.back())) break;
+        if (!at.empty() && i >= at.front()) break;
+        at.push_back(o);
+    }
+    for (const uint32_t r : at) {
+        const uint32_t flags = be32(b, r), src = be32(b, r + 8), plut = be32(b, r + 12);
+        if (!(flags & 0x00400000u) || src >= b.size()) continue;           // the preamble is in the CCB
+        Found f;
+        f.f = cel::format(flags, be32(b, r + 52), be32(b, r + 56));
+        if (!f.f.bpp) continue;
+        f.at = src; f.len = b.size() - src;
+        if (plut && plut + 64 <= b.size())
+            for (int k = 0; k < 32; ++k) f.plut[k] = be16(b, plut + size_t(k) * 2);
+        out.push_back(f);
+    }
+}
+
+// A DataStreamer file (Killing Time's ZStream, hundreds of MB): chunks of a
+// 4-letter id and a size; the game's objects are cut into "JOIN" chunks, a
+// header (JHDR: total size, then the first piece) and pieces (JDAT) on the
+// same channel. Each whole object is handed to `each` and dropped.
+template <class F>
+bool stream_objects(const fs::path& path, uint64_t file_size, F&& each) {
+    std::ifstream f(path, std::ios::binary);
+    uint8_t h[40];
+    if (!f.read(reinterpret_cast<char*>(h), 8)) return false;
+    auto letters = [](const uint8_t* p) { for (int i = 0; i < 4; ++i) if (p[i] < 'A' || p[i] > 'Z') return false; return true; };
+    if (!letters(h) || cel::be32(h + 4) < 8 || cel::be32(h + 4) > file_size) return false;
+    std::map<std::pair<uint32_t, uint32_t>, std::pair<uint32_t, std::vector<uint8_t>>> open;
+    uint64_t pos = 0;
+    size_t objects = 0;
+    std::vector<uint8_t> body;
+    while (pos + 24 <= file_size) {
+        f.seekg(std::streamoff(pos));
+        if (!f.read(reinterpret_cast<char*>(h), 24)) break;
+        const uint32_t size = cel::be32(h + 4);
+        if (!letters(h) || size < 8 || pos + size > file_size) break;
+        if (std::memcmp(h, "JOIN", 4) == 0 && size > 28) {
+            const uint32_t ch = cel::be32(h + 12), sub = cel::be32(h + 16);
+            body.resize(size - 24);
+            if (!f.read(reinterpret_cast<char*>(body.data()), std::streamsize(body.size()))) break;
+            const auto key = std::make_pair(sub, ch);
+            size_t from = 0, n = 0;
+            uint32_t total = 0;
+            if (std::memcmp(h + 20, "JHDR", 4) == 0 && body.size() >= 16) {
+                total = cel::be32(&body[0]); n = cel::be32(&body[12]); from = 16;
+                if (total > (64u << 20)) { open.erase(key); total = 0; }
+                else open[key] = {total, {}};
+            } else if (std::memcmp(h + 20, "JDAT", 4) == 0 && body.size() >= 4) {
+                n = cel::be32(&body[0]); from = 4;
+            }
+            auto it = open.find(key);
+            if (it != open.end() && from) {
+                n = std::min(n, body.size() - from);
+                auto& [want, data] = it->second;
+                data.insert(data.end(), body.begin() + std::ptrdiff_t(from), body.begin() + std::ptrdiff_t(from + n));
+                if (data.size() >= want) { data.resize(want); each(data); ++objects; open.erase(it); }
+            }
+        }
+        pos += (uint64_t(size) + 3) & ~uint64_t(3);
+    }
+    return objects > 0;
+}
+
 std::string hex16(uint64_t k) { char b[20]; std::snprintf(b, sizeof b, "%016llx", static_cast<unsigned long long>(k)); return b; }
 
 }  // namespace
@@ -151,58 +227,66 @@ extern "C" TDO_API int32_t tdo_collect_textures(const char* game_dir, tdo_log_cb
         fs::create_directories(dump, ec);
         size_t files = 0, found = 0, added = 0, already = 0;
         std::set<uint64_t> seen;
+        // every picture in one file's (or one stream object's) bytes
+        auto take = [&](const std::vector<uint8_t>& b) {
+            std::vector<Found> pics;
+            chunk_pictures(b, pics);
+            loaf_pictures(b, pics);
+            cary_pictures(b, pics);
+            for (const Found& p : pics) {
+                if (p.at >= b.size()) continue;
+                const uint8_t* d = &b[p.at];
+                const size_t avail = std::min(p.len, b.size() - p.at);
+                const cel::Extent e = cel::extent(p.f, d, avail);
+                if (!e.ok || e.w * p.f.rows < 4) continue;          // a dot is no picture worth upscaling
+                const uint64_t key = cel::base_key(p.f, d, e);
+                if (!seen.insert(key).second) continue;
+                ++found;
+                const std::string stem = (dump / hex16(key)).u8string();
+                if (fs::exists(fs::u8path(stem + ".png"), ec)) { ++already; continue; }
+                std::vector<uint32_t> argb;
+                cel::decode(p.f, d, avail, e, p.plut, argb);
+                tdo::Image img;
+                img.w = e.w; img.h = p.f.rows;
+                img.rgba.resize(argb.size() * 4);
+                bool any = false;
+                for (size_t i = 0; i < argb.size(); ++i) {
+                    const uint32_t c = argb[i];
+                    img.rgba[i * 4] = uint8_t(c >> 16); img.rgba[i * 4 + 1] = uint8_t(c >> 8);
+                    img.rgba[i * 4 + 2] = uint8_t(c); img.rgba[i * 4 + 3] = uint8_t(c >> 24);
+                    any = any || (c >> 24);
+                }
+                if (!any) continue;                                  // all transparent
+                uint16_t cols[32];
+                const int nc = cel::palette(p.f, p.plut, cols);
+                if (nc) {
+                    std::ofstream pf(fs::u8path(stem + ".plut"));
+                    for (int i = 0; i < nc; ++i) { char h[8]; std::snprintf(h, sizeof h, "%04X", cols[i]); pf << h << (i + 1 < nc ? " " : "\n"); }
+                }
+                if (!p.f.lrform && p.f.rows >= 2) {
+                    const std::vector<uint64_t> rows = cel::row_keys(p.f, d, e);
+                    if (rows.size() >= 2) {
+                        std::ofstream rf(fs::u8path(stem + ".rows"));
+                        rf << e.w << " " << p.f.rows << "\n";
+                        for (uint64_t r : rows) rf << hex16(r) << "\n";
+                    }
+                }
+                if (tdo::save_cover(img, fs::u8path(stem + ".png"))) ++added;
+            }
+        };
         for (const fs::path& root : roots)
             for (auto it = fs::recursive_directory_iterator(root, ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
                 if (ec) break;
                 // the disc's System folder is the OS's own (fonts, drivers)
                 if (it.depth() == 0 && it->is_directory(ec) && it->path().filename() == "System") { it.disable_recursion_pending(); continue; }
-                if (!it->is_regular_file(ec) || it->file_size(ec) > (64u << 20)) continue;
+                if (!it->is_regular_file(ec)) continue;
+                const uint64_t size = it->file_size(ec);
+                ++files;
+                if (stream_objects(it->path(), size, take)) continue;
+                if (size > (64u << 20)) continue;
                 std::ifstream f(it->path(), std::ios::binary);
                 const std::vector<uint8_t> b((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-                ++files;
-                std::vector<Found> pics;
-                chunk_pictures(b, pics);
-                loaf_pictures(b, pics);
-                for (const Found& p : pics) {
-                    if (p.at >= b.size()) continue;
-                    const uint8_t* d = &b[p.at];
-                    const size_t avail = std::min(p.len, b.size() - p.at);
-                    const cel::Extent e = cel::extent(p.f, d, avail);
-                    if (!e.ok || e.w * p.f.rows < 4) continue;          // a dot is no picture worth upscaling
-                    const uint64_t key = cel::base_key(p.f, d, e);
-                    if (!seen.insert(key).second) continue;
-                    ++found;
-                    const std::string stem = (dump / hex16(key)).u8string();
-                    if (fs::exists(fs::u8path(stem + ".png"), ec)) { ++already; continue; }
-                    std::vector<uint32_t> argb;
-                    cel::decode(p.f, d, avail, e, p.plut, argb);
-                    tdo::Image img;
-                    img.w = e.w; img.h = p.f.rows;
-                    img.rgba.resize(argb.size() * 4);
-                    bool any = false;
-                    for (size_t i = 0; i < argb.size(); ++i) {
-                        const uint32_t c = argb[i];
-                        img.rgba[i * 4] = uint8_t(c >> 16); img.rgba[i * 4 + 1] = uint8_t(c >> 8);
-                        img.rgba[i * 4 + 2] = uint8_t(c); img.rgba[i * 4 + 3] = uint8_t(c >> 24);
-                        any = any || (c >> 24);
-                    }
-                    if (!any) continue;                                  // all transparent
-                    uint16_t cols[32];
-                    const int nc = cel::palette(p.f, p.plut, cols);
-                    if (nc) {
-                        std::ofstream pf(fs::u8path(stem + ".plut"));
-                        for (int i = 0; i < nc; ++i) { char h[8]; std::snprintf(h, sizeof h, "%04X", cols[i]); pf << h << (i + 1 < nc ? " " : "\n"); }
-                    }
-                    if (!p.f.lrform && p.f.rows >= 2) {
-                        const std::vector<uint64_t> rows = cel::row_keys(p.f, d, e);
-                        if (rows.size() >= 2) {
-                            std::ofstream rf(fs::u8path(stem + ".rows"));
-                            rf << e.w << " " << p.f.rows << "\n";
-                            for (uint64_t r : rows) rf << hex16(r) << "\n";
-                        }
-                    }
-                    if (tdo::save_cover(img, fs::u8path(stem + ".png"))) ++added;
-                }
+                take(b);
             }
         say(0, "Read %zu files: %zu pictures, %zu new (in %s)%s", files, found, added, dump.u8string().c_str(),
             already ? (", " + std::to_string(already) + " were there already").c_str() : "");

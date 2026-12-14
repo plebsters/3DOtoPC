@@ -42,6 +42,7 @@ struct HdTex {
     // there skipped most of its texels and the wall sparkled as it moved.
     // TDORT_OLD_HD_MIPMAPS=1: none.
     struct Level { int w = 0, h = 0; std::vector<uint16_t> c555; std::vector<uint32_t> argb; };
+    bool smooth = false;                  // sampled bilinear whatever TDORT_HD_BILINEAR says (a video cel's own picture)
     std::vector<Level> mips;
 };
 

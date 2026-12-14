@@ -70,6 +70,7 @@ static inline uint32_t display_pixel(uint32_t pix, int y, const std::vector<uint
 }
 
 const uint32_t* Gfx::scan_out() {
+    ++frame_no_;
     // A screen of another size (a PAL disc's 384x288, a wider bitmap): read
     // with its own line width and shrunk to the window's picture. Powers
     // Kingdom's European disc draws on 384-wide screens; read 320 pixels a
@@ -258,12 +259,107 @@ void Gfx::scale_up(int k, int lines) {
         }
         std::fill(hi_frame_.begin() + long(hl) * W, hi_frame_.end(), 0u);
     } else {                          // nothing drawn by cels: the 1x picture, enlarged
+        // A movie the game decodes straight into the screen (Killing Time's EZFlix intro:
+        // no cels at all) is enlarged smoothly while it plays, like a big area a game
+        // writes into a cel-drawn screen (sync). Moving: a big, dense change from the last
+        // picture (as there); kept for a second after the last one, as a 15 fps movie
+        // shows each frame twice and the picture mustn't flicker between the two looks.
+        static const bool old_blocks = std::getenv("TDORT_OLD_PIXEL_BLOCKS") != nullptr;
+        bool smooth = false;
+        if (!old_blocks && s <= 8) {
+            const size_t n = size_t(kWidth) * size_t(lines);
+            if (plain_prev_.size() == n) {
+                int bx0 = kWidth, by0 = lines, bx1 = 0, by1 = 0;
+                size_t changed = 0; bool one_colour = true; uint32_t first = 0;
+                for (int y = 0; y < lines; ++y)
+                    for (int x = 0; x < kWidth; ++x) {
+                        const size_t i = size_t(y) * kWidth + size_t(x);
+                        if (frame_[i] == plain_prev_[i]) continue;
+                        if (changed == 0) first = frame_[i]; else if (frame_[i] != first) one_colour = false;
+                        ++changed;
+                        bx0 = std::min(bx0, x); bx1 = std::max(bx1, x + 1); by0 = std::min(by0, y); by1 = std::max(by1, y + 1);
+                    }
+                if (!one_colour && changed >= 3000 && changed * 2 >= size_t(bx1 - bx0) * size_t(by1 - by0))
+                    plain_moving_until_ = frame_no_ + 60;
+            }
+            plain_prev_.assign(frame_.begin(), frame_.begin() + long(n));
+            smooth = frame_no_ <= plain_moving_until_;
+        }
+        if (smooth) {
+            smooth_xrgb(frame_.data(), kWidth, lines, s, hi_frame_.data());
+            std::fill(hi_frame_.begin() + long(lines) * s * W, hi_frame_.end(), 0u);
+            ++smooth_frames; smooth_pixels += size_t(kWidth) * size_t(lines);
+            return;
+        }
         for (int Y = 0; Y < kHeight * s; ++Y) {
             const uint32_t* in = &frame_[size_t(Y / s) * kWidth];
             uint32_t* out = &hi_frame_[size_t(Y) * W];
             for (int X = 0; X < W; ++X) out[X] = in[X / s];
         }
     }
+}
+
+// The whole 1x picture (XRGB) enlarged s times with Catmull-Rom bicubic (as
+// smooth_area), across then down, in bands on up to 4 cores.
+void Gfx::smooth_xrgb(const uint32_t* in, int w, int h, int s, uint32_t* out) {
+    struct Phase { int base; int wt[4]; };
+    Phase ph[8];
+    for (int i = 0; i < s; ++i) {
+        const double t = (i + 0.5) / s - 0.5;
+        const int b = int(std::floor(t));
+        const double f = t - b;
+        const double c[4] = { (-f * f * f + 2 * f * f - f) / 2, (3 * f * f * f - 5 * f * f + 2) / 2,
+                              (-3 * f * f * f + 4 * f * f + f) / 2, (f * f * f - f * f) / 2 };
+        ph[i].base = b;
+        int sum = 0;
+        for (int k = 0; k < 4; ++k) { ph[i].wt[k] = int(std::lround(c[k] * 256)); sum += ph[i].wt[k]; }
+        ph[i].wt[1] += 256 - sum;
+    }
+    const int W = w * s;
+    // Across, for every source row: W values per channel, x256.
+    std::vector<int32_t> tmp(size_t(h) * size_t(W) * 3);
+    auto across = [&](int y0, int y1) {
+        for (int y = y0; y < y1; ++y) {
+            const uint32_t* row = in + size_t(y) * size_t(w);
+            int32_t* o = &tmp[size_t(y) * size_t(W) * 3];
+            for (int x = 0; x < w; ++x)
+                for (int i = 0; i < s; ++i) {
+                    int32_t R = 0, G = 0, B = 0;
+                    for (int k = 0; k < 4; ++k) {
+                        const uint32_t p = row[std::clamp(x + ph[i].base - 1 + k, 0, w - 1)];
+                        const int wt = ph[i].wt[k];
+                        R += wt * int32_t((p >> 16) & 255); G += wt * int32_t((p >> 8) & 255); B += wt * int32_t(p & 255);
+                    }
+                    *o++ = R; *o++ = G; *o++ = B;
+                }
+        }
+    };
+    auto down = [&](int Y0, int Y1) {
+        for (int Y = Y0; Y < Y1; ++Y) {
+            const int y = Y / s, j = Y % s;
+            uint32_t* d = out + size_t(Y) * size_t(W);
+            const int32_t* r[4];
+            for (int k = 0; k < 4; ++k) r[k] = &tmp[size_t(std::clamp(y + ph[j].base - 1 + k, 0, h - 1)) * size_t(W) * 3];
+            for (int X = 0; X < W; ++X) {
+                int32_t R = 0, G = 0, B = 0;
+                for (int k = 0; k < 4; ++k) {
+                    const int32_t* t = r[k] + size_t(X) * 3; const int wt = ph[j].wt[k];
+                    R += wt * t[0]; G += wt * t[1]; B += wt * t[2];
+                }
+                auto c8 = [](int32_t v) { return uint32_t(std::clamp((v + 32768) >> 16, 0, 255)); };
+                d[X] = (c8(R) << 16) | (c8(G) << 8) | c8(B);
+            }
+        }
+    };
+    const int nt = std::clamp(int(std::thread::hardware_concurrency()), 1, 4);
+    auto run = [&](auto f, int n) {
+        if (nt <= 1) { f(0, n); return; }
+        std::vector<std::thread> th;
+        for (int i = 0; i < nt; ++i) th.emplace_back(f, n * i / nt, n * (i + 1) / nt);
+        for (auto& t : th) t.join();
+    };
+    run(across, h);
+    run(down, h * s);
 }
 
 
@@ -760,7 +856,7 @@ static void hi_raster_row(const HiRow& r, const HiPix* pix, uint16_t* hi, int W,
             float u = std::clamp(t_u0 + float(xx) * t_dux + float(yy) * t_duy, t_ulo, t_uhi);
             float v = std::clamp(t_v0 + float(xx) * t_dvx + float(yy) * t_dvy, t_vlo, t_vhi);
             if (t_inv != 1.0f) { u = (u + 0.5f) * t_inv - 0.5f; v = (v + 0.5f) * t_inv - 0.5f; }   // into the level's texels
-            if (!hd_bilinear) {           // nearest texel, already a 3DO pixel
+            if (!hd_bilinear && !tx->smooth) {   // nearest texel, already a 3DO pixel
                 const int sx = std::clamp(int(u + 0.5f), 0, t_lw - 1), sy = std::clamp(int(v + 0.5f), 0, t_lh - 1);
                 const uint16_t c = t_c555[size_t(sy) * size_t(t_lw) + size_t(sx)];
                 if (c == 0xFFFF) return false;
@@ -1535,6 +1631,51 @@ void Gfx::draw_one(const CelTarget& t, uint32_t src) {
     // another picture (its name with its colours). In dump mode each new
     // picture is saved as the console shows it.
     const HdTex* hd_tex = nullptr;
+    // Video cels (see VidCel): a cheap fingerprint of the cel's data (128 words spread
+    // over it) at its address; four changes in a row, each within 30 frames of the last,
+    // and it's video until it stays the same for 30 frames.
+    bool video = false;
+    static const bool old_video = std::getenv("TDORT_OLD_VIDEO_CELS") != nullptr;
+    if (!old_video && cur_ >= 0 && scale_ >= 2 && src < kRamEnd && rows >= 32) {
+        const cel::Format vf = cel::format(flags, r_.pre0, r_.pre1);
+        if (vf.bpp) {       // any layout: Killing Time's actors are 96x216 16-bit LRFORM cels
+            const cel::Extent ve = cel::extent(vf, &mem_.ram[src], kRamEnd - src);
+            if (ve.ok && ve.w >= 32 && ve.bytes >= 64) {
+                uint64_t h = 1469598103934665603ull;
+                const size_t words = ve.bytes / 4;
+                for (size_t i = 0; i < 128; ++i) {
+                    uint32_t w;
+                    std::memcpy(&w, &mem_.ram[src + (i * words / 128) * 4], 4);
+                    h = (h ^ w) * 1099511628211ull;
+                }
+                if (vid_.size() > 4096) vid_.clear();
+                VidCel& vc = vid_[src];
+                if (vc.hash != h) {
+                    vc.streak = (vc.hash && frame_no_ - vc.changed <= 30) ? vc.streak + 1 : 1;
+                    vc.hash = h; vc.changed = frame_no_;
+                }
+                video = vc.streak >= 4 && frame_no_ - vc.changed <= 30;
+                if (video) {
+                    if (!vc.counted) { vc.counted = true; ++video_addrs; }
+                    ++video_cels;
+                    // Its own picture, smoothly sampled. Rows still queued from the last
+                    // frame may read the old one: they land first.
+                    if (!vc.tex) vc.tex = std::make_shared<HdTex>();
+                    hi_wait();
+                    HdTex& vt = *vc.tex;
+                    cel::decode(vf, &mem_.ram[src], kRamEnd - src, ve, r_.plut, vt.argb);
+                    vt.w = ve.w; vt.h = rows; vt.smooth = true; vt.opaque = true;
+                    vt.c555.resize(vt.argb.size());
+                    for (size_t i = 0; i < vt.argb.size(); ++i) {
+                        const uint32_t c = vt.argb[i];
+                        if ((c >> 24) < 128) { vt.opaque = false; vt.c555[i] = 0xFFFF; continue; }
+                        vt.c555[i] = uint16_t((((c >> 19) & 31) << 10) | (((c >> 11) & 31) << 5) | ((c >> 3) & 31));
+                    }
+                    hd_tex = &vt;
+                }
+            }
+        }
+    }
     uint64_t hd_key = 0;
     int hd_w = 1;
     bool hd_dump = false;
@@ -1542,8 +1683,9 @@ void Gfx::draw_one(const CelTarget& t, uint32_t src) {
     uint16_t hd_cols[32];
     int hd_ncols = 0;
     int hd_row0 = 0, hd_tw = 1, hd_th = 1;     // the replacement: this cel's first row in it, and its size in pixels
+    if (video) { hd_tw = hd_tex->w; hd_th = hd_tex->h; }
     std::vector<uint32_t> hd_img;
-    if (hd_ && src < kRamEnd && (hd_->dumping() || (cur_ >= 0 && hd_->has_pack() && hd_->enabled))) {
+    if (!video && hd_ && src < kRamEnd && (hd_->dumping() || (cur_ >= 0 && hd_->has_pack() && hd_->enabled))) {
         const cel::Format cf = cel::format(flags, r_.pre0, r_.pre1);
         const cel::Extent ce = cel::extent(cf, &mem_.ram[src], kRamEnd - src);
         if (ce.ok) {
@@ -1579,7 +1721,8 @@ void Gfx::draw_one(const CelTarget& t, uint32_t src) {
                 uint64_t parent = 0; int first = 0;
                 const bool part = hd_->has_rows(false) && hd_->find_rows(rows_of(), false, parent, first) && parent != base;
                 if (part) {}                         // rows of a picture already dumped: nothing new
-                else if (hd_->want_dump(base)) { hd_dump = true; hd_key = base; if (!rows_of().empty()) hd_->dump_rows(base, rows_of(), hd_w, rows); }
+                else if (hd_->want_dump(base)) {
+                    hd_dump = true; hd_key = base; if (!rows_of().empty()) hd_->dump_rows(base, rows_of(), hd_w, rows); }
                 else if (hd_ncols) {      // seen before: in other colours altogether, it is another picture
                     uint16_t k[3];
                     const std::vector<uint16_t>* ref = hd_->dumped_colours(base);
