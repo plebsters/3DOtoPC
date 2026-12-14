@@ -71,8 +71,14 @@ public:
     size_t loaded() const { return loaded_.size(); }
     // Cels drawn at 2x-4x with and without a replacement (the log's summary).
     uint64_t drawn_hd = 0, drawn_plain = 0;
+    // Pictures (16x16 and up) drawn without a replacement while a pack was on, how often:
+    // written to textures/missing.txt at the end (most drawn first) for the launcher.
+    void note_missing(uint64_t key, int w, int h);
+    void write_missing() const;
 
 private:
+    struct Missing { int w = 0, h = 0; uint64_t count = 0; };
+    std::unordered_map<uint64_t, Missing> missing_;
     std::string dir_;                     // textures folder, with a trailing separator
     bool dump_ = false;
     std::unordered_set<uint64_t> pack_;   // fingerprints with a replacement file

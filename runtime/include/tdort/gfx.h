@@ -151,6 +151,9 @@ private:
     uint32_t bg_ = 0;
 
     int scale_ = 1;
+public:
+    uint64_t smooth_frames = 0, smooth_pixels = 0;   // areas the game wrote enlarged smoothly (sync)
+private:
     HdTextures* hd_ = nullptr;
     std::vector<Shadow> shadows_;
     int cur_ = -1;                        // shadow of the bitmap being drawn

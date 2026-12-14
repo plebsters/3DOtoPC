@@ -666,6 +666,32 @@ Monster Manor's first corridor at 4× (frames 1400-1419): fine-detail noise down
 whole screen, the far stone wall calm instead of speckled; pictures drawn near full size are
 unchanged. `TDORT_OLD_HD_MIPMAPS=1`: none.
 
+**Pictures a game draws itself.** A movie frame or a picture the game decodes and writes
+pixel by pixel isn't a cel, so a pack can't replace it; at 2× detail and up it used to come
+through as plain blocks, one per pixel. A big area written at once (at least 3000 pixels,
+filling at least half the area they span, not all one colour) is now enlarged smoothly
+(Catmull-Rom bicubic, across then down, on up to 4 cores: about 10 ms on one core for a full
+screen at 4×); small writes (text, dots) stay sharp. Only the pixels the game changed are
+redone, so finer cel drawing beside them stays. `tdort.log` says how often it happened.
+`TDORT_OLD_PIXEL_BLOCKS=1`: blocks always.
+
+**Outlines.** A sprite's transparency is upscaled by the AI too, as a black-and-white picture
+(always with Fast: a mask needs no more), so its edge follows the shape instead of the original
+pixels' steps.
+
+**One picture at a time.** Under *More options*, with a picture picked in the list: redo it in
+another style (Drawn for a cartoon, say), **Edit it…** in your image editor (the game uses the
+saved file next time it starts), or **Use the game's own** to take it out of the pack. After a
+game has run with a pack, `textures\missing.txt` lists the pictures (16×16 and up) it drew
+without a replacement, most drawn first; the list shows them with • at the top, and the
+status line says how many weren't collected. Choosing a style for each picture automatically
+was tried and left out: on Monster Manor no simple measure told drawn art from painted.
+
+**How long it takes.** While upscaling, the window estimates the time left. Detailed on the
+processor is slow (about 10 seconds a full-screen picture on the PC it was tried on); Stop keeps what's
+done and the button goes on from there. Storing the network's numbers at half precision made
+no difference on the processor (bf16: 18% faster, only on processors with AVX512-BF16).
+
 **Repeating textures.** Walls and floors repeat one picture side by side, and an upscaler
 treats a picture's edges as edges, so a seam could show where copies meet. The launcher (and
 `upscale_textures.py`) wraps a picture that repeats around itself, 16 pixels of its far side
@@ -923,6 +949,7 @@ Environment variables:
 | `TDORT_OLD_ONE_PAD=1` | a second controller is not the 3DO's second control pad (player 2) |
 | `TDORT_DUMP_TEXTURES=1` | save every picture the game draws to `textures\dump\` (making the folder; see [HD texture packs](#hd-texture-packs)) |
 | `TDORT_HD_BILINEAR=1` | an HD texture pack is blended from four texels instead of the nearest one |
+| `TDORT_OLD_PIXEL_BLOCKS=1` | pictures a game writes itself (movies, decoded pictures) come to 2×-4× as blocks, not enlarged smoothly |
 | `TDORT_OLD_HD_MIPMAPS=1` | an HD texture pack's pictures without mipmaps (far walls sample the full-size picture and sparkle) |
 | `TDORT_REWIND_SECONDS=<s>` | how far back rewind can go (default 20, about 100 MB; 0: no rewind, no snapshots kept) |
 | `TDORT_TEST_REWIND=<from>-<to>` | headless tests: hold rewind on those frames |

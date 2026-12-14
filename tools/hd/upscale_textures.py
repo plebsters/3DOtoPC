@@ -95,7 +95,15 @@ def main():
             if px or py:
                 k = up.shape[1] // (rgb.shape[1] + 2 * px)
                 up = up[py * k:py * k + rgb.shape[0] * k, px * k:px * k + rgb.shape[1] * k]
-            ua = cv2.resize(alpha, (up.shape[1], up.shape[0]), interpolation=cv2.INTER_CUBIC)
+            if (alpha < 255).any():
+                # The outline upscaled by the network too (as a black-and-white picture), so the
+                # edge follows the shape instead of the original pixels' steps.
+                m = np.where(alpha >= 128, 255, 0).astype(np.uint8)
+                um = sr.upsample(cv2.merge([m, m, m]))
+                ua = cv2.cvtColor(um, cv2.COLOR_BGR2GRAY) if um.shape[:2] == up.shape[:2] else \
+                    cv2.resize(alpha, (up.shape[1], up.shape[0]), interpolation=cv2.INTER_CUBIC)
+            else:
+                ua = np.full(up.shape[:2], 255, np.uint8)
             ua = np.where(ua >= 128, 255, 0).astype(np.uint8)
         cv2.imwrite(out, np.dstack([up, ua]))
         # The colours (.plut) and rows (.rows) the dump keeps beside a picture

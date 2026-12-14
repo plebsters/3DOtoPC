@@ -313,6 +313,73 @@ int Gfx::shadow_for(uint32_t buffer, int w, int h, bool create) {
 // bitmap changed (the game cleared or redrew the screen) the whole shadow is
 // taken from it, so edges drawn in the shadow alone do not linger on pixels
 // the game happened to rewrite with the same value.
+// Pictures a game writes itself, pixel by pixel (a movie frame, a picture it
+// decodes), come to the finer picture enlarged smoothly: Catmull-Rom bicubic,
+// done across then down. Each changed 1x pixel's s x s block is computed from
+// the 4x4 pixels around it (the bitmap's own pixels, edges repeated); only
+// the changed pixels' blocks are written, so finer cel drawing beside them
+// stays. Bit 15 (the P-mode bit) is the pixel's own.
+static inline uint16_t px_at(const uint8_t* m, int w, int h, int x, int y) {
+    x = std::clamp(x, 0, w - 1); y = std::clamp(y, 0, h - 1);
+    const uint8_t* a = m + (size_t(y >> 1) * size_t(w) + size_t(x)) * 4 + ((y & 1) ? 2 : 0);
+    return uint16_t((a[0] << 8) | a[1]);
+}
+static void smooth_area(const uint8_t* m, const uint8_t* ref, int w, int h, int s, uint16_t* hi,
+                        int x0, int y0, int x1, int y1) {
+    // Weights per sub-pixel phase: output i of a pixel sits at x + (i + 0.5)/s - 0.5.
+    struct Phase { int base; int wt[4]; };
+    Phase ph[8];
+    for (int i = 0; i < s; ++i) {
+        const double t = (i + 0.5) / s - 0.5;
+        const int b = int(std::floor(t));
+        const double f = t - b;
+        const double c[4] = { (-f * f * f + 2 * f * f - f) / 2, (3 * f * f * f - 5 * f * f + 2) / 2,
+                              (-3 * f * f * f + 4 * f * f + f) / 2, (f * f * f - f * f) / 2 };
+        ph[i].base = b;
+        int sum = 0;
+        for (int k = 0; k < 4; ++k) { ph[i].wt[k] = int(std::lround(c[k] * 256)); sum += ph[i].wt[k]; }
+        ph[i].wt[1] += 256 - sum;          // exactly 1.0
+    }
+    const int W = w * s, bw = x1 - x0, rows = (y1 - y0) + 4;   // rows y0-2 .. y1+1
+    // Across: each source row in [y0-2, y1+2) -> (bw*s) values per channel, x256.
+    std::vector<int32_t> tmp(size_t(rows) * size_t(bw) * size_t(s) * 3);
+    for (int r = 0; r < rows; ++r) {
+        const int y = y0 - 2 + r;
+        int32_t* o = &tmp[size_t(r) * size_t(bw) * size_t(s) * 3];
+        for (int x = x0; x < x1; ++x)
+            for (int i = 0; i < s; ++i) {
+                int32_t R = 0, G = 0, B = 0;
+                for (int k = 0; k < 4; ++k) {
+                    const uint16_t p = px_at(m, w, h, x + ph[i].base - 1 + k, y);
+                    const int wt = ph[i].wt[k];
+                    R += wt * ((p >> 10) & 31); G += wt * ((p >> 5) & 31); B += wt * (p & 31);
+                }
+                *o++ = R; *o++ = G; *o++ = B;
+            }
+    }
+    // Down, for the changed pixels' blocks only.
+    for (int y = y0; y < y1; ++y)
+        for (int x = x0; x < x1; ++x) {
+            const size_t off = (size_t(y >> 1) * size_t(w) + size_t(x)) * 4 + ((y & 1) ? 2 : 0);
+            if (m[off] == ref[off] && m[off + 1] == ref[off + 1]) continue;
+            const uint16_t own = uint16_t((m[off] << 8) | m[off + 1]);
+            for (int j = 0; j < s; ++j) {
+                const int r0 = (y + ph[j].base - 1) - (y0 - 2);
+                uint16_t* d = &hi[size_t(y * s + j) * size_t(W) + size_t(x) * s];
+                for (int i = 0; i < s; ++i) {
+                    int32_t R = 0, G = 0, B = 0;
+                    for (int k = 0; k < 4; ++k) {
+                        const int32_t* t = &tmp[(size_t(r0 + k) * size_t(bw) * size_t(s) + size_t(x - x0) * s + i) * 3];
+                        const int wt = ph[j].wt[k];
+                        R += wt * t[0]; G += wt * t[1]; B += wt * t[2];
+                    }
+                    auto c5 = [](int32_t v) { return uint16_t(std::clamp((v + 32768) >> 16, 0, 31)); };
+                    d[i] = uint16_t((own & 0x8000) | (c5(R) << 10) | (c5(G) << 5) | c5(B));
+                }
+            }
+        }
+}
+
 void Gfx::sync(Shadow& sh) {
     const uint8_t* m = &mem_.ram[sh.buffer];
     const size_t n = sh.ref.size();
@@ -320,13 +387,53 @@ void Gfx::sync(Shadow& sh) {
     hi_wait();                            // queued drawing lands first
     const size_t words = n / 4;
     size_t changed = 0;
+    // The changed pixels: how many, and the box around them (for the smooth enlargement).
+    int bx0 = sh.w, by0 = sh.h, bx1 = 0, by1 = 0;
+    size_t changed_px = 0;
+    bool one_colour = true;               // a clear: blocks give the same picture, for free
+    uint16_t first = 0;
     for (size_t k = 0; k < words; ++k) {
         uint32_t p, q;
         std::memcpy(&p, m + k * 4, 4); std::memcpy(&q, &sh.ref[k * 4], 4);
-        changed += p != q;
+        if (p == q) continue;
+        ++changed;
+        const int x = int(k % size_t(sh.w)), y = int(k / size_t(sh.w)) * 2;
+        const uint8_t* a = m + k * 4; const uint8_t* r = &sh.ref[k * 4];
+        for (int half = 0; half < 2; ++half) {
+            if (a[half * 2] == r[half * 2] && a[half * 2 + 1] == r[half * 2 + 1]) continue;
+            const int yy = y + half;
+            if (yy >= sh.h) continue;
+            const uint16_t v = uint16_t((a[half * 2] << 8) | a[half * 2 + 1]);
+            if (changed_px == 0) first = v; else if (v != first) one_colour = false;
+            ++changed_px;
+            bx0 = std::min(bx0, x); bx1 = std::max(bx1, x + 1); by0 = std::min(by0, yy); by1 = std::max(by1, yy + 1);
+        }
     }
     const bool full = changed * 4 > words;
     const int s = scale_, W = sh.w * s;
+    // A big, dense area rewritten at once (a movie frame, a decoded picture: at least
+    // 3000 pixels filling at least half their box) is enlarged smoothly; small writes
+    // (text, a few dots) stay sharp blocks. TDORT_OLD_PIXEL_BLOCKS=1: blocks always.
+    static const bool old_blocks = std::getenv("TDORT_OLD_PIXEL_BLOCKS") != nullptr;
+    if (!old_blocks && !one_colour && s >= 2 && s <= 8 && changed_px >= 3000 &&
+        changed_px * 2 >= size_t(bx1 - bx0) * size_t(by1 - by0)) {
+        // In bands on several cores (about 10 ms for a full screen at 4x on one).
+        const int bands = std::clamp(int(std::thread::hardware_concurrency()), 1, 4);
+        const int rows = by1 - by0;
+        if (bands > 1 && rows >= 32) {
+            std::vector<std::thread> th;
+            for (int b = 0; b < bands; ++b) {
+                const int ya = by0 + rows * b / bands, yb = by0 + rows * (b + 1) / bands;
+                if (ya < yb) th.emplace_back([&, ya, yb] { smooth_area(m, sh.ref.data(), sh.w, sh.h, s, sh.hi.data(), bx0, ya, bx1, yb); });
+            }
+            for (auto& t : th) t.join();
+        } else {
+            smooth_area(m, sh.ref.data(), sh.w, sh.h, s, sh.hi.data(), bx0, by0, bx1, by1);
+        }
+        ++smooth_frames; smooth_pixels += changed_px;
+        std::memcpy(sh.ref.data(), m, n);
+        return;
+    }
     auto block = [&](int x, int y, uint16_t v) {
         if (y >= sh.h) return;
         for (int dy = 0; dy < s; ++dy) {
@@ -1467,6 +1574,7 @@ void Gfx::draw_one(const CelTarget& t, uint32_t src) {
                 }
             }
             if (cur_ >= 0 && hd_->has_pack()) ++(hd_tex ? hd_->drawn_hd : hd_->drawn_plain);
+            if (cur_ >= 0 && hd_->has_pack() && hd_->enabled && !hd_tex) hd_->note_missing(hd_key, hd_w, rows);
             if (hd_->dumping()) {
                 uint64_t parent = 0; int first = 0;
                 const bool part = hd_->has_rows(false) && hd_->find_rows(rows_of(), false, parent, first) && parent != base;

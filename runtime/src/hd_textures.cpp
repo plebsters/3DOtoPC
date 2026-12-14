@@ -2,6 +2,7 @@
 #include "hd_textures.h"
 #include "png_write.h"
 #include <cctype>
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -214,6 +215,25 @@ void HdTextures::dump_rows(uint64_t key, const std::vector<uint64_t>& rows, int 
     Rows& d = dump_rows_[key];
     d.keys = rows; d.w = w; d.h = h;
     for (size_t i = 0; i < rows.size(); ++i) dump_row_at_.emplace(rows[i], std::make_pair(key, int(i)));
+}
+
+void HdTextures::note_missing(uint64_t key, int w, int h) {
+    if (w * h < 256) return;
+    Missing& m = missing_[key];
+    m.w = w; m.h = h; ++m.count;
+}
+
+void HdTextures::write_missing() const {
+    if (dir_.empty() || missing_.empty()) return;
+    std::vector<std::pair<uint64_t, Missing>> v(missing_.begin(), missing_.end());
+    std::sort(v.begin(), v.end(), [](const auto& a, const auto& b) { return a.second.count > b.second.count; });
+    if (v.size() > 2000) v.resize(2000);
+    std::FILE* f = std::fopen((dir_ + "missing.txt").c_str(), "w");
+    if (!f) return;
+    std::fprintf(f, "# Pictures drawn without a replacement the last time the game ran with the pack on\n"
+                    "# (16x16 and up, most drawn first): <name> <width> <height> <times drawn>\n");
+    for (auto& [k, m] : v) std::fprintf(f, "%016llx %d %d %llu\n", (unsigned long long)k, m.w, m.h, (unsigned long long)m.count);
+    std::fclose(f);
 }
 
 } // namespace tdort

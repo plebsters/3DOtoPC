@@ -62,8 +62,30 @@ public sealed class TexturesWindow : Window
     readonly object _checkedLock = new();
     readonly HashSet<string> _logged = new();
     bool _logWritten;
+    readonly Stopwatch _etaClock = new();
+    int _etaFrom;                          // pictures already done when the clock started
+
+    /// "  about 25 minutes left", from the pace so far (after 15 seconds and 3 pictures).
+    string Eta(int done, int total)
+    {
+        double secs = _etaClock.Elapsed.TotalSeconds;
+        int n = done - _etaFrom;
+        if (secs < 15 || n < 3 || done >= total) return "";
+        double left = secs / n * (total - done);
+        string t = left < 90 ? "about a minute" : left < 3600 ? $"about {Math.Round(left / 60)} minutes"
+                 : $"about {Math.Floor(left / 3600)} h {Math.Round(left % 3600 / 60)} min";
+        return $"   ({t} left; Stop keeps what's done, and the button goes on from there)";
+    }
     bool _styleChosen, _settingStyle;      // the person picked a style; we're setting it ourselves
     readonly StackPanel _aiOffRow = new();
+    // One picture (the one in the preview): redo it in another style, edit it by hand, or drop it.
+    readonly ComboBox _oneStyle = new() { Width = 230, Margin = new Thickness(0, 0, 6, 0) };
+    readonly Button _oneRedo = new() { Content = "Redo this picture", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 0, 6, 0) };
+    readonly Button _oneEdit = new() { Content = "Edit it…", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 0, 6, 0),
+                                        ToolTip = "Opens the pack's picture in your image editor. Save it there (same name, same file); the game uses it next time it starts." };
+    readonly Button _oneDrop = new() { Content = "Use the game's own", Padding = new Thickness(10, 4, 10, 4),
+                                        ToolTip = "Takes this picture out of the pack: the game draws its own picture there again." };
+    Dictionary<string, long> _missing = new(StringComparer.OrdinalIgnoreCase);
     readonly CheckBox _cpu = new()
     {
         Content = "Run the AI on the processor, not the graphics card (slower; Detailed can take a long time, Fast is about 30× quicker)",
@@ -191,6 +213,17 @@ public sealed class TexturesWindow : Window
         Grid.SetColumn(p1, 1); Grid.SetColumn(p2, 2);
         grid.Children.Add(_list); grid.Children.Add(p1); grid.Children.Add(p2);
         mp.Children.Add(grid);
+        var one = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(230 + 8, 8, 0, 0) };
+        foreach (var st in Styles) _oneStyle.Items.Add(new ComboBoxItem { Content = st.label.Split(':')[0], Tag = st.s });
+        _oneStyle.SelectedIndex = 1;      // Drawn: the usual reason to redo one
+        one.Children.Add(new TextBlock { Text = "This picture:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
+        one.Children.Add(_oneStyle); one.Children.Add(_oneRedo); one.Children.Add(_oneEdit); one.Children.Add(_oneDrop);
+        mp.Children.Add(one);
+        mp.Children.Add(new TextBlock
+        {
+            Text = "• in the list: drawn without a replacement the last time you played with the pack on (most drawn first).",
+            Foreground = Brushes.Gray, Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap,
+        });
         var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
         var open = new Button { Content = "Open the folder", Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 8, 0) };
         open.Click += (_, _) => { Directory.CreateDirectory(_tex); Process.Start(new ProcessStartInfo("explorer.exe", $"\"{_tex}\"") { UseShellExecute = true }); };
@@ -208,6 +241,9 @@ public sealed class TexturesWindow : Window
         _collectMore.Click += (_, _) => CollectMore();
         _removePack.Click += (_, _) => RemovePack();
         _list.SelectionChanged += (_, _) => ShowPreview();
+        _oneRedo.Click += async (_, _) => await RedoOne();
+        _oneEdit.Click += (_, _) => EditOne();
+        _oneDrop.Click += (_, _) => DropOne();
         _redo.Checked += (_, _) => Refresh(); _redo.Unchecked += (_, _) => Refresh();
         _tiny.Checked += (_, _) => Refresh(); _tiny.Unchecked += (_, _) => Refresh();
         Activated += (_, _) => { if (!_busy) Refresh(); };   // back from playing: new pictures
@@ -279,12 +315,20 @@ public sealed class TexturesWindow : Window
         }
         _collectMore.Content = Directory.Exists(_dump) ? "▶  Play and collect more" : "▶  Play and collect";
         _removePack.IsEnabled = pack.Count > 0 && !_busy;
+        _missing = ReadMissing();
+        if (_missing.Count > 0)
+        {
+            int collected = _missing.Keys.Count(k => File.Exists(Path.Combine(_dump, k)));
+            _status.Text += $"\nLast time you played, {_missing.Count} pictures (16×16 and up) had no replacement" +
+                            (collected < _missing.Count ? $"; {_missing.Count - collected} of them weren't collected (play with collecting on)." : ".");
+        }
         string? sel = (_list.SelectedItem as ListBoxItem)?.Tag as string;
         _list.Items.Clear();
-        foreach (var f in got)
+        foreach (var f in got.OrderByDescending(f => _missing.TryGetValue(Path.GetFileName(f), out var c) && !pack.Contains(Path.GetFileName(f)) ? c : -1))
         {
             string name = Path.GetFileName(f);
-            var item = new ListBoxItem { Content = (pack.Contains(name) ? "✓  " : "     ") + Path.GetFileNameWithoutExtension(f), Tag = f };
+            string mark = pack.Contains(name) ? "✓  " : _missing.ContainsKey(name) ? "•  " : "     ";
+            var item = new ListBoxItem { Content = mark + Path.GetFileNameWithoutExtension(f), Tag = f };
             _list.Items.Add(item);
             if (f == sel) _list.SelectedItem = item;
         }
@@ -309,6 +353,76 @@ public sealed class TexturesWindow : Window
         _before.Source = LoadImage(f);
         string packed = Path.Combine(_tex, Path.GetFileName(f));
         _after.Source = File.Exists(packed) ? LoadImage(packed) : null;
+        _oneRedo.IsEnabled = !_busy;
+        _oneEdit.IsEnabled = _oneDrop.IsEnabled = File.Exists(packed) && !_busy;
+    }
+
+    /// textures\missing.txt, written by the game: "<name> <w> <h> <times drawn>" per line.
+    Dictionary<string, long> ReadMissing()
+    {
+        var d = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            string f = Path.Combine(_tex, "missing.txt");
+            if (File.Exists(f))
+                foreach (var l in File.ReadLines(f))
+                {
+                    if (l.StartsWith('#')) continue;
+                    var p = l.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                    if (p.Length >= 4 && long.TryParse(p[3], out long n)) d[p[0] + ".png"] = n;
+                }
+        }
+        catch { }
+        return d;
+    }
+
+    string? Selected => (_list.SelectedItem as ListBoxItem)?.Tag as string;
+
+    async Task RedoOne()
+    {
+        if (_busy || Selected is not string f) return;
+        _busy = true;
+        _cancel = new CancellationTokenSource();
+        var ct = _cancel.Token;
+        var style = (UpStyle)((ComboBoxItem)_oneStyle.SelectedItem).Tag;
+        bool cpu = _cpu.IsChecked == true;
+        _oneRedo.IsEnabled = _make.IsEnabled = false;
+        _working.Visibility = Visibility.Visible;
+        _step.Text = "Redoing one picture…"; _bar.IsIndeterminate = true; _bar.Visibility = Visibility.Visible;
+        string result;
+        try
+        {
+            var progress = new Progress<(int done, string what)>(p => _progress.Text = p.what);
+            result = await Task.Run(() => Upscale(new List<string> { f }, style, cpu, progress, ct));
+        }
+        catch (OperationCanceledException) { result = "Stopped."; }
+        catch (Exception ex) { result = "That didn't work: " + ex.Message; }
+        _busy = false; _cancel = null; _proc = null;
+        _bar.IsIndeterminate = false; _bar.Visibility = Visibility.Collapsed; _step.Text = "";
+        _progress.Text = result;
+        Refresh(); ShowPreview();
+    }
+
+    void EditOne()
+    {
+        if (Selected is not string f) return;
+        string packed = Path.Combine(_tex, Path.GetFileName(f));
+        if (!File.Exists(packed)) return;
+        try { Process.Start(new ProcessStartInfo(packed) { UseShellExecute = true, Verb = "edit" }); }
+        catch
+        {
+            try { Process.Start(new ProcessStartInfo("mspaint.exe") { UseShellExecute = true, ArgumentList = { packed } }); }
+            catch (Exception ex) { MessageBox.Show(this, "Couldn't open an image editor: " + ex.Message, "HD textures"); }
+        }
+    }
+
+    void DropOne()
+    {
+        if (Selected is not string f) return;
+        string b = Path.GetFileNameWithoutExtension(f);
+        foreach (var ext in new[] { ".png", ".plut", ".rows" })
+            try { File.Delete(Path.Combine(_tex, b + ext)); } catch { }
+        Refresh(); ShowPreview();
     }
 
     void CollectMore()
@@ -445,6 +559,7 @@ public sealed class TexturesWindow : Window
     {
         Directory.CreateDirectory(_tex);
         _logWritten = false;
+        _etaClock.Restart(); _etaFrom = 0;
         var model = Styles.First(s => s.s == style).model;
         string note = "";
         var smooth = files;
@@ -659,13 +774,64 @@ public sealed class TexturesWindow : Window
     /// then each result gets the picture's own transparency back and is saved
     /// if it's close to the picture. Returns the pictures that weren't saved,
     /// an error when it didn't run, and the graphics cards it listed.
+    /// One run of the upscaler over a folder; its exit code, what it printed, and whether
+    /// the graphics driver dropped it (then it's stopped at once). tick: pictures done so far.
+    (int exitCode, string errAll, bool lost) RunUpscaler(string inDir, string outDir, string model, bool cpu, int count,
+                                                          CancellationToken ct, System.Text.StringBuilder log, Action<int>? tick)
+    {
+        var psi = new ProcessStartInfo(UpscalerExe)
+        {
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true,
+            WorkingDirectory = UpscalerDir,
+        };
+        // Smaller tiles and one thread each for load/work/save: shorter, lighter jobs on the
+        // graphics card (a long one can trip Windows' GPU timeout and drop the device).
+        var args = new List<string> { "-i", inDir, "-o", outDir, "-n", model, "-s", "4", "-f", "png" };
+        if (cpu)
+            // The processor (-g -1: no Vulkan at all), with all its cores; one loading and one saving thread.
+            args.AddRange(new[] { "-g", "-1", "-j", $"1:{Math.Max(1, Environment.ProcessorCount)}:1" });
+        else
+            args.AddRange(new[] { "-t", "128", "-j", "1:1:1" });
+        foreach (var a in args) psi.ArgumentList.Add(a);
+        log.AppendLine($"> realesrgan-ncnn-vulkan {string.Join(' ', args.Select(a => a.Contains(' ') ? $"\"{a}\"" : a))}   ({count} pictures)");
+        using var p = Process.Start(psi) ?? throw new InvalidOperationException("couldn't start it");
+        _proc = p;
+        var errText = new System.Text.StringBuilder();
+        bool lostNow = false;
+        p.ErrorDataReceived += (_, e) =>
+        {
+            if (e.Data == null) return;
+            lock (errText) errText.AppendLine(e.Data);
+            // Device lost: stop the upscaler at once; every further submit to the card fails, and keeping at it can take the card down.
+            if (!lostNow && (e.Data.Contains("failed -4", StringComparison.Ordinal) || e.Data.Contains("DEVICE_LOST", StringComparison.OrdinalIgnoreCase)))
+            {
+                lostNow = true;
+                try { p.Kill(true); } catch { }
+            }
+        };
+        p.OutputDataReceived += (_, e) => { };
+        p.BeginErrorReadLine(); p.BeginOutputReadLine();
+        while (!p.WaitForExit(400))
+        {
+            if (ct.IsCancellationRequested) { try { p.Kill(true); } catch { } ct.ThrowIfCancellationRequested(); }
+            tick?.Invoke(Directory.GetFiles(outDir, "*.png").Length);
+        }
+        p.WaitForExit();
+        ct.ThrowIfCancellationRequested();
+        string errAll;
+        lock (errText) errAll = errText.ToString();
+        return (p.ExitCode, errAll, lostNow);
+    }
+
     (List<string> bad, string? err, bool lost, bool crashed) RunAi(List<string> files, string model, bool cpu, int doneBefore, int total,
                                                     IProgress<(int, string)>? progress, CancellationToken ct, System.Text.StringBuilder log)
     {
         string work = Path.Combine(Path.GetTempPath(), "3do2pc-hd-" + Guid.NewGuid().ToString("N"));
         string inDir = Path.Combine(work, "in"), outDir = Path.Combine(work, "out");
+        string maskIn = Path.Combine(work, "mask-in"), maskOut = Path.Combine(work, "mask-out");
         Directory.CreateDirectory(inDir); Directory.CreateDirectory(outDir);
         var bad = new List<string>();
+        int masks = 0;
         try
         {
             var src = new Dictionary<string, (string path, byte[] px, int w, int h)>(StringComparer.OrdinalIgnoreCase);
@@ -680,51 +846,24 @@ public sealed class TexturesWindow : Window
                 var filled = pd.img;
                 for (int i = 3; i < filled.Length; i += 4) filled[i] = 255;
                 WriteBgra(Path.Combine(inDir, Path.GetFileName(f)), filled, pd.w, pd.h);
+                // A sprite's outline: its transparency as a black-and-white picture, upscaled too
+                // (with Fast: a mask needs no more), so the edge follows the shape instead of
+                // the original pixels' steps.
+                bool holes = false;
+                for (int i = 3; i < px.Length; i += 4) if (px[i] < 255) { holes = true; break; }
+                if (holes)
+                {
+                    Directory.CreateDirectory(maskIn); Directory.CreateDirectory(maskOut);
+                    var mk = new byte[px.Length];
+                    for (int i = 0; i < px.Length; i += 4) { byte v = px[i + 3] >= 128 ? (byte)255 : (byte)0; mk[i] = mk[i + 1] = mk[i + 2] = v; mk[i + 3] = 255; }
+                    WriteBgra(Path.Combine(maskIn, Path.GetFileName(f)), mk, w, h);
+                    ++masks;
+                }
             }
             string where = cpu ? "on the processor" : "on your graphics card";
             progress?.Report((doneBefore, $"Working {where}: {doneBefore} of {total}"));
-            var psi = new ProcessStartInfo(UpscalerExe)
-            {
-                UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true,
-                WorkingDirectory = UpscalerDir,
-            };
-            // Smaller tiles and one thread each for load/work/save: shorter, lighter jobs on the
-            // graphics card (a long one can trip Windows' GPU timeout and drop the device).
-            var args = new List<string> { "-i", inDir, "-o", outDir, "-n", model, "-s", "4", "-f", "png" };
-            if (cpu)
-                // The processor (-g -1: no Vulkan at all), with all its cores; one loading and one saving thread.
-                args.AddRange(new[] { "-g", "-1", "-j", $"1:{Math.Max(1, Environment.ProcessorCount)}:1" });
-            else
-                args.AddRange(new[] { "-t", "128", "-j", "1:1:1" });
-            foreach (var a in args) psi.ArgumentList.Add(a);
-            log.AppendLine($"> realesrgan-ncnn-vulkan {string.Join(' ', args.Select(a => a.Contains(' ') ? $"\"{a}\"" : a))}   ({files.Count} pictures)");
-            using var p = Process.Start(psi) ?? throw new InvalidOperationException("couldn't start it");
-            _proc = p;
-            var errText = new System.Text.StringBuilder();
-            bool lostNow = false;
-            p.ErrorDataReceived += (_, e) =>
-            {
-                if (e.Data == null) return;
-                lock (errText) errText.AppendLine(e.Data);
-                // Device lost: stop the upscaler at once; every further submit to the card fails, and keeping at it can take the card down.
-                if (!lostNow && (e.Data.Contains("failed -4", StringComparison.Ordinal) || e.Data.Contains("DEVICE_LOST", StringComparison.OrdinalIgnoreCase)))
-                {
-                    lostNow = true;
-                    try { p.Kill(true); } catch { }
-                }
-            };
-            p.OutputDataReceived += (_, e) => { };
-            p.BeginErrorReadLine(); p.BeginOutputReadLine();
-            while (!p.WaitForExit(400))
-            {
-                if (ct.IsCancellationRequested) { try { p.Kill(true); } catch { } ct.ThrowIfCancellationRequested(); }
-                int n = doneBefore + Directory.GetFiles(outDir, "*.png").Length;
-                progress?.Report((n, $"Working {where}: {n} of {total}"));
-            }
-            p.WaitForExit();
-            ct.ThrowIfCancellationRequested();
-            string errAll;
-            lock (errText) errAll = errText.ToString();
+            var (exitCode, errAll, lostNow) = RunUpscaler(inDir, outDir, model, cpu, files.Count, ct, log,
+                n => progress?.Report((doneBefore + n, $"Working {where}: {doneBefore + n} of {total}{Eta(doneBefore + n, total)}")));
             // The card list it prints: "[0 NVIDIA GeForce GTX 1650]  queueC=..." (the progress lines are "12.50%").
             foreach (var line in errAll.Split('\n').Select(x => x.Trim()).Where(x => x.Length > 0 && !x.EndsWith('%')))
             {
@@ -732,15 +871,22 @@ public sealed class TexturesWindow : Window
             }
             var made = Directory.GetFiles(outDir, "*.png");
             if (lostNow) { log.AppendLine("  device lost: stopped"); return (files, null, true, false); }
-            // Crashed (e.g. 0xC0000005, an access violation: exit code -1073741819).
-            bool crashed = p.ExitCode < 0 || (uint)p.ExitCode >= 0xC0000000u;
-            if (crashed) log.AppendLine($"  the upscaler crashed (exit code {p.ExitCode})");
-            if (p.ExitCode != 0 && made.Length == 0)
+            if (masks > 0 && made.Length > 0)
             {
-                var why = errAll.Split('\n').Select(x => x.Trim()).LastOrDefault(x => x.Length > 0 && !x.EndsWith('%')) ?? $"exit code {p.ExitCode}";
+                progress?.Report((doneBefore + made.Length, $"Outlines of {masks} sprites {where}…"));
+                var mr = RunUpscaler(maskIn, maskOut, "realesr-animevideov3", cpu, masks, ct, log, null);
+                if (mr.lost) { log.AppendLine("  device lost (outlines): stopped"); return (files, null, true, false); }
+                if (mr.exitCode != 0) log.AppendLine($"  outlines: exit code {mr.exitCode}; the simple ones used");
+            }
+            // Crashed (e.g. 0xC0000005, an access violation: exit code -1073741819).
+            bool crashed = exitCode < 0 || (uint)exitCode >= 0xC0000000u;
+            if (crashed) log.AppendLine($"  the upscaler crashed (exit code {exitCode})");
+            if (exitCode != 0 && made.Length == 0)
+            {
+                var why = errAll.Split('\n').Select(x => x.Trim()).LastOrDefault(x => x.Length > 0 && !x.EndsWith('%')) ?? $"exit code {exitCode}";
                 if (errAll.Contains("vkCreateInstance", StringComparison.OrdinalIgnoreCase) || errAll.Contains("invalid gpu", StringComparison.OrdinalIgnoreCase))
                     why = "no graphics card with Vulkan found";
-                return (files, crashed ? $"the upscaler crashed (exit code {p.ExitCode})" : why, false, crashed);
+                return (files, crashed ? $"the upscaler crashed (exit code {exitCode})" : why, false, crashed);
             }
             int done = 0, good = 0;
             foreach (var (name, s) in src)
@@ -752,7 +898,12 @@ public sealed class TexturesWindow : Window
                 if (pads.TryGetValue(name, out var pad)) (up, uw, uh) = Crop(up, uw, uh, pad.px, pad.py, s.w, s.h, 4);
                 double d = Distance(s.px, s.w, s.h, up, uw, uh);
                 if (d > BrokenDistance) { bad.Add(s.path); log.AppendLine($"  {name}: {d:F0} levels off, not used"); }
-                else { ApplyAlpha(up, uw, uh, s.px, s.w, s.h); Save(s.path, up, uw, uh); ++good; }
+                else
+                {
+                    string mo = Path.Combine(maskOut, name);
+                    if (!(File.Exists(mo) && ApplyMask(up, uw, uh, mo))) ApplyAlpha(up, uw, uh, s.px, s.w, s.h);
+                    Save(s.path, up, uw, uh); ++good;
+                }
                 ++done;
             }
             log.AppendLine($"  {good} good, {bad.Count} broken");
@@ -864,6 +1015,24 @@ public sealed class TexturesWindow : Window
 
     /// The upscaled picture gets the original's transparency, enlarged smoothly
     /// and cut at half (edges follow the picture, not the pixel grid).
+    /// The upscaled outline (a black-and-white picture) as the transparency: half grey and
+    /// up is opaque, like the 3DO's on-or-off transparency. False if it doesn't fit.
+    static bool ApplyMask(byte[] up, int uw, int uh, string maskPath)
+    {
+        try
+        {
+            var (mk, mw, mh) = ReadBgra(maskPath);
+            if (mw != uw || mh != uh) return false;
+            for (int i = 0; i < uw * uh; ++i)
+            {
+                int g = (mk[i * 4] + mk[i * 4 + 1] + mk[i * 4 + 2]) / 3;
+                up[i * 4 + 3] = g >= 128 ? (byte)255 : (byte)0;
+            }
+            return true;
+        }
+        catch { return false; }
+    }
+
     static void ApplyAlpha(byte[] up, int uw, int uh, byte[] src, int w, int h)
     {
         bool any = false;
