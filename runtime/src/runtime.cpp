@@ -868,6 +868,9 @@ int Runtime::run(Platform* platform) {
         }
         if (hd_) hd_->enabled = platform->hd_wanted();
         const uint32_t* pixels = show_frame();
+        // textures/missing.txt about once a minute too, not only at the end: a game ended
+        // from Task Manager (or a crash) still leaves the list of the last minute.
+        if (hd_ && hd_->has_pack() && frames_ % 3600 == 0) hd_->write_missing();
         if (frames_ % 10 == 0) {     // when the picture last changed, for the diagnosis report
             uint64_t h = 1469598103934665603ull;
             for (int i = 0; i < Gfx::kWidth * Gfx::kHeight; i += 7) h = (h ^ pixels[i]) * 1099511628211ull;
@@ -901,6 +904,8 @@ int Runtime::run(Platform* platform) {
     if (hd_ && hd_->has_pack() && hd_->drawn_hd + hd_->drawn_plain)
         log("HD textures: %llu of %llu cels drawn at 2x-4x had a replacement (%.0f%%)", (unsigned long long)hd_->drawn_hd,
             (unsigned long long)(hd_->drawn_hd + hd_->drawn_plain), 100.0 * double(hd_->drawn_hd) / double(hd_->drawn_hd + hd_->drawn_plain));
+    else if (hd_ && hd_->has_pack())
+        log("HD textures: nothing was drawn at 2x-4x detail, so the pack wasn't used (F12 or the pause menu's Detail)");
     if (hd_ && hd_->dumping()) log("HD textures: %zu new pictures saved to textures\\dump\\", hd_->dumped());
     if (os) {
         const std::string verdict = os->write_report(crashed ? "crashed" : cpu.halted ? "exited" : "stopped", screen_change_frame_);

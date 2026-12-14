@@ -224,7 +224,7 @@ void HdTextures::note_missing(uint64_t key, int w, int h) {
 }
 
 void HdTextures::write_missing() const {
-    if (dir_.empty() || missing_.empty()) return;
+    if (dir_.empty() || drawn_hd + drawn_plain == 0) return;   // nothing drawn at 2x-4x: nothing to say
     std::vector<std::pair<uint64_t, Missing>> v(missing_.begin(), missing_.end());
     std::sort(v.begin(), v.end(), [](const auto& a, const auto& b) { return a.second.count > b.second.count; });
     if (v.size() > 2000) v.resize(2000);
@@ -232,6 +232,7 @@ void HdTextures::write_missing() const {
     if (!f) return;
     std::fprintf(f, "# Pictures drawn without a replacement the last time the game ran with the pack on\n"
                     "# (16x16 and up, most drawn first): <name> <width> <height> <times drawn>\n");
+    if (v.empty()) std::fprintf(f, "# none: every picture drawn had a replacement\n");
     for (auto& [k, m] : v) std::fprintf(f, "%016llx %d %d %llu\n", (unsigned long long)k, m.w, m.h, (unsigned long long)m.count);
     std::fclose(f);
 }
