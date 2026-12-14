@@ -7,8 +7,8 @@ into an upscaler\ folder.
 It downloads two pinned packages and checks their SHA-256:
   - the program and Microsoft's OpenMP runtime it uses: realesrgan-ncnn-vulkan
     built from source by 3DO to PC's .github/workflows/upscaler.yml with ncnn
-    20261020, with a processor path (-g -1) and reads kept inside the pictures
-    (tools/upscaler/), from this project's pre-release upscaler-ncnn-20261020-2;
+    20261020, with a processor path (-g -1), reads kept inside the pictures and edges mirrored
+    (tools/upscaler/), from this project's pre-release upscaler-ncnn-20261020-3;
   - three models from Real-ESRGAN ncnn Vulkan 20220424, the official
     Real-ESRGAN v0.2.5.0 release (its program isn't used: on an RTX 5080 its
     driver dropped it):
@@ -27,13 +27,13 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
-$Stamp = "realesrgan-ncnn-vulkan-ncnn20261020-2+models-20220424"
+$Stamp = "realesrgan-ncnn-vulkan-ncnn20261020-3+models-20220424"
 $Pkg = @{ File = 'realesrgan-ncnn-vulkan-20220424-windows.zip'
           Url  = 'https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-windows.zip'
           Sha  = 'abc02804e17982a3be33675e4d471e91ea374e65b70167abc09e31acb412802d' }
-$Prog = @{ File = 'realesrgan-ncnn-vulkan-ncnn20261020-2-windows.zip'
-           Url  = 'https://github.com/plebsters/3DOtoPC/releases/download/upscaler-ncnn-20261020-2/realesrgan-ncnn-vulkan-ncnn20261020-2-windows.zip'
-           Sha  = 'd7f81d877d98007700d5fbbc9eb21b8e2103b6be32ffc753aa4be37bfcd4b567' }
+$Prog = @{ File = 'realesrgan-ncnn-vulkan-ncnn20261020-3-windows.zip'
+           Url  = 'https://github.com/plebsters/3DOtoPC/releases/download/upscaler-ncnn-20261020-3/realesrgan-ncnn-vulkan-ncnn20261020-3-windows.zip'
+           Sha  = '3e2df12ac84fbe87af5e9da7c70ece85637d99415fae1be6dc468b10fbb33330' }
 $ProgKeep = @('realesrgan-ncnn-vulkan.exe', 'vcomp140.dll')
 $Keep = @('models/realesrgan-x4plus.bin', 'models/realesrgan-x4plus.param',
           'models/realesrgan-x4plus-anime.bin', 'models/realesrgan-x4plus-anime.param',
