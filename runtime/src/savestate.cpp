@@ -112,6 +112,7 @@ struct StateIO {
     }
     static void io(StateAr& a, Gfx& g) {
         a(g.r_); a(g.display_lines_); a(g.display_addr_); a(g.clut_); a(g.lrform); a(g.cels_drawn); a(g.pixels_written);
+        a(g.avg_);   // 12
         if (!a.saving) g.drop_shadows();   // rebuilt from the loaded bitmaps
     }
     static void io(StateAr& a, Portfolio& p) {
@@ -145,6 +146,8 @@ struct StateIO {
         a(p.screen_pal_type_); a(p.screen_pal_); a(p.screen_clut_); a(p.screen_bg_); a(p.shown_screen_);
         a(p.sg_added_); a(p.prim_ccb_); a(p.sport_blank_);
         a(p.cd_open_from_); a(p.cd_last_file_); a(p.cd_last_block_); a(p.cd_waiter_); a(p.cd_wait_due_);
+        // 12: the screens' display averaging (Road Rash's movies came back blocky after a load).
+        a(p.screen_avg_);
     }
     static void io(StateAr& a, Runtime::LoadedModule& m) {
         // The translated program by its position in the table of this build.
@@ -171,7 +174,7 @@ template <class T> void StateAr::io_struct(T& v) { StateIO::io(*this, v); }
 
 // File layout: magic, version, the game's LaunchMe hash, the frame, then the data.
 static constexpr char kMagic[8] = {'3', 'D', 'O', 'S', 'T', 'A', 'T', 'E'};
-static constexpr uint32_t kVersion = 11;  // 9: second control pad; 10: tasks' opened items; 11: listeners' settings
+static constexpr uint32_t kVersion = 12;  // 9: second control pad; 10: tasks' opened items; 11: listeners' settings; 12: display averaging
 
 static uint64_t checksum(const uint8_t* p, size_t n) {
     uint64_t h = 1469598103934665603ull;

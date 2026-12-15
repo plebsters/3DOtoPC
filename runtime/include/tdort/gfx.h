@@ -62,6 +62,8 @@ public:
     // game sets it (SetScreenColor with entry 32); Escape from Monster Manor's
     // ceilings and floors are 0 pixels on a dark grey background.
     void set_display_background(uint32_t rgb) { bg_ = rgb & 0xFFFFFFu; }
+    // The shown screen's display averaging (EnableHAvg / EnableVAvg): 1 across, 2 down.
+    void set_display_avg(int a) { avg_ = a; }
 
     // Convert the guest framebuffer to XRGB8888.
     // 3DO bitmaps are 16bpp RGB555 stored in "LRform": each 32-bit word holds
@@ -166,7 +168,8 @@ private:
     uint64_t plain_moving_until_ = 0;
     void smooth_xrgb(const uint32_t* in, int w, int h, int s, uint32_t* out);
 public:
-    uint64_t smooth_frames = 0, smooth_pixels = 0;   // areas the game wrote enlarged smoothly (sync)
+    uint64_t smooth_frames = 0, smooth_pixels = 0;
+    int avg_ = 0;   // areas the game wrote enlarged smoothly (sync)
     uint64_t video_cels = 0, video_addrs = 0;        // cels drawn smoothly as video (draw_one), and their addresses
 private:
     HdTextures* hd_ = nullptr;

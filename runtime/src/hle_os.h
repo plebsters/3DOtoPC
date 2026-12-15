@@ -253,6 +253,7 @@ private:
     std::map<int32_t, std::vector<uint32_t>> vdl_clut_;   // VDL item -> per-line colour table (only if not linear)
     std::map<int32_t, std::vector<uint32_t>> screen_clut_; // screen -> table from SetScreenColor(s) (only if not linear)
     std::map<int32_t, std::array<uint32_t, 32>> screen_pal_; // screen -> its 32 colours as set by SetScreenColor(s)
+    std::map<int32_t, int> screen_avg_;               // screen -> display averaging (1 across, 2 down: EnableHAvg/VAvg)
     std::map<int32_t, uint32_t> screen_bg_;          // screen -> background colour (SetScreenColor entry 32)
     int32_t shown_screen_ = 0;                        // screen of the last DisplayScreen
     int32_t set_screen_colors(int32_t screen, const std::vector<uint32_t>& entries);

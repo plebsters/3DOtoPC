@@ -6,6 +6,8 @@
 #include "font8x8.h"
 #include "tdort/gfx.h"
 #include <algorithm>
+#include <initializer_list>
+#include <tuple>
 #include <cmath>
 
 namespace tdort {
@@ -183,6 +185,8 @@ void Portfolio::apply_display_clut() {
     rt.gfx->set_display_clut(clut);
     auto bg = screen_bg_.find(shown_screen_);
     rt.gfx->set_display_background(bg != screen_bg_.end() ? bg->second : 0);
+    auto av = screen_avg_.find(shown_screen_);
+    rt.gfx->set_display_avg(av != screen_avg_.end() ? av->second : 0);
 }
 
 // SetScreenColors(screen, entries, count): each entry is the palette index in
@@ -722,6 +726,24 @@ void Portfolio::install_graphics() {
         w32(bm->addr + bitmap::CEControl, (cur_ce & ~arg(2)) | (arg(1) & arg(2)));
         c.r[0] = 0;
     };
+    // EnableHAvg / EnableVAvg (screen): the console's display blends each pixel with
+    // its neighbours across / down. Road Rash turns both on for its movies, which are
+    // dithered for it: ignored, the dither showed as a grid of blocks at 2x-4x. Kept per
+    // screen; the smooth enlargement of pictures a game writes itself does the blend
+    // (Gfx::set_display_avg). TDORT_OLD_DISPLAY_AVG=1: the calls are accepted and ignored.
+    static const bool old_avg = std::getenv("TDORT_OLD_DISPLAY_AVG") != nullptr;
+    if (!old_avg)
+        for (const auto& [vec, bit, on] : std::initializer_list<std::tuple<int32_t, int, bool>>{
+                 {gvEnableHAvg, 1, true}, {gvDisableHAvg, 1, false}, {gvEnableVAvg, 2, true}, {gvDisableVAvg, 2, false}})
+            v[vec] = [this, bit, on](Cpu*) {
+                const int32_t scr = int32_t(arg(0));
+                HleItem* it = item(scr);
+                if (!it || it->kind != ItemKind::Screen) { c.r[0] = uint32_t(kErrGrafBadItem); return; }
+                int& a = screen_avg_[scr];
+                a = on ? (a | bit) : (a & ~bit);
+                if (scr == shown_screen_) apply_display_clut();
+                c.r[0] = 0;
+            };
     for (int32_t ok : {gvSetCEControl, gvSetCEWatchdog, gvResetScreenColors, gvSetScreenColor, gvSetScreenColors,
                        gvEnableVAvg, gvDisableVAvg, gvEnableHAvg, gvDisableHAvg, gvSetVBLAttrs, gvGetVBLAttrs})
         if (!v.count(ok)) v[ok] = [this, ok](Cpu*) {

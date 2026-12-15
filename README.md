@@ -542,7 +542,10 @@ it keeps a snapshot of the machine every quarter second, packed to about 1 MB by
 runs of zero bytes, so 20 seconds take about 100 MB of memory). A key or trigger
 given to a 3DO button in `controls.cfg` is that button instead.
 
-Rewind and save states (version 11) keep everything the OS replacement holds for a game.
+Rewind and save states (version 12) keep everything the OS replacement holds for a game.
+Version 11 left out each screen's display averaging (below): Road Rash turns it on once at
+start, so its movies came back with their dither after a load. States from an older version
+can't be loaded.
 Version 10 still left out each event listener's settings (focus listener or observer, queue
 size, dropped events, the focus it was told about): after a rewind Killing Time's player kept
 spinning, the turn button's release never reaching the game.
@@ -688,6 +691,13 @@ A cel whose picture changes at the same address at least 4 times, each within ha
 of the last, is now taken as video: it isn't collected or listed, and at 2×-4× it is drawn
 smoothed (bilinear) instead of in blocks. `tdort.log` says how many were drawn. 
 `TDORT_OLD_VIDEO_CELS=1`: as before.
+
+**Display averaging.** The console's display can blend each pixel with its neighbours across
+and down (EnableHAvg / EnableVAvg). Road Rash turns both on, and its movies are dithered for
+it: the calls were ignored, so at 2×-4× the dither came through as a grid of blocks. Each
+screen's setting is now kept, and a picture the game writes itself is blended 1-2-1 that way
+before it is enlarged smoothly, as on the console. Cel drawing at 2×-4× is not blended (it
+is already drawn finer). `TDORT_OLD_DISPLAY_AVG=1`: the calls are ignored, as before.
 
 **Outlines.** A sprite's transparency is upscaled by the AI too, as a black-and-white picture
 (always with Fast: a mask needs no more), so its edge follows the shape instead of the original
@@ -964,6 +974,7 @@ Environment variables:
 | `TDORT_DUMP_TEXTURES=1` | save every picture the game draws to `textures\dump\` (making the folder; see [HD texture packs](#hd-texture-packs)) |
 | `TDORT_HD_BILINEAR=1` | an HD texture pack is blended from four texels instead of the nearest one |
 | `TDORT_OLD_PIXEL_BLOCKS=1` | pictures a game writes itself (movies, decoded pictures) come to 2×-4× as blocks, not enlarged smoothly |
+| `TDORT_OLD_DISPLAY_AVG=1` | EnableHAvg / EnableVAvg are accepted and ignored: Road Rash's dithered movies show a grid of blocks at 2×-4× |
 | `TDORT_OLD_VIDEO_CELS=1` | a cel whose picture keeps changing at one address (Killing Time's video actors) is collected, listed as missing and drawn in blocks at 2×-4×, as before |
 | `TDORT_OLD_HD_MIPMAPS=1` | an HD texture pack's pictures without mipmaps (far walls sample the full-size picture and sparkle) |
 | `TDORT_REWIND_SECONDS=<s>` | how far back rewind can go (default 20, about 100 MB; 0: no rewind, no snapshots kept) |

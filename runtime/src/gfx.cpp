@@ -286,7 +286,27 @@ void Gfx::scale_up(int k, int lines) {
             smooth = frame_no_ <= plain_moving_until_;
         }
         if (smooth) {
-            smooth_xrgb(frame_.data(), kWidth, lines, s, hi_frame_.data());
+            const uint32_t* src = frame_.data();
+            std::vector<uint32_t> blended;
+            if (avg_) {                   // the display's averaging (see smooth_area)
+                blended.resize(size_t(kWidth) * size_t(lines));
+                const int wx[3] = {(avg_ & 1) ? 1 : 0, (avg_ & 1) ? 2 : 4, (avg_ & 1) ? 1 : 0};
+                const int wy[3] = {(avg_ & 2) ? 1 : 0, (avg_ & 2) ? 2 : 4, (avg_ & 2) ? 1 : 0};
+                for (int y = 0; y < lines; ++y)
+                    for (int x = 0; x < kWidth; ++x) {
+                        int R = 0, G = 0, B = 0;
+                        for (int dy = -1; dy <= 1; ++dy)
+                            for (int dx = -1; dx <= 1; ++dx) {
+                                const int wt = wx[dx + 1] * wy[dy + 1];
+                                if (!wt) continue;
+                                const uint32_t p = frame_[size_t(std::clamp(y + dy, 0, lines - 1)) * kWidth + size_t(std::clamp(x + dx, 0, kWidth - 1))];
+                                R += wt * int((p >> 16) & 255); G += wt * int((p >> 8) & 255); B += wt * int(p & 255);
+                            }
+                        blended[size_t(y) * kWidth + size_t(x)] = uint32_t(((R + 8) >> 4) << 16 | ((G + 8) >> 4) << 8 | ((B + 8) >> 4));
+                    }
+                src = blended.data();
+            }
+            smooth_xrgb(src, kWidth, lines, s, hi_frame_.data());
             std::fill(hi_frame_.begin() + long(lines) * s * W, hi_frame_.end(), 0u);
             ++smooth_frames; smooth_pixels += size_t(kWidth) * size_t(lines);
             return;
@@ -420,8 +440,11 @@ static inline uint16_t px_at(const uint8_t* m, int w, int h, int x, int y) {
     const uint8_t* a = m + (size_t(y >> 1) * size_t(w) + size_t(x)) * 4 + ((y & 1) ? 2 : 0);
     return uint16_t((a[0] << 8) | a[1]);
 }
+// avg: the display's averaging the game turned on (1 across, 2 down; Road Rash): each
+// source pixel is first blended 1-2-1 with its neighbours that way, as the console's
+// display does, which takes out the dither its movies are made with.
 static void smooth_area(const uint8_t* m, const uint8_t* ref, int w, int h, int s, uint16_t* hi,
-                        int x0, int y0, int x1, int y1) {
+                        int x0, int y0, int x1, int y1, int avg) {
     // Weights per sub-pixel phase: output i of a pixel sits at x + (i + 0.5)/s - 0.5.
     struct Phase { int base; int wt[4]; };
     Phase ph[8];
@@ -437,18 +460,43 @@ static void smooth_area(const uint8_t* m, const uint8_t* ref, int w, int h, int 
         ph[i].wt[1] += 256 - sum;          // exactly 1.0
     }
     const int W = w * s, bw = x1 - x0, rows = (y1 - y0) + 4;   // rows y0-2 .. y1+1
-    // Across: each source row in [y0-2, y1+2) -> (bw*s) values per channel, x256.
-    std::vector<int32_t> tmp(size_t(rows) * size_t(bw) * size_t(s) * 3);
+    // The source pixels the area needs (columns x0-2 .. x1+1), x16, averaged if the display does.
+    const int sw = bw + 4;
+    std::vector<int32_t> src(size_t(rows) * size_t(sw) * 3);
+    const int wx[3] = {(avg & 1) ? 1 : 0, (avg & 1) ? 2 : 4, (avg & 1) ? 1 : 0};
+    const int wy[3] = {(avg & 2) ? 1 : 0, (avg & 2) ? 2 : 4, (avg & 2) ? 1 : 0};
     for (int r = 0; r < rows; ++r) {
         const int y = y0 - 2 + r;
+        int32_t* o = &src[size_t(r) * size_t(sw) * 3];
+        for (int c = 0; c < sw; ++c) {
+            const int x = x0 - 2 + c;
+            int32_t R = 0, G = 0, B = 0;
+            for (int dy = -1; dy <= 1; ++dy) {
+                if (!wy[dy + 1]) continue;
+                for (int dx = -1; dx <= 1; ++dx) {
+                    if (!wx[dx + 1]) continue;
+                    const uint16_t p = px_at(m, w, h, x + dx, y + dy);
+                    const int wt = wx[dx + 1] * wy[dy + 1];
+                    R += wt * ((p >> 10) & 31); G += wt * ((p >> 5) & 31); B += wt * (p & 31);
+                }
+            }
+            *o++ = R; *o++ = G; *o++ = B;
+        }
+    }
+    // Across: each source row in [y0-2, y1+2) -> (bw*s) values per channel, x256 x16.
+    std::vector<int32_t> tmp(size_t(rows) * size_t(bw) * size_t(s) * 3);
+    for (int r = 0; r < rows; ++r) {
+        const int32_t* sr = &src[size_t(r) * size_t(sw) * 3];
         int32_t* o = &tmp[size_t(r) * size_t(bw) * size_t(s) * 3];
         for (int x = x0; x < x1; ++x)
             for (int i = 0; i < s; ++i) {
                 int32_t R = 0, G = 0, B = 0;
                 for (int k = 0; k < 4; ++k) {
-                    const uint16_t p = px_at(m, w, h, x + ph[i].base - 1 + k, y);
+                    // source column x + base - 1 + k, kept inside the picture like px_at
+                    const int sx = std::clamp(x + ph[i].base - 1 + k, 0, w - 1) - (x0 - 2);
+                    const int32_t* q = &sr[size_t(std::clamp(sx, 0, sw - 1)) * 3];
                     const int wt = ph[i].wt[k];
-                    R += wt * ((p >> 10) & 31); G += wt * ((p >> 5) & 31); B += wt * (p & 31);
+                    R += wt * q[0]; G += wt * q[1]; B += wt * q[2];
                 }
                 *o++ = R; *o++ = G; *o++ = B;
             }
@@ -469,7 +517,7 @@ static void smooth_area(const uint8_t* m, const uint8_t* ref, int w, int h, int 
                         const int wt = ph[j].wt[k];
                         R += wt * t[0]; G += wt * t[1]; B += wt * t[2];
                     }
-                    auto c5 = [](int32_t v) { return uint16_t(std::clamp((v + 32768) >> 16, 0, 31)); };
+                    auto c5 = [](int32_t v) { return uint16_t(std::clamp((v + (1 << 19)) >> 20, 0, 31)); };
                     d[i] = uint16_t((own & 0x8000) | (c5(R) << 10) | (c5(G) << 5) | c5(B));
                 }
             }
@@ -520,11 +568,11 @@ void Gfx::sync(Shadow& sh) {
             std::vector<std::thread> th;
             for (int b = 0; b < bands; ++b) {
                 const int ya = by0 + rows * b / bands, yb = by0 + rows * (b + 1) / bands;
-                if (ya < yb) th.emplace_back([&, ya, yb] { smooth_area(m, sh.ref.data(), sh.w, sh.h, s, sh.hi.data(), bx0, ya, bx1, yb); });
+                if (ya < yb) th.emplace_back([&, ya, yb] { smooth_area(m, sh.ref.data(), sh.w, sh.h, s, sh.hi.data(), bx0, ya, bx1, yb, avg_); });
             }
             for (auto& t : th) t.join();
         } else {
-            smooth_area(m, sh.ref.data(), sh.w, sh.h, s, sh.hi.data(), bx0, by0, bx1, by1);
+            smooth_area(m, sh.ref.data(), sh.w, sh.h, s, sh.hi.data(), bx0, by0, bx1, by1, avg_);
         }
         ++smooth_frames; smooth_pixels += changed_px;
         std::memcpy(sh.ref.data(), m, n);
