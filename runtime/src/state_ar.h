@@ -21,6 +21,7 @@ struct StateAr {
     std::vector<uint8_t> buf;
     size_t pos = 0;
     bool bad = false;                     // loading ran past the end: the file is damaged
+    uint32_t version = 0;                 // the file's version (loading); fields added later are skipped for older files
 
     void raw(void* p, size_t n) {
         if (saving) { const uint8_t* b = static_cast<const uint8_t*>(p); buf.insert(buf.end(), b, b + n); return; }

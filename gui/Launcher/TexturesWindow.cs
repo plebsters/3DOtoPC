@@ -474,6 +474,7 @@ public sealed class TexturesWindow : Window
         string result = "";
         bool ok = false;
         int removed = 0;
+        int fromDisc = -1;            // pictures the disc files gave (-1: not known)
         try
         {
             bool old = Outdated();
@@ -487,6 +488,8 @@ public sealed class TexturesWindow : Window
             Step($"Step {n++} of {steps}: reading the game's pictures from its files…", indeterminate: true);
             string log = await Task.Run(() => ReadDiscFiles(ct));
             _progress.Text = log;
+            var found = System.Text.RegularExpressions.Regex.Match(log, @"files: (\d+) pictures");
+            if (found.Success) fromDisc = int.Parse(found.Groups[1].Value);
             ct.ThrowIfCancellationRequested();
             if (InPack().Count > 0)
             {
@@ -510,6 +513,12 @@ public sealed class TexturesWindow : Window
         }
         catch (OperationCanceledException) { result = "Stopped. What was done so far is kept: press the button again to go on."; }
         catch (Exception ex) { result = "That didn't work: " + ex.Message; }
+        // A game that keeps its art in its own format (Gex: 6 pictures from its files) is
+        // pointed to collecting while playing, so nobody makes a pack of a handful and
+        // wonders why the game looks the same.
+        if (fromDisc >= 0 && fromDisc < 100 && Collected().Count < 100 && !result.Contains("Play and collect"))
+            result += " Only a few pictures were found in this game's files: it keeps most of its art in its own format. " +
+                      "Use \"Play and collect more\" below: it saves each picture as the game shows it. Then press the button again to upscale them.";
         if (removed > 0) result = $"{removed} broken pictures (black or noise from an earlier upscale) were made again. " + result;
         _busy = false; _cancel = null; _proc = null;
         _working.Visibility = Visibility.Collapsed;

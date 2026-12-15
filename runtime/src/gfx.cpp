@@ -97,6 +97,15 @@ const uint32_t* Gfx::scan_out() {
             frame_[y * kWidth + x] = display_pixel(pix, y, clut_, bg_);
         }
     }
+    // At 1x the whole picture is blended as the console's display does it when the game
+    // turned averaging on (Road Rash: its dithered movies and everything else). At 2x-4x
+    // only the pictures the game writes itself are (see smooth_area). Off with the pause
+    // menu's Smoothing or TDORT_OLD_DISPLAY_AVG=1.
+    if (scale_ <= 1 && avg_ && smooth_on) {
+        avg_tmp_.resize(size_t(kWidth) * size_t(lines));
+        blend_avg(frame_.data(), kWidth, lines, avg_, avg_tmp_.data());
+        std::copy(avg_tmp_.begin(), avg_tmp_.end(), frame_.begin());
+    }
     scale_up(lrform ? shadow_for(display_addr_, kWidth, lines, false) : -1, lines);
     // A short screen sits lower, with the black lines split above and below.
     if (const int top = std::clamp(display_top_, 0, int(kHeight) - lines); top > 0) {
@@ -266,7 +275,7 @@ void Gfx::scale_up(int k, int lines) {
         // shows each frame twice and the picture mustn't flicker between the two looks.
         static const bool old_blocks = std::getenv("TDORT_OLD_PIXEL_BLOCKS") != nullptr;
         bool smooth = false;
-        if (!old_blocks && s <= 8) {
+        if (!old_blocks && smooth_on && s <= 8) {
             const size_t n = size_t(kWidth) * size_t(lines);
             if (plain_prev_.size() == n) {
                 int bx0 = kWidth, by0 = lines, bx1 = 0, by1 = 0;
@@ -290,20 +299,7 @@ void Gfx::scale_up(int k, int lines) {
             std::vector<uint32_t> blended;
             if (avg_) {                   // the display's averaging (see smooth_area)
                 blended.resize(size_t(kWidth) * size_t(lines));
-                const int wx[3] = {(avg_ & 1) ? 1 : 0, (avg_ & 1) ? 2 : 4, (avg_ & 1) ? 1 : 0};
-                const int wy[3] = {(avg_ & 2) ? 1 : 0, (avg_ & 2) ? 2 : 4, (avg_ & 2) ? 1 : 0};
-                for (int y = 0; y < lines; ++y)
-                    for (int x = 0; x < kWidth; ++x) {
-                        int R = 0, G = 0, B = 0;
-                        for (int dy = -1; dy <= 1; ++dy)
-                            for (int dx = -1; dx <= 1; ++dx) {
-                                const int wt = wx[dx + 1] * wy[dy + 1];
-                                if (!wt) continue;
-                                const uint32_t p = frame_[size_t(std::clamp(y + dy, 0, lines - 1)) * kWidth + size_t(std::clamp(x + dx, 0, kWidth - 1))];
-                                R += wt * int((p >> 16) & 255); G += wt * int((p >> 8) & 255); B += wt * int(p & 255);
-                            }
-                        blended[size_t(y) * kWidth + size_t(x)] = uint32_t(((R + 8) >> 4) << 16 | ((G + 8) >> 4) << 8 | ((B + 8) >> 4));
-                    }
+                blend_avg(frame_.data(), kWidth, lines, avg_, blended.data());
                 src = blended.data();
             }
             smooth_xrgb(src, kWidth, lines, s, hi_frame_.data());
@@ -317,6 +313,25 @@ void Gfx::scale_up(int k, int lines) {
             for (int X = 0; X < W; ++X) out[X] = in[X / s];
         }
     }
+}
+
+// The console display's averaging (EnableHAvg / EnableVAvg) on an XRGB picture:
+// each pixel blended 1-2-1 with its neighbours across (avg 1) and / or down (2).
+void Gfx::blend_avg(const uint32_t* in, int w, int h, int avg, uint32_t* out) {
+    const int wx[3] = {(avg & 1) ? 1 : 0, (avg & 1) ? 2 : 4, (avg & 1) ? 1 : 0};
+    const int wy[3] = {(avg & 2) ? 1 : 0, (avg & 2) ? 2 : 4, (avg & 2) ? 1 : 0};
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            int R = 0, G = 0, B = 0;
+            for (int dy = -1; dy <= 1; ++dy)
+                for (int dx = -1; dx <= 1; ++dx) {
+                    const int wt = wx[dx + 1] * wy[dy + 1];
+                    if (!wt) continue;
+                    const uint32_t p = in[size_t(std::clamp(y + dy, 0, h - 1)) * size_t(w) + size_t(std::clamp(x + dx, 0, w - 1))];
+                    R += wt * int((p >> 16) & 255); G += wt * int((p >> 8) & 255); B += wt * int(p & 255);
+                }
+            out[size_t(y) * size_t(w) + size_t(x)] = uint32_t(((R + 8) >> 4) << 16 | ((G + 8) >> 4) << 8 | ((B + 8) >> 4));
+        }
 }
 
 // The whole 1x picture (XRGB) enlarged s times with Catmull-Rom bicubic (as
@@ -559,7 +574,7 @@ void Gfx::sync(Shadow& sh) {
     // 3000 pixels filling at least half their box) is enlarged smoothly; small writes
     // (text, a few dots) stay sharp blocks. TDORT_OLD_PIXEL_BLOCKS=1: blocks always.
     static const bool old_blocks = std::getenv("TDORT_OLD_PIXEL_BLOCKS") != nullptr;
-    if (!old_blocks && !one_colour && s >= 2 && s <= 8 && changed_px >= 3000 &&
+    if (!old_blocks && smooth_on && !one_colour && s >= 2 && s <= 8 && changed_px >= 3000 &&
         changed_px * 2 >= size_t(bx1 - bx0) * size_t(by1 - by0)) {
         // In bands on several cores (about 10 ms for a full screen at 4x on one).
         const int bands = std::clamp(int(std::thread::hardware_concurrency()), 1, 4);
@@ -1712,7 +1727,7 @@ void Gfx::draw_one(const CelTarget& t, uint32_t src) {
                     hi_wait();
                     HdTex& vt = *vc.tex;
                     cel::decode(vf, &mem_.ram[src], kRamEnd - src, ve, r_.plut, vt.argb);
-                    vt.w = ve.w; vt.h = rows; vt.smooth = true; vt.opaque = true;
+                    vt.w = ve.w; vt.h = rows; vt.smooth = smooth_on; vt.opaque = true;
                     vt.c555.resize(vt.argb.size());
                     for (size_t i = 0; i < vt.argb.size(); ++i) {
                         const uint32_t c = vt.argb[i];

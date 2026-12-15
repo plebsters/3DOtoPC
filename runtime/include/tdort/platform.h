@@ -44,6 +44,7 @@ struct Platform {
     // to turn it off and on, to compare), and whether the player wants it.
     virtual void     hd_pack(bool /*present*/) {}
     virtual bool     hd_wanted() { return true; }
+    virtual bool     smooth_wanted() { return true; }   // the pause menu's Smoothing
     // Fast-forward: how many game frames to run per frame shown (1 = normal).
     virtual int      speed() { return 1; }
     // Rewind: keep recent snapshots at all (a window, not headless runs), and

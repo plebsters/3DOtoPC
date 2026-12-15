@@ -61,6 +61,7 @@ struct Win32Platform : Platform {
     bool show_fps = false;                // Ctrl+F frame counter
     int volume = 100;                     // percent, pause menu
     bool bg_pause = true;                 // pause while another window has the focus (pause menu)
+    bool smooth = true;                   // movies and video smoothed, the console's display blending (pause menu)
     bool active = true;                   // this window has the focus
     bool ff_key = false, rw_key = false, joy_ff = false, joy_rw = false;   // fast-forward / rewind held
     std::string fps_text;
@@ -106,14 +107,15 @@ struct Win32Platform : Platform {
             else if (std::sscanf(line, "fps=%d", &v) == 1) show_fps = v != 0;
             else if (std::sscanf(line, "volume=%d", &v) == 1) volume = std::clamp(v, 0, 100);
             else if (std::sscanf(line, "bgpause=%d", &v) == 1) bg_pause = v != 0;
+            else if (std::sscanf(line, "smooth=%d", &v) == 1) smooth = v != 0;
         }
         std::fclose(f);
     }
     void save_settings() {
         FILE* f = _wfopen(settings_path().c_str(), L"w");
         if (!f) return;
-        std::fprintf(f, "scale=%d\nfit=%d\nlook=%d\nfullscreen=%d\ndetail=%d\nfps=%d\nvolume=%d\nbgpause=%d\n", scale, fit, look,
-                     fullscreen ? 1 : 0, detail, show_fps ? 1 : 0, volume, bg_pause ? 1 : 0);
+        std::fprintf(f, "scale=%d\nfit=%d\nlook=%d\nfullscreen=%d\ndetail=%d\nfps=%d\nvolume=%d\nbgpause=%d\nsmooth=%d\n", scale, fit, look,
+                     fullscreen ? 1 : 0, detail, show_fps ? 1 : 0, volume, bg_pause ? 1 : 0, smooth ? 1 : 0);
         std::fclose(f);
     }
     void say(const std::string& text, int ms = 2000, int tab = 6) {
@@ -296,10 +298,11 @@ struct Win32Platform : Platform {
     // Esc, or Back+Start on the controller: the game stops (paused()) and a menu
     // shows everything the F-keys do, so a controller alone can reach it all.
     // Keyboard: arrows, Enter / Space, Esc. Controller: D-pad or stick, A, B.
-    enum MenuItem { MResume, MSave, MLoad, MButtons, MFull, MShape, MLook, MDetail, MHd, MVolume, MBackground, MDisc, MQuit, kMenuItems };
+    enum MenuItem { MResume, MSave, MLoad, MButtons, MFull, MShape, MLook, MDetail, MHd, MSmooth, MVolume, MBackground, MDisc, MQuit, kMenuItems };
     bool hd_have = false, hd_on = true;    // HD texture pack: the game has one; the player wants it
     void hd_pack(bool present) override { hd_have = present; }
     bool hd_wanted() override { return hd_on; }
+    bool smooth_wanted() override { return smooth; }
     bool menu_open = false;
     int menu_sel = 0;
     std::string menu_note;                 // last result (saved, loaded), shown under the menu
@@ -444,6 +447,7 @@ struct Win32Platform : Platform {
         t += line(MLook, std::string("Look\t") + look_name(look));
         t += line(MDetail, "Detail\t" + std::to_string(detail) + "\xC3\x97");
         t += line(MHd, std::string("HD textures\t") + (!hd_have ? "none for this game" : hd_on ? (detail > 1 ? "on" : "on (at Detail 2\xC3\x97 or more)") : "off"));
+        t += line(MSmooth, std::string("Smoothing\t") + (smooth ? "on (movies, video)" : "off (sharp pixels)"));
         t += line(MVolume, "Volume\t" + std::to_string(volume) + "%");
         t += line(MBackground, std::string("In the background\t") + (bg_pause ? "pause" : "keep running"));
         t += line(MDisc, "Next disc");
@@ -473,6 +477,7 @@ struct Win32Platform : Platform {
         case MVolume: volume = std::clamp(volume + 10 * dir, 0, 100); save_settings(); break;
         case MHd: if (hd_have) hd_on = !hd_on; break;
         case MBackground: bg_pause = !bg_pause; save_settings(); break;
+        case MSmooth: smooth = !smooth; save_settings(); break;
         default: return;
         }
         menu_note.clear();

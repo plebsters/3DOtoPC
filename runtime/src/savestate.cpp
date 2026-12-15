@@ -13,6 +13,7 @@
 #include "state_ar.h"
 #include "tdort/gfx.h"
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 
 namespace fs = std::filesystem;
@@ -52,7 +53,7 @@ struct StateIO {
         // draw (Road Rash: after a rewind or a loaded state its Renderer thread was refused
         // DrawCels and DisplayScreen, "not owned or opened", and the game stopped), and the
         // part of a short timer delay not yet slept off.
-        a(t.opened); a(t.short_delay_us);
+        if (a.saving || a.version >= 10) { a(t.opened); a(t.short_delay_us); }
     }
     static void io(StateAr& a, Portfolio::ReadRec& r) { a(r.path); a(r.block); a(r.bytes); a(r.dest); a(r.frame); }
     static void io(StateAr& a, Portfolio::TemplateAttach& t) { a(t.item); a(t.sample); a(t.envelope); a(t.fifo); a(t.flags); a(t.start_at); }
@@ -81,7 +82,7 @@ struct StateIO {
         // last told about. Left out, they came back as a focus listener with a queue of 3:
         // Killing Time's player kept spinning after a rewind (the turn button's release
         // never reached it).
-        a(l.category); a(l.queue_max); a(l.lost); a(l.told_focus);
+        if (a.saving || a.version >= 11) { a(l.category); a(l.queue_max); a(l.lost); a(l.told_focus); }
     }
 
     static void io(StateAr& a, Audio::Sample& s) {
@@ -112,7 +113,7 @@ struct StateIO {
     }
     static void io(StateAr& a, Gfx& g) {
         a(g.r_); a(g.display_lines_); a(g.display_addr_); a(g.clut_); a(g.lrform); a(g.cels_drawn); a(g.pixels_written);
-        a(g.avg_);   // 12
+        if (a.saving || a.version >= 12) a(g.avg_);   // 12 (an older state keeps what this run of the game set)
         if (!a.saving) g.drop_shadows();   // rebuilt from the loaded bitmaps
     }
     static void io(StateAr& a, Portfolio& p) {
@@ -143,11 +144,14 @@ struct StateIO {
         // 10: the screens' colours and modes and the drive's timing were left out: after a
         // rewind or a loaded state a game could lose its palettes or screen groups, or the
         // drive's next read could be timed from the wrong place.
-        a(p.screen_pal_type_); a(p.screen_pal_); a(p.screen_clut_); a(p.screen_bg_); a(p.shown_screen_);
-        a(p.sg_added_); a(p.prim_ccb_); a(p.sport_blank_);
-        a(p.cd_open_from_); a(p.cd_last_file_); a(p.cd_last_block_); a(p.cd_waiter_); a(p.cd_wait_due_);
+        if (a.saving || a.version >= 10) {
+            a(p.screen_pal_type_); a(p.screen_pal_); a(p.screen_clut_); a(p.screen_bg_); a(p.shown_screen_);
+            a(p.sg_added_); a(p.prim_ccb_); a(p.sport_blank_);
+            a(p.cd_open_from_); a(p.cd_last_file_); a(p.cd_last_block_); a(p.cd_waiter_); a(p.cd_wait_due_);
+        }
         // 12: the screens' display averaging (Road Rash's movies came back blocky after a load).
-        a(p.screen_avg_);
+        // An older state keeps what this run of the game set (Road Rash sets it once at start).
+        if (a.saving || a.version >= 12) a(p.screen_avg_);
     }
     static void io(StateAr& a, Runtime::LoadedModule& m) {
         // The translated program by its position in the table of this build.
@@ -174,6 +178,7 @@ template <class T> void StateAr::io_struct(T& v) { StateIO::io(*this, v); }
 
 // File layout: magic, version, the game's LaunchMe hash, the frame, then the data.
 static constexpr char kMagic[8] = {'3', 'D', 'O', 'S', 'T', 'A', 'T', 'E'};
+static constexpr uint32_t kOldestVersion = 10;   // the oldest that still loads
 static constexpr uint32_t kVersion = 12;  // 9: second control pad; 10: tasks' opened items; 11: listeners' settings; 12: display averaging
 
 static uint64_t checksum(const uint8_t* p, size_t n) {
@@ -271,7 +276,13 @@ bool Runtime::load_state(const std::string& path, std::string& err) {
     char magic[8] = {}; uint32_t version = 0, frame = 0; std::string hash;
     a(magic); a(version); a(hash); a(frame);
     if (a.bad || std::memcmp(magic, kMagic, 8) != 0) { err = "not a save state"; return false; }
-    if (version != kVersion) { err = "made by another version of 3DO to PC"; return false; }
+    // States from version 10 on load: the fields added since are skipped (StateAr::version),
+    // so an update doesn't lose a player's saves. TDORT_OLD_STATE_VERSIONS=1: only this version.
+    static const bool old_versions = std::getenv("TDORT_OLD_STATE_VERSIONS") != nullptr;
+    if (version != kVersion && (old_versions || version < kOldestVersion || version > kVersion)) {
+        err = "made by another version of 3DO to PC"; return false;
+    }
+    a.version = version;
     if (hash != build_id()) { err = "made by another game or conversion"; return false; }
     uint64_t len = 0, sum = 0;
     a(len); a(sum);

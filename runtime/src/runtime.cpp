@@ -867,6 +867,7 @@ int Runtime::run(Platform* platform) {
             }
         }
         if (hd_) hd_->enabled = platform->hd_wanted();
+        gfx->smooth_on = platform->smooth_wanted();
         const uint32_t* pixels = show_frame();
         // textures/missing.txt about once a minute too, not only at the end: a game ended
         // from Task Manager (or a crash) still leaves the list of the last minute.

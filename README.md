@@ -544,8 +544,10 @@ given to a 3DO button in `controls.cfg` is that button instead.
 
 Rewind and save states (version 12) keep everything the OS replacement holds for a game.
 Version 11 left out each screen's display averaging (below): Road Rash turns it on once at
-start, so its movies came back with their dither after a load. States from an older version
-can't be loaded.
+start, so its movies came back with their dither after a load. States from version 10 on
+still load after an update: the parts added since are skipped and keep what this run of the
+game set (Road Rash sets its averaging at start, so it is right again). Older ones can't be
+loaded. `TDORT_OLD_STATE_VERSIONS=1`: only states of this version load.
 Version 10 still left out each event listener's settings (focus listener or observer, queue
 size, dropped events, the focus it was told about): after a rewind Killing Time's player kept
 spinning, the turn button's release never reaching the game.
@@ -565,7 +567,9 @@ picture every frame). `TDORT_OLD_ONE_PAD=1`: never a second pad.
 
 **In the background:** a game pauses while another window has the focus (pause menu: *In the
 background: pause / keep running*; `TDORT_OLD_BACKGROUND=1` always keeps running), and the
-pause menu has a **Volume** setting (both kept in `display.cfg`).
+pause menu has a **Volume** setting (both kept in `display.cfg`). **Smoothing** (pause menu,
+kept there too) turns off the smoothing of movies, video and the console's display blending
+(below), for players who prefer sharp pixels everywhere.
 
 **Save slot pictures:** each save state also keeps a small picture (`slotN.thumb`), shown
 beside Save / Load state in the pause menu.
@@ -595,7 +599,9 @@ pack**. One button does it all, with a progress bar and Stop:
 
 Then **Play now** (a tick sets Detail 4× for you). Some pictures are only made while the game
 runs: **Play and collect more** saves each new one the game shows, and the button then
-upscales the new ones. *More options*: the style, redoing the pack, upscaling letters too,
+upscales the new ones. When the game's files gave only a few pictures (fewer than 100, and
+fewer than 100 collected: Gex keeps its art in its own format and gives 6), the result says
+so and points to **Play and collect more**. *More options*: the style, redoing the pack, upscaling letters too,
 each picture with the game's version beside the pack's, **Delete the pack** (the pictures
 found stay).
 
@@ -697,7 +703,8 @@ and down (EnableHAvg / EnableVAvg). Road Rash turns both on, and its movies are 
 it: the calls were ignored, so at 2×-4× the dither came through as a grid of blocks. Each
 screen's setting is now kept, and a picture the game writes itself is blended 1-2-1 that way
 before it is enlarged smoothly, as on the console. Cel drawing at 2×-4× is not blended (it
-is already drawn finer). `TDORT_OLD_DISPLAY_AVG=1`: the calls are ignored, as before.
+is already drawn finer). At 1× the whole picture is blended, as the console's display does it.
+`TDORT_OLD_DISPLAY_AVG=1`: the calls are ignored, as before.
 
 **Outlines.** A sprite's transparency is upscaled by the AI too, as a black-and-white picture
 (always with Fast: a mask needs no more), so its edge follows the shape instead of the original
@@ -974,6 +981,7 @@ Environment variables:
 | `TDORT_DUMP_TEXTURES=1` | save every picture the game draws to `textures\dump\` (making the folder; see [HD texture packs](#hd-texture-packs)) |
 | `TDORT_HD_BILINEAR=1` | an HD texture pack is blended from four texels instead of the nearest one |
 | `TDORT_OLD_PIXEL_BLOCKS=1` | pictures a game writes itself (movies, decoded pictures) come to 2×-4× as blocks, not enlarged smoothly |
+| `TDORT_OLD_STATE_VERSIONS=1` | only save states of this version load (an update made every earlier save unloadable, as before) |
 | `TDORT_OLD_DISPLAY_AVG=1` | EnableHAvg / EnableVAvg are accepted and ignored: Road Rash's dithered movies show a grid of blocks at 2×-4× |
 | `TDORT_OLD_VIDEO_CELS=1` | a cel whose picture keeps changing at one address (Killing Time's video actors) is collected, listed as missing and drawn in blocks at 2×-4×, as before |
 | `TDORT_OLD_HD_MIPMAPS=1` | an HD texture pack's pictures without mipmaps (far walls sample the full-size picture and sparkle) |
