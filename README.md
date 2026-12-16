@@ -954,6 +954,7 @@ Environment variables:
 | `TDORT_LOG_AUDIO_ITEMS=1` | logs every audio item made and every item deleted (debugging) |
 | `TDORT_HI_THREADS=n` | worker threads drawing the finer picture (default: CPU threads - 1, at most 6; 0 = on the game's thread) |
 | `TDORT_HI_STATS=1` | prints how long the game waited for those workers (debugging) |
+| `TDORT_OLD_PAL_SHADOW=1` | a PAL screen (384x288) at 2×-4× is its 1x picture enlarged, as before: no finer cel drawing or HD pack (Killing Time's European disc: blocks when still, smoothed when moving) |
 | `TDO_OLD_EUROPE_NTSC=1` | (converting) a disc tagged only "(Europe)" or a European country is converted as NTSC, as before: Wolfenstein 3D's and Way of the Warrior's European discs then show their "can not run on an NTSC 3DO" screen |
 | `TDORT_PAL=0/1` | NTSC (60 Hz) or PAL (50 Hz), overriding the game's `game.cfg` (`display=pal`, written for discs tagged "(PAL)") |
 | `TDORT_OLD_EXEC_THREAD=1` | ExecuteAsThread reads the name and priority from the stack and starts the module without KernelBase (the old way) |
@@ -1214,14 +1215,16 @@ Fixes found by running games (each a difference from the real OS):
   on top of the screens, and drawing filled its sprite tables with pixels. A buffer given
   away now belongs to the new task (`TDORT_OLD_CONTROLMEM_SCREENS=1`: free it as before).
 * PAL discs: a disc file tagged "(PAL)", a European release only (Redump "(Europe)",
-  "(Germany)" and the other European countries; not "(USA, Europe)", which runs on both, nor
+  "(Germany)" and the other European countries, No-Intro "(EU)"; not "(USA, Europe)" or
+  "(US-EU)", which run on both, nor
   "(NTSC Version)"), or a game whose program says it needs PAL
   ("Unknown screen refresh rate", "European PAL machine"), gets `display=pal` in the game's
   new `game.cfg` (settings beside the game's data folder, read at start; edit it by hand
   for another PAL-only disc). The game then runs at 50
   fields a second and is told it is on a PAL console (QueryGraphics field rate 50, field
   time 20 ms, display type PAL; the vblank timer, timer delays and the audio clock follow).
-  The default picture size stays 320x240. Way of the Warrior's European disc showed
+  The default picture size stays 320x240. At 2×-4× a PAL screen (384x288) is drawn finer
+  like any other (its own hi-res copy, with the HD pack) and shrunk to the window's picture. Way of the Warrior's European disc showed
   "this version is for a European PAL machine but your machine is U.S. NTSC" and stopped;
   Powers Kingdom quit with "Unknown screen refresh rate 60". `TDORT_PAL=0/1` overrides
   the file.

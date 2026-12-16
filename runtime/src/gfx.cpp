@@ -208,7 +208,53 @@ const uint32_t* Gfx::scan_out_resized() {
     }
     if (vis_w == kWidth && frame_lines == kHeight) std::copy(wide_.begin(), wide_.end(), frame_.begin());
     else area_resize(wide_.data(), vis_w, frame_lines, frame_.data(), kWidth, kHeight);
-    // The hi-res shadows are 320-wide screens only: at scale 2..4 this picture is enlarged.
+    // At 2x-4x a screen the cels drew into has its finer picture too (a PAL disc's
+    // 384x288 screen: Killing Time's European disc, now run as PAL). It was only the
+    // 1x picture enlarged: no finer cels, no HD pack, blocks when still and smoothed
+    // when moving. Now its shadow, shrunk to the window's picture the same way.
+    // TDORT_OLD_PAL_SHADOW=1: the 1x picture enlarged, as before.
+    static const bool old_pal = std::getenv("TDORT_OLD_PAL_SHADOW") != nullptr;
+    const int k = (!old_pal && lrform && scale_ >= 2) ? shadow_for(display_addr_, stride, lines, false) : -1;
+    if (k >= 0 && shadows_[size_t(k)].w == stride) {
+        hi_wait();
+        Shadow& sh = shadows_[size_t(k)];
+        sync(sh);
+        const int s = scale_, SW = stride * s, VW = vis_w * s, VH = frame_lines * s;
+        const bool has_clut = clut_.size() >= size_t(kHeight) * 32;
+        if (!has_clut && rgb_lut_.empty()) {
+            rgb_lut_.resize(65536);
+            for (uint32_t v = 0; v < 65536; ++v) rgb_lut_[v] = rgb555_to_xrgb(v & 0x7FFF);
+        }
+        hi_wide_.assign(size_t(VW) * size_t(VH), 0u);
+        const int hl = std::min(lines, sh.h) * s;
+        for (int Y = 0; Y < hl; ++Y) {
+            const uint16_t* row = &sh.hi[size_t(Y) * SW];
+            uint32_t* out = &hi_wide_[size_t(Y + top * s) * VW];
+            const int cy = std::min((Y / s) * kHeight / frame_lines, kHeight - 1);
+            if (!has_clut) for (int X = 0; X < VW; ++X) out[X] = row[X] ? rgb_lut_[row[X]] : bg_;
+            else for (int X = 0; X < VW; ++X) out[X] = display_pixel(row[X], cy, clut_, bg_);
+        }
+        hi_frame_.resize(size_t(kWidth) * s * size_t(kHeight) * s);
+        // Shrunk in bands, a few threads at 3x-4x.
+        const int OH = kHeight * s, nt = s >= 3 ? std::clamp(int(std::thread::hardware_concurrency()), 1, 4) : 1;
+        auto band = [&](int b) {
+            // whole output rows [o0, o1) from input rows [i0, i1): bands cut where both meet
+            const int o0 = OH * b / nt, o1 = OH * (b + 1) / nt;
+            const int i0 = int(int64_t(o0) * VH / OH), i1 = int((int64_t(o1) * VH + OH - 1) / OH);
+            std::vector<uint32_t> part(size_t(kWidth) * s * size_t(o1 - o0));
+            area_resize(&hi_wide_[size_t(i0) * VW], VW, i1 - i0, part.data(), kWidth * s, o1 - o0);
+            std::copy(part.begin(), part.end(), hi_frame_.begin() + long(o0) * kWidth * s);
+        };
+        if (nt <= 1) band(0);
+        else {
+            std::vector<std::thread> th;
+            for (int b = 1; b < nt; ++b) th.emplace_back(band, b);
+            band(0);
+            for (auto& t : th) t.join();
+        }
+        return frame_.data();
+    }
+    // No finer picture: the 1x picture enlarged.
     scale_up(-1, kHeight);
     return frame_.data();
 }

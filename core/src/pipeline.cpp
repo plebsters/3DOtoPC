@@ -420,7 +420,7 @@ int convert(const tdo_convert_options& opt, const Ctx& cx) {
         };
         const bool ntsc_release = (tagged("US") || tagged("JP") || tagged("USA") || tagged("JAPAN")) &&
                                   !tagged("EU") && !tagged("PAL");
-        // A European release only (Redump "(Europe)", "(Germany)"; not "(USA, Europe)",
+        // A European release only (Redump "(Europe)", "(Germany)", No-Intro "(EU)"; not "(USA, Europe)",
         // which runs on both, nor "(NTSC Version)"): made for a PAL console, as on one.
         // Wolfenstein 3D's and Way of the Warrior's European discs show "can not run on
         // an NTSC 3DO" in a picture, so their programs' words don't tell. The player can
@@ -428,7 +428,7 @@ int convert(const tdo_convert_options& opt, const Ctx& cx) {
         bool europe_only = false;
         if (!std::getenv("TDO_OLD_EUROPE_NTSC")) {
             bool eu = false;
-            for (const char* t : {"EUROPE", "GERMANY", "FRANCE", "ITALY", "SPAIN", "UK", "NETHERLANDS", "SWEDEN"})
+            for (const char* t : {"EUROPE", "EU", "GERMANY", "FRANCE", "ITALY", "SPAIN", "UK", "NETHERLANDS", "SWEDEN"})
                 eu = eu || tagged(t);
             bool other = false;
             for (const char* t : {"USA", "US", "JAPAN", "JP", "WORLD", "CANADA", "KOREA", "ASIA"})

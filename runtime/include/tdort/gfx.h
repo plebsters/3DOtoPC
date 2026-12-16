@@ -174,6 +174,7 @@ public:
     uint64_t smooth_frames = 0, smooth_pixels = 0;
     int avg_ = 0;
     std::vector<uint32_t> avg_tmp_;
+    std::vector<uint32_t> hi_wide_;       // a PAL screen's finer picture before it is shrunk
     static void blend_avg(const uint32_t* in, int w, int h, int avg, uint32_t* out);   // areas the game wrote enlarged smoothly (sync)
     uint64_t video_cels = 0, video_addrs = 0;        // cels drawn smoothly as video (draw_one), and their addresses
 private:
