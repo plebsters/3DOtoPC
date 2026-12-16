@@ -694,9 +694,9 @@ enlarged smoothly the same way while it keeps changing in big areas, and for a s
 same address every few frames (the policeman is 96×216, 16-bit). Each frame was saved as a
 new picture to collect and listed in `missing.txt`, though a pack can never cover a video.
 A cel whose picture changes at the same address at least 4 times, each within half a second
-of the last, is now taken as video: it isn't collected or listed, and at 2×-4× it is drawn
-smoothed (bilinear) instead of in blocks. `tdort.log` says how many were drawn. 
-`TDORT_OLD_VIDEO_CELS=1`: as before.
+of the last, is now taken as video: it isn't collected or listed. It is drawn in blocks as
+before: drawn smoothed (bilinear) it looked blurred. `TDORT_VIDEO_SMOOTH=1`: smoothed at 2×-4×.
+`tdort.log` says how many were drawn. `TDORT_OLD_VIDEO_CELS=1`: collected and listed, as before.
 
 **Display averaging.** The console's display can blend each pixel with its neighbours across
 and down (EnableHAvg / EnableVAvg). Road Rash turns both on, and its movies are dithered for
@@ -984,6 +984,7 @@ Environment variables:
 | `TDORT_OLD_PIXEL_BLOCKS=1` | pictures a game writes itself (movies, decoded pictures) come to 2×-4× as blocks, not enlarged smoothly |
 | `TDORT_OLD_STATE_VERSIONS=1` | only save states of this version load (an update made every earlier save unloadable, as before) |
 | `TDORT_OLD_DISPLAY_AVG=1` | EnableHAvg / EnableVAvg are accepted and ignored: Road Rash's dithered movies show a grid of blocks at 2×-4× |
+| `TDORT_VIDEO_SMOOTH=1` | video cels (Killing Time's actors) drawn smoothed (bilinear) at 2×-4× instead of in blocks |
 | `TDORT_OLD_VIDEO_CELS=1` | a cel whose picture keeps changing at one address (Killing Time's video actors) is collected, listed as missing and drawn in blocks at 2×-4×, as before |
 | `TDORT_OLD_HD_MIPMAPS=1` | an HD texture pack's pictures without mipmaps (far walls sample the full-size picture and sparkle) |
 | `TDORT_REWIND_SECONDS=<s>` | how far back rewind can go (default 20, about 100 MB; 0: no rewind, no snapshots kept) |

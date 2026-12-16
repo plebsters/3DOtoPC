@@ -1721,8 +1721,12 @@ void Gfx::draw_one(const CelTarget& t, uint32_t src) {
                 if (video) {
                     if (!vc.counted) { vc.counted = true; ++video_addrs; }
                     ++video_cels;
-                    // Its own picture, smoothly sampled. Rows still queued from the last
-                    // frame may read the old one: they land first.
+                    // Drawn in blocks as before: smoothed (bilinear) it looked blurred
+                    // (Killing Time's actors). TDORT_VIDEO_SMOOTH=1: its own picture,
+                    // smoothly sampled. Rows still queued from the last frame may read
+                    // the old one: they land first.
+                    static const bool vid_smooth = std::getenv("TDORT_VIDEO_SMOOTH") != nullptr;
+                    if (!vid_smooth || !smooth_on) goto video_done;
                     if (!vc.tex) vc.tex = std::make_shared<HdTex>();
                     hi_wait();
                     HdTex& vt = *vc.tex;
@@ -1739,6 +1743,7 @@ void Gfx::draw_one(const CelTarget& t, uint32_t src) {
             }
         }
     }
+video_done:
     uint64_t hd_key = 0;
     int hd_w = 1;
     bool hd_dump = false;
@@ -1746,7 +1751,7 @@ void Gfx::draw_one(const CelTarget& t, uint32_t src) {
     uint16_t hd_cols[32];
     int hd_ncols = 0;
     int hd_row0 = 0, hd_tw = 1, hd_th = 1;     // the replacement: this cel's first row in it, and its size in pixels
-    if (video) { hd_tw = hd_tex->w; hd_th = hd_tex->h; }
+    if (hd_tex) { hd_tw = hd_tex->w; hd_th = hd_tex->h; }
     std::vector<uint32_t> hd_img;
     if (!video && hd_ && src < kRamEnd && (hd_->dumping() || (cur_ >= 0 && hd_->has_pack() && hd_->enabled))) {
         const cel::Format cf = cel::format(flags, r_.pre0, r_.pre1);
