@@ -111,6 +111,21 @@ function Get-SourceRank([System.IO.FileSystemInfo]$item) {
     if ($item.PSIsContainer) { return 2 }
     switch ($item.Extension.ToLower()) { '.cue' { 0 } '.iso' { 1 } '.bin' { 3 } '.chd' { 4 } default { 5 } }
 }
+# Which release of a game when a set has several (Redump: "(USA)", "(Europe)", "(Japan)",
+# betas, bonus discs): the finished US or world release first, then Japan, then Europe
+# (European discs can refuse an NTSC console: Wolfenstein 3D, Way of the Warrior), and
+# betas, prototypes, demos and bonus discs last. Picked by name alone, "(Europe)" sorted
+# first and "Icebreaker II (Bonus Disk)" (a PC disc) beat "(The Game)".
+function Get-ReleaseRank([System.IO.FileSystemInfo]$item) {
+    $n = $item.Name
+    $r = 0
+    if ($n -match '\((Beta|Proto|Prototype|Demo|Sample|Alt|Bonus[^)]*|Program|Pirate)\b') { $r += 100 }
+    if ($n -match '\(([^)]*\b)?(USA|World|Canada)\b') { $r += 0 }
+    elseif ($n -match '\(([^)]*\b)?(Japan|Korea|Asia)\b') { $r += 10 }
+    elseif ($n -match '\(([^)]*\b)?(Europe|Germany|France|Italy|Spain|UK|Netherlands|Sweden)\b') { $r += 20 }
+    else { $r += 5 }
+    return $r
+}
 function Get-DiscNumber([System.IO.FileSystemInfo]$item) {
     if ($item.Name -match '\(Disc\s*(\d+)') { return [int]$Matches[1] }
     return 1
@@ -125,7 +140,7 @@ foreach ($grp in ($candidates | Group-Object { Get-ShortName $_ })) {
     $byDisc = @($grp.Group | Group-Object { Get-DiscNumber $_ } | Sort-Object { [int]$_.Name })
     $picked = @()
     foreach ($d in $byDisc) {
-        $best = @($d.Group | Sort-Object { Get-SourceRank $_ }, Name)
+        $best = @($d.Group | Sort-Object { Get-ReleaseRank $_ }, { Get-SourceRank $_ }, Name)
         $picked += $best[0]
         foreach ($dup in ($best | Select-Object -Skip 1)) { Write-Host "  $n : skipping $($dup.Name) (another copy of disc $($d.Name))" -ForegroundColor DarkGray }
     }
