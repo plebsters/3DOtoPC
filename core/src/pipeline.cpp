@@ -405,9 +405,13 @@ int convert(const tdo_convert_options& opt, const Ctx& cx) {
                 const size_t e = stem.find(')', i);
                 if (e == std::string::npos) break;
                 const std::string t = stem.substr(i + 1, e - i - 1);
+                // "(US-EU)" (No-Intro style) or "(USA, Europe)" (Redump)
                 for (size_t k = 0; k < t.size();) {
-                    size_t d = t.find('-', k);
-                    if (t.substr(k, d == std::string::npos ? std::string::npos : d - k) == tag) return true;
+                    size_t d = t.find_first_of("-,", k);
+                    std::string part = t.substr(k, d == std::string::npos ? std::string::npos : d - k);
+                    while (!part.empty() && part.front() == ' ') part.erase(part.begin());
+                    while (!part.empty() && part.back() == ' ') part.pop_back();
+                    if (part == tag) return true;
                     if (d == std::string::npos) break;
                     k = d + 1;
                 }
@@ -416,7 +420,23 @@ int convert(const tdo_convert_options& opt, const Ctx& cx) {
         };
         const bool ntsc_release = (tagged("US") || tagged("JP") || tagged("USA") || tagged("JAPAN")) &&
                                   !tagged("EU") && !tagged("PAL");
-        const bool pal = stem.find("(PAL)") != std::string::npos ||
+        // A European release only (Redump "(Europe)", "(Germany)"; not "(USA, Europe)",
+        // which runs on both, nor "(NTSC Version)"): made for a PAL console, as on one.
+        // Wolfenstein 3D's and Way of the Warrior's European discs show "can not run on
+        // an NTSC 3DO" in a picture, so their programs' words don't tell. The player can
+        // still set display=ntsc in game.cfg. TDO_OLD_EUROPE_NTSC=1: as before (NTSC).
+        bool europe_only = false;
+        if (!std::getenv("TDO_OLD_EUROPE_NTSC")) {
+            bool eu = false;
+            for (const char* t : {"EUROPE", "GERMANY", "FRANCE", "ITALY", "SPAIN", "UK", "NETHERLANDS", "SWEDEN"})
+                eu = eu || tagged(t);
+            bool other = false;
+            for (const char* t : {"USA", "US", "JAPAN", "JP", "WORLD", "CANADA", "KOREA", "ASIA"})
+                other = other || tagged(t);
+            europe_only = eu && !other && stem.find("NTSC VERSION") == std::string::npos &&
+                          stem.find("(NTSC)") == std::string::npos;
+        }
+        const bool pal = stem.find("(PAL)") != std::string::npos || europe_only ||
                          (!ntsc_release && !says("ntsc_only") && !says("ntsc only") &&
                           (says("unknown screen refresh rate") || says("european pal machine") || says("notpal.cel")));
         std::ofstream gc(out / "game.cfg", std::ios::trunc);
