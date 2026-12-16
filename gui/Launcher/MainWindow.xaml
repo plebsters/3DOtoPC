@@ -22,14 +22,25 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <!-- Header -->
+        <!-- Header: the title, the games folder and search on the first line; the buttons on
+             their own line below, wrapping when the window is narrow (they were on the title's
+             line and went off the right edge of a normal-sized window). -->
         <Border Background="{StaticResource Panel}" Padding="18,12">
-            <DockPanel LastChildFill="False">
-                <StackPanel DockPanel.Dock="Left" VerticalAlignment="Center">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
                     <TextBlock Text="3DO Library" FontSize="22" FontWeight="SemiBold"/>
-                    <TextBlock x:Name="CountText" Foreground="{StaticResource Muted}" Margin="0,2,0,0"/>
+                    <TextBlock x:Name="CountText" Foreground="{StaticResource Muted}" Margin="0,2,0,0"
+                               TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
                 </StackPanel>
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                     <Grid Width="220">
                         <TextBox x:Name="SearchBox" Padding="8,6" Background="#2C2C38" Foreground="{StaticResource Text}"
                                  BorderThickness="0" CaretBrush="{StaticResource Text}" VerticalContentAlignment="Center"
@@ -54,6 +65,15 @@
                         <ComboBoxItem Content="Recently played" Tag="Recent"/>
                         <ComboBoxItem Content="Most played" Tag="Most"/>
                     </ComboBox>
+                </StackPanel>
+                <!-- -6 / +6: the buttons' own left margin, so the first lines up with the title;
+                     the bottom margin spaces wrapped lines. -->
+                <WrapPanel Grid.Row="1" Grid.ColumnSpan="2" Margin="-6,10,0,-6" Orientation="Horizontal">
+                    <WrapPanel.Resources>
+                        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                            <Setter Property="Margin" Value="6,0,0,6"/>
+                        </Style>
+                    </WrapPanel.Resources>
                     <Button x:Name="BoxArtButton" Content="Get box art" Click="GetBoxArt_Click"
                             ToolTip="Download covers for games that have none (libretro thumbnails on GitHub)"/>
                     <Button x:Name="UpdateButton" Content="Update games" Click="UpdateGames_Click" Visibility="Collapsed"
@@ -63,8 +83,8 @@
                     <Button Content="Buttons…" Click="Buttons_Click" ToolTip="Choose the keys and controller buttons for every game (or, with a game selected, for that game)"/>
                     <Button Content="Games folder…" Click="ChooseFolder_Click" ToolTip="Choose the folder that holds your converted games"/>
                     <Button Content="Refresh" Click="Refresh_Click" ToolTip="Scan the folder again (F5)"/>
-                </StackPanel>
-            </DockPanel>
+                </WrapPanel>
+            </Grid>
         </Border>
 
         <!-- Game grid -->
