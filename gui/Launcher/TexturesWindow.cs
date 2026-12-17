@@ -511,29 +511,34 @@ public sealed class TexturesWindow : Window
                 result = await Task.Run(() => Upscale(todo, style, cpu, progress, ct));
                 ok = true;
             }
-            // Video frames saved while playing (textures\video\dump: Killing Time's actors),
-            // upscaled the same way into textures\video, where the game draws them from.
-            string vdump = Path.Combine(_tex, "video", "dump"), vpack = Path.Combine(_tex, "video");
-            if (Directory.Exists(vdump))
+            // Video frames saved while playing, upscaled the same way next to them, where the
+            // game draws them from: textures\video\dump (cels: Killing Time's actors) into
+            // textures\video, textures\video\screen\dump (whole screens: its intro) into
+            // textures\video\screen.
+            foreach (var (vpack, what) in new[] { (Path.Combine(_tex, "video"), "video frames"),
+                                                 (Path.Combine(_tex, "video", "screen"), "intro and movie screens") })
             {
-                var vdone = Directory.GetFiles(vpack, "*.png").Select(f => Path.GetFileName(f)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                string vdump = Path.Combine(vpack, "dump");
+                if (!Directory.Exists(vdump)) continue;
+                var vdone = Directory.Exists(vpack)
+                    ? Directory.GetFiles(vpack, "*.png").Select(f => Path.GetFileName(f)).ToHashSet(StringComparer.OrdinalIgnoreCase)
+                    : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 var vtodo = Directory.GetFiles(vdump, "*.png").Where(f => _redo.IsChecked == true || !vdone.Contains(Path.GetFileName(f)))
                                      .OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList();
-                if (vtodo.Count > 0)
-                {
-                    ct.ThrowIfCancellationRequested();
-                    var style = (UpStyle)((ComboBoxItem)_style.SelectedItem).Tag;
-                    Step($"Upscaling {vtodo.Count} video frames…", indeterminate: false, max: vtodo.Count);
-                    var progress = new Progress<(int done, string what)>(p => { _bar.Value = p.done; _progress.Text = p.what; });
-                    bool cpu = _cpu.IsChecked == true;
-                    string pictures = _tex;
-                    _tex = vpack;
-                    string vres;
-                    try { vres = await Task.Run(() => Upscale(vtodo, style, cpu, progress, ct)); }
-                    finally { _tex = pictures; }
-                    result = (result.StartsWith("No new pictures") ? "" : result + " ") + "Video: " + vres.Replace("pictures", "frames");
-                    ok = true;
-                }
+                if (vtodo.Count == 0) continue;
+                ct.ThrowIfCancellationRequested();
+                var style = (UpStyle)((ComboBoxItem)_style.SelectedItem).Tag;
+                Step($"Upscaling {vtodo.Count} {what}…", indeterminate: false, max: vtodo.Count);
+                var progress = new Progress<(int done, string what)>(p => { _bar.Value = p.done; _progress.Text = p.what; });
+                bool cpu = _cpu.IsChecked == true;
+                string pictures = _tex;
+                _tex = vpack;
+                string vres;
+                try { vres = await Task.Run(() => Upscale(vtodo, style, cpu, progress, ct)); }
+                finally { _tex = pictures; }
+                result = (result.StartsWith("No new pictures") || result.Length == 0 ? "" : result + " ") +
+                         char.ToUpper(what[0]) + what[1..] + ": " + vres;
+                ok = true;
             }
         }
         catch (OperationCanceledException) { result = "Stopped. What was done so far is kept: press the button again to go on."; }
@@ -551,7 +556,8 @@ public sealed class TexturesWindow : Window
         int inPack = InPack().Count;
         if (ok && inPack > 0)
         {
-            int frames = Directory.Exists(Path.Combine(_tex, "video")) ? Directory.GetFiles(Path.Combine(_tex, "video"), "*.png").Length : 0;
+            int frames = (Directory.Exists(Path.Combine(_tex, "video")) ? Directory.GetFiles(Path.Combine(_tex, "video"), "*.png").Length : 0) +
+                         (Directory.Exists(Path.Combine(_tex, "video", "screen")) ? Directory.GetFiles(Path.Combine(_tex, "video", "screen"), "*.png").Length : 0);
             _doneText.Text = $"{result}\n\nYour pack has {inPack} pictures{(frames > 0 ? $" and {frames} video frames" : "")}. Start the game and play at 4× detail (F12 changes the detail). " +
                              "In the game, Esc opens the menu, where \"HD textures\" switches the pack off and on so you can compare.";
             _done.Visibility = Visibility.Visible;

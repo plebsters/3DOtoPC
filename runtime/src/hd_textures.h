@@ -81,13 +81,16 @@ public:
     // Time's actors). Kept apart from the pictures, in their own folders:
     //   textures\video\<fingerprint>.png        an upscaled frame
     //   textures\video\dump\<fingerprint>.png   collecting: each frame as the game drew it
+    // screen = true: whole screens of a film the game writes itself with no cels
+    // (Killing Time's intro), in textures\video\screen and textures\video\screen\dump.
     // A frame with an upscaled version is drawn from it at 2x-4x; one without is drawn
     // as before. Only the last few dozen are kept loaded (a film has thousands).
-    bool want_video_dump(uint64_t key);
-    void video_dump(uint64_t key, const std::vector<uint32_t>& argb, int w, int h);
-    std::shared_ptr<const HdTex> find_video(uint64_t key);
-    bool has_video_pack() const { return !video_pack_.empty(); }
+    bool want_video_dump(uint64_t key, bool screen = false);
+    void video_dump(uint64_t key, const std::vector<uint32_t>& argb, int w, int h, bool screen = false);
+    std::shared_ptr<const HdTex> find_video(uint64_t key, bool screen = false);
+    bool has_video_pack(bool screen = false) const { return !video_pack_[screen].empty(); }
     uint64_t video_dumped = 0, video_hd = 0, video_plain = 0;
+    uint64_t screen_dumped = 0, screen_hd = 0, screen_plain = 0;
 
 private:
     struct Missing { int w = 0, h = 0; uint64_t count = 0; };
@@ -103,10 +106,11 @@ private:
     std::unordered_multimap<uint64_t, std::pair<uint64_t, int>> pack_row_at_, dump_row_at_;   // row -> (picture, row number)
     void index_rows(const std::string& folder, bool pack);
     size_t dumped_count_ = 0;
-    std::unordered_set<uint64_t> video_pack_, video_seen_;
-    std::unordered_map<uint64_t, std::shared_ptr<const HdTex>> video_loaded_;
-    std::vector<uint64_t> video_order_;   // loaded frames, oldest first
-    bool video_dir_made_ = false;
+    // [0] cels, [1] whole screens
+    std::unordered_set<uint64_t> video_pack_[2], video_seen_[2];
+    std::unordered_map<uint64_t, std::shared_ptr<const HdTex>> video_loaded_[2];
+    std::vector<uint64_t> video_order_[2];   // loaded frames, oldest first
+    bool video_dir_made_[2] = {false, false};
 };
 
 std::string hd_key_name(uint64_t key);    // 16 hex digits

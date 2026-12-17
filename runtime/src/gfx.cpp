@@ -320,8 +320,8 @@ void Gfx::scale_up(int k, int lines) {
         // picture (as there); kept for a second after the last one, as a 15 fps movie
         // shows each frame twice and the picture mustn't flicker between the two looks.
         static const bool old_blocks = std::getenv("TDORT_OLD_PIXEL_BLOCKS") != nullptr;
-        bool smooth = false;
-        if (!old_blocks && smooth_on && s <= 8) {
+        bool smooth = false, moving = false;
+        if (s <= 8) {
             const size_t n = size_t(kWidth) * size_t(lines);
             if (plain_prev_.size() == n) {
                 int bx0 = kWidth, by0 = lines, bx1 = 0, by1 = 0;
@@ -338,7 +338,38 @@ void Gfx::scale_up(int k, int lines) {
                     plain_moving_until_ = frame_no_ + 60;
             }
             plain_prev_.assign(frame_.begin(), frame_.begin() + long(n));
-            smooth = frame_no_ <= plain_moving_until_;
+            moving = frame_no_ <= plain_moving_until_;
+            smooth = moving && !old_blocks && smooth_on;
+        }
+        // Upscaled video, whole screens (hd_textures.h): while a film plays (Killing Time's
+        // intro), collecting saves each screen to textures\video\screen\dump, and a screen
+        // with an upscaled version in textures\video\screen is shown as that.
+        // TDORT_OLD_VIDEO_PACK=1: neither.
+        static const bool old_vpack = std::getenv("TDORT_OLD_VIDEO_PACK") != nullptr;
+        if (moving && hd_ && !old_vpack) {
+            const size_t n = size_t(kWidth) * size_t(lines);
+            uint64_t key = 1469598103934665603ull ^ uint64_t(lines);
+            for (size_t i = 0; i < n; ++i) key = (key ^ (frame_[i] & 0xFFFFFFu)) * 1099511628211ull;
+            if (hd_->want_video_dump(key, true)) {
+                std::vector<uint32_t> img(n);
+                for (size_t i = 0; i < n; ++i) img[i] = 0xFF000000u | (frame_[i] & 0xFFFFFFu);
+                hd_->video_dump(key, img, kWidth, lines, true);
+            }
+            if (hd_->has_video_pack(true)) {
+                if (std::shared_ptr<const HdTex> t = hd_->find_video(key, true); t && !t->argb.empty()) {
+                    const int H = lines * s;
+                    for (int Y = 0; Y < H; ++Y) {
+                        const uint32_t* in = &t->argb[size_t(int64_t(Y) * t->h / H) * size_t(t->w)];
+                        uint32_t* out = &hi_frame_[size_t(Y) * W];
+                        if (t->w == W) for (int X = 0; X < W; ++X) out[X] = in[X] & 0xFFFFFFu;
+                        else for (int X = 0; X < W; ++X) out[X] = in[int64_t(X) * t->w / W] & 0xFFFFFFu;
+                    }
+                    std::fill(hi_frame_.begin() + long(H) * W, hi_frame_.end(), 0u);
+                    ++hd_->screen_hd;
+                    return;
+                }
+                ++hd_->screen_plain;
+            }
         }
         if (smooth) {
             const uint32_t* src = frame_.data();

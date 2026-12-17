@@ -703,8 +703,12 @@ is saved once to `textures\video\dump\<fingerprint>.png`, apart from the picture
 launcher's **Make an HD texture pack** upscales them with the chosen style into
 `textures\video\`, and at 2×-4× a frame found there is drawn from it (the game's own
 translucency and shading still apply on top); one not there is drawn as before. Only the
-last 64 frames are kept loaded. Killing Time's films are compressed in its own format, so
-the frames come from playing (each scene once), not from the disc. `tdort.log` counts the
+last 64 frames are kept loaded. A film the game writes onto the screen itself, with no cels
+(Killing Time's intro), is kept as whole screens: while it plays (a big change to the screen,
+as for the smooth enlarging), each screen is saved to `textures\video\screen\dump\`, the
+launcher upscales them into `textures\video\screen\`, and a screen found there is shown
+as it is. Killing Time's films (actors and intro) are compressed in its own formats, so the
+frames come from playing (each scene once), not from the disc. `tdort.log` counts the
 frames saved and drawn. `TDORT_OLD_VIDEO_PACK=1`: no video frames saved or drawn.
 
 **Display averaging.** The console's display can blend each pixel with its neighbours across

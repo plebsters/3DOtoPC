@@ -66,18 +66,22 @@ void HdTextures::set_folder(const std::string& game_dir) {
             uint64_t k;
             if (e.path().extension() == ".png" && parse_key(e.path().stem().u8string(), k)) seen_.insert(k);
         }
-    // Video frames: textures\video (upscaled) and textures\video\dump (collected).
-    for (auto& e : fs::directory_iterator(tex / "video", ec)) {
-        uint64_t k;
-        if (e.path().extension() == ".png" && parse_key(e.path().stem().u8string(), k)) video_pack_.insert(k);
-    }
-    ec.clear();
-    if (dump_)
-        for (auto& e : fs::directory_iterator(tex / "video" / "dump", ec)) {
+    // Video frames: textures\video (upscaled) and textures\video\dump (collected); whole
+    // screens in textures\video\screen and its dump.
+    for (int v = 0; v < 2; ++v) {
+        const fs::path vd = v ? tex / "video" / "screen" : tex / "video";
+        for (auto& e : fs::directory_iterator(vd, ec)) {
             uint64_t k;
-            if (e.path().extension() == ".png" && parse_key(e.path().stem().u8string(), k)) video_seen_.insert(k);
+            if (e.path().extension() == ".png" && parse_key(e.path().stem().u8string(), k)) video_pack_[v].insert(k);
         }
-    ec.clear();
+        ec.clear();
+        if (dump_)
+            for (auto& e : fs::directory_iterator(vd / "dump", ec)) {
+                uint64_t k;
+                if (e.path().extension() == ".png" && parse_key(e.path().stem().u8string(), k)) video_seen_[v].insert(k);
+            }
+        ec.clear();
+    }
     index_rows(tex.u8string(), true);
     if (dump_) index_rows((tex / "dump").u8string(), false);
     if (fs::is_directory(tex, ec))
@@ -126,7 +130,8 @@ static void build_mips(HdTex& t, bool keep_argb) {
 }
 
 // A replacement picture <stem>.png (and the colours it was made from, <stem>.plut).
-static std::unique_ptr<HdTex> load_tex(const std::string& stem) {
+// whole_screen: a video screen, shown as it is (its full colours kept, no mipmaps).
+static std::unique_ptr<HdTex> load_tex(const std::string& stem, bool whole_screen = false) {
     std::unique_ptr<HdTex> t;
     std::ifstream f(fs::u8path(stem + ".png"), std::ios::binary);
     const std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
@@ -148,8 +153,8 @@ static std::unique_ptr<HdTex> load_tex(const std::string& stem) {
         // TDORT_HD_BILINEAR=1 blends the full-colour picture instead.
         static const bool bilinear = std::getenv("TDORT_HD_BILINEAR") != nullptr;
         static const bool old_mips = std::getenv("TDORT_OLD_HD_MIPMAPS") != nullptr;
-        if (!old_mips) build_mips(*t, bilinear);
-        if (!bilinear) { t->argb.clear(); t->argb.shrink_to_fit(); }
+        if (!old_mips && !whole_screen) build_mips(*t, bilinear);
+        if (!bilinear && !whole_screen) { t->argb.clear(); t->argb.shrink_to_fit(); }
         stbi_image_free(px);
         t->ref = read_colours(fs::u8path(stem + ".plut"));
     }
@@ -196,32 +201,37 @@ const std::vector<uint16_t>* HdTextures::dumped_colours(uint64_t key) {
     return it->second.empty() ? nullptr : &it->second;
 }
 
-bool HdTextures::want_video_dump(uint64_t key) {
-    return dump_ && !video_pack_.count(key) && video_seen_.insert(key).second;
+bool HdTextures::want_video_dump(uint64_t key, bool screen) {
+    return dump_ && !video_pack_[screen].count(key) && video_seen_[screen].insert(key).second;
 }
 
-void HdTextures::video_dump(uint64_t key, const std::vector<uint32_t>& argb, int w, int h) {
+static fs::path video_dir(const std::string& tex, bool screen) {
+    return screen ? fs::u8path(tex) / "video" / "screen" : fs::u8path(tex) / "video";
+}
+
+void HdTextures::video_dump(uint64_t key, const std::vector<uint32_t>& argb, int w, int h, bool screen) {
     if (w <= 0 || h <= 0) return;
-    const fs::path dir = fs::u8path(dir_) / "video" / "dump";
+    const fs::path dir = video_dir(dir_, screen) / "dump";
     std::error_code ec;
-    if (!video_dir_made_) { fs::create_directories(dir, ec); video_dir_made_ = true; }
+    if (!video_dir_made_[screen]) { fs::create_directories(dir, ec); video_dir_made_[screen] = true; }
     const std::vector<uint8_t> png = png_encode(argb.data(), w, h, true);
     std::ofstream f(dir / fs::u8path(hd_key_name(key) + ".png"), std::ios::binary);
-    if (f.write(reinterpret_cast<const char*>(png.data()), std::streamsize(png.size()))) ++video_dumped;
+    if (f.write(reinterpret_cast<const char*>(png.data()), std::streamsize(png.size()))) ++(screen ? screen_dumped : video_dumped);
 }
 
-std::shared_ptr<const HdTex> HdTextures::find_video(uint64_t key) {
-    if (!enabled || !video_pack_.count(key)) return nullptr;
-    auto it = video_loaded_.find(key);
-    if (it != video_loaded_.end()) return it->second;
-    std::shared_ptr<const HdTex> t(load_tex((fs::u8path(dir_) / "video" / fs::u8path(hd_key_name(key))).u8string()).release());
-    if (!t) { video_pack_.erase(key); return nullptr; }   // won't load: not tried again
+std::shared_ptr<const HdTex> HdTextures::find_video(uint64_t key, bool screen) {
+    if (!enabled || !video_pack_[screen].count(key)) return nullptr;
+    auto it = video_loaded_[screen].find(key);
+    if (it != video_loaded_[screen].end()) return it->second;
+    std::shared_ptr<const HdTex> t(load_tex((video_dir(dir_, screen) / fs::u8path(hd_key_name(key))).u8string(), screen).release());
+    if (!t) { video_pack_[screen].erase(key); return nullptr; }   // won't load: not tried again
     // A film's frames are each drawn a few times and then never again (until it is
     // played again): keep the last 64. The drawing holds its own reference while its
     // rows are queued.
-    video_loaded_[key] = t;
-    video_order_.push_back(key);
-    if (video_order_.size() > 64) { video_loaded_.erase(video_order_.front()); video_order_.erase(video_order_.begin()); }
+    auto& order = video_order_[screen];
+    video_loaded_[screen][key] = t;
+    order.push_back(key);
+    if (order.size() > 64) { video_loaded_[screen].erase(order.front()); order.erase(order.begin()); }
     return t;
 }
 

@@ -905,6 +905,11 @@ int Runtime::run(Platform* platform) {
         log("Video cels (not collected or listed as missing): %llu (at %llu addresses)", (unsigned long long)gfx->video_cels, (unsigned long long)gfx->video_addrs);
     if (hd_ && hd_->video_dumped)
         log("Video frames saved to textures\\video\\dump\\: %llu", (unsigned long long)hd_->video_dumped);
+    if (hd_ && hd_->screen_dumped)
+        log("Video screens saved to textures\\video\\screen\\dump\\: %llu", (unsigned long long)hd_->screen_dumped);
+    if (hd_ && hd_->screen_hd + hd_->screen_plain)
+        log("Video screens shown from textures\\video\\screen\\: %llu of %llu", (unsigned long long)hd_->screen_hd,
+            (unsigned long long)(hd_->screen_hd + hd_->screen_plain));
     if (hd_ && hd_->video_hd + hd_->video_plain)
         log("Video frames drawn from textures\\video\\: %llu of %llu", (unsigned long long)hd_->video_hd,
             (unsigned long long)(hd_->video_hd + hd_->video_plain));
