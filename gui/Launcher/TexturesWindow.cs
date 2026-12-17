@@ -33,7 +33,8 @@ public sealed class TexturesWindow : Window
     readonly Game _game;
     readonly Action<Game> _play;
     readonly MainWindow _main;
-    readonly string _tex, _dump;
+    string _tex;                          // the pack folder (textures; textures\video while doing video frames)
+    readonly string _dump;
     static readonly string UpscalerDir = Path.Combine(AppContext.BaseDirectory, "upscaler");
     static string UpscalerExe => Path.Combine(UpscalerDir, "realesrgan-ncnn-vulkan.exe");
     const int TinyPixels = 256;            // pictures smaller than 16x16 (letters, dots) stay as they are
@@ -510,6 +511,30 @@ public sealed class TexturesWindow : Window
                 result = await Task.Run(() => Upscale(todo, style, cpu, progress, ct));
                 ok = true;
             }
+            // Video frames saved while playing (textures\video\dump: Killing Time's actors),
+            // upscaled the same way into textures\video, where the game draws them from.
+            string vdump = Path.Combine(_tex, "video", "dump"), vpack = Path.Combine(_tex, "video");
+            if (Directory.Exists(vdump))
+            {
+                var vdone = Directory.GetFiles(vpack, "*.png").Select(f => Path.GetFileName(f)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var vtodo = Directory.GetFiles(vdump, "*.png").Where(f => _redo.IsChecked == true || !vdone.Contains(Path.GetFileName(f)))
+                                     .OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList();
+                if (vtodo.Count > 0)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var style = (UpStyle)((ComboBoxItem)_style.SelectedItem).Tag;
+                    Step($"Upscaling {vtodo.Count} video frames…", indeterminate: false, max: vtodo.Count);
+                    var progress = new Progress<(int done, string what)>(p => { _bar.Value = p.done; _progress.Text = p.what; });
+                    bool cpu = _cpu.IsChecked == true;
+                    string pictures = _tex;
+                    _tex = vpack;
+                    string vres;
+                    try { vres = await Task.Run(() => Upscale(vtodo, style, cpu, progress, ct)); }
+                    finally { _tex = pictures; }
+                    result = (result.StartsWith("No new pictures") ? "" : result + " ") + "Video: " + vres.Replace("pictures", "frames");
+                    ok = true;
+                }
+            }
         }
         catch (OperationCanceledException) { result = "Stopped. What was done so far is kept: press the button again to go on."; }
         catch (Exception ex) { result = "That didn't work: " + ex.Message; }
@@ -526,7 +551,8 @@ public sealed class TexturesWindow : Window
         int inPack = InPack().Count;
         if (ok && inPack > 0)
         {
-            _doneText.Text = $"{result}\n\nYour pack has {inPack} pictures. Start the game and play at 4× detail (F12 changes the detail). " +
+            int frames = Directory.Exists(Path.Combine(_tex, "video")) ? Directory.GetFiles(Path.Combine(_tex, "video"), "*.png").Length : 0;
+            _doneText.Text = $"{result}\n\nYour pack has {inPack} pictures{(frames > 0 ? $" and {frames} video frames" : "")}. Start the game and play at 4× detail (F12 changes the detail). " +
                              "In the game, Esc opens the menu, where \"HD textures\" switches the pack off and on so you can compare.";
             _done.Visibility = Visibility.Visible;
         }

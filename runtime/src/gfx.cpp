@@ -1744,6 +1744,7 @@ void Gfx::draw_one(const CelTarget& t, uint32_t src) {
     // over it) at its address; four changes in a row, each within 30 frames of the last,
     // and it's video until it stays the same for 30 frames.
     bool video = false;
+    int vid_w = 0, vid_h = 0;             // a video cel's own size in pixels (its picture's texels map onto it)
     static const bool old_video = std::getenv("TDORT_OLD_VIDEO_CELS") != nullptr;
     if (!old_video && cur_ >= 0 && scale_ >= 2 && src < kRamEnd && rows >= 32) {
         const cel::Format vf = cel::format(flags, r_.pre0, r_.pre1);
@@ -1757,7 +1758,7 @@ void Gfx::draw_one(const CelTarget& t, uint32_t src) {
                     std::memcpy(&w, &mem_.ram[src + (i * words / 128) * 4], 4);
                     h = (h ^ w) * 1099511628211ull;
                 }
-                if (vid_.size() > 4096) vid_.clear();
+                if (vid_.size() > 4096) { hi_wait(); vid_.clear(); }   // queued rows may use their pictures
                 VidCel& vc = vid_[src];
                 if (vc.hash != h) {
                     vc.streak = (vc.hash && frame_no_ - vc.changed <= 30) ? vc.streak + 1 : 1;
@@ -1767,6 +1768,29 @@ void Gfx::draw_one(const CelTarget& t, uint32_t src) {
                 if (video) {
                     if (!vc.counted) { vc.counted = true; ++video_addrs; }
                     ++video_cels;
+                    vid_w = ve.w; vid_h = rows;
+                    // Upscaled video (hd_textures.h): collecting saves each frame to
+                    // textures\video\dump; a frame with an upscaled version in
+                    // textures\video is drawn from it. TDORT_OLD_VIDEO_PACK=1: neither.
+                    static const bool old_vpack = std::getenv("TDORT_OLD_VIDEO_PACK") != nullptr;
+                    if (hd_ && !old_vpack) {
+                        const uint64_t vkey = cel::base_key(vf, &mem_.ram[src], ve);
+                        if (hd_->want_video_dump(vkey)) {
+                            std::vector<uint32_t> img;
+                            cel::decode(vf, &mem_.ram[src], kRamEnd - src, ve, r_.plut, img);
+                            hd_->video_dump(vkey, img, ve.w, rows);
+                        }
+                        if (hd_->has_video_pack()) {
+                            if (std::shared_ptr<const HdTex> t = hd_->find_video(vkey)) {
+                                hi_wait();             // rows still queued may use the last frame's
+                                vc.pack_tex = std::move(t);
+                                hd_tex = vc.pack_tex.get();
+                                ++hd_->video_hd;
+                                goto video_done;
+                            }
+                            ++hd_->video_plain;
+                        }
+                    }
                     // Drawn in blocks as before: smoothed (bilinear) it looked blurred
                     // (Killing Time's actors). TDORT_VIDEO_SMOOTH=1: its own picture,
                     // smoothly sampled. Rows still queued from the last frame may read
@@ -1797,7 +1821,9 @@ video_done:
     uint16_t hd_cols[32];
     int hd_ncols = 0;
     int hd_row0 = 0, hd_tw = 1, hd_th = 1;     // the replacement: this cel's first row in it, and its size in pixels
-    if (hd_tex) { hd_tw = hd_tex->w; hd_th = hd_tex->h; }
+    // A video cel's picture (its own, or an upscaled one) spans the cel: the row
+    // mapping wants the cel's size, not the picture's (an upscaled frame is 4x it).
+    if (hd_tex) { hd_tw = vid_w ? vid_w : hd_tex->w; hd_th = vid_h ? vid_h : hd_tex->h; }
     std::vector<uint32_t> hd_img;
     if (!video && hd_ && src < kRamEnd && (hd_->dumping() || (cur_ >= 0 && hd_->has_pack() && hd_->enabled))) {
         const cel::Format cf = cel::format(flags, r_.pre0, r_.pre1);

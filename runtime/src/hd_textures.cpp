@@ -66,6 +66,18 @@ void HdTextures::set_folder(const std::string& game_dir) {
             uint64_t k;
             if (e.path().extension() == ".png" && parse_key(e.path().stem().u8string(), k)) seen_.insert(k);
         }
+    // Video frames: textures\video (upscaled) and textures\video\dump (collected).
+    for (auto& e : fs::directory_iterator(tex / "video", ec)) {
+        uint64_t k;
+        if (e.path().extension() == ".png" && parse_key(e.path().stem().u8string(), k)) video_pack_.insert(k);
+    }
+    ec.clear();
+    if (dump_)
+        for (auto& e : fs::directory_iterator(tex / "video" / "dump", ec)) {
+            uint64_t k;
+            if (e.path().extension() == ".png" && parse_key(e.path().stem().u8string(), k)) video_seen_.insert(k);
+        }
+    ec.clear();
     index_rows(tex.u8string(), true);
     if (dump_) index_rows((tex / "dump").u8string(), false);
     if (fs::is_directory(tex, ec))
@@ -113,12 +125,10 @@ static void build_mips(HdTex& t, bool keep_argb) {
     if (!keep_argb) for (auto& L : t.mips) { L.argb.clear(); L.argb.shrink_to_fit(); }
 }
 
-const HdTex* HdTextures::find(uint64_t key) {
-    if (!enabled || !pack_.count(key)) return nullptr;
-    auto it = loaded_.find(key);
-    if (it != loaded_.end()) return it->second.get();
+// A replacement picture <stem>.png (and the colours it was made from, <stem>.plut).
+static std::unique_ptr<HdTex> load_tex(const std::string& stem) {
     std::unique_ptr<HdTex> t;
-    std::ifstream f(fs::u8path(dir_ + hd_key_name(key) + ".png"), std::ios::binary);
+    std::ifstream f(fs::u8path(stem + ".png"), std::ios::binary);
     const std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
     int w = 0, h = 0, n = 0;
     if (unsigned char* px = bytes.empty() ? nullptr : stbi_load_from_memory(bytes.data(), int(bytes.size()), &w, &h, &n, 4)) {
@@ -141,7 +151,17 @@ const HdTex* HdTextures::find(uint64_t key) {
         if (!old_mips) build_mips(*t, bilinear);
         if (!bilinear) { t->argb.clear(); t->argb.shrink_to_fit(); }
         stbi_image_free(px);
-        t->ref = read_colours(fs::u8path(dir_ + hd_key_name(key) + ".plut"));
+        t->ref = read_colours(fs::u8path(stem + ".plut"));
+    }
+    return t;
+}
+
+const HdTex* HdTextures::find(uint64_t key) {
+    if (!enabled || !pack_.count(key)) return nullptr;
+    auto it = loaded_.find(key);
+    if (it != loaded_.end()) return it->second.get();
+    std::unique_ptr<HdTex> t = load_tex(dir_ + hd_key_name(key));
+    if (t) {
         auto pr = pack_rows_.find(key);
         if (pr != pack_rows_.end()) { t->src_w = pr->second.w; t->src_h = pr->second.h; }
     }
@@ -174,6 +194,35 @@ const std::vector<uint16_t>* HdTextures::dumped_colours(uint64_t key) {
         it = dumped_colours_.emplace(key, std::move(v)).first;
     }
     return it->second.empty() ? nullptr : &it->second;
+}
+
+bool HdTextures::want_video_dump(uint64_t key) {
+    return dump_ && !video_pack_.count(key) && video_seen_.insert(key).second;
+}
+
+void HdTextures::video_dump(uint64_t key, const std::vector<uint32_t>& argb, int w, int h) {
+    if (w <= 0 || h <= 0) return;
+    const fs::path dir = fs::u8path(dir_) / "video" / "dump";
+    std::error_code ec;
+    if (!video_dir_made_) { fs::create_directories(dir, ec); video_dir_made_ = true; }
+    const std::vector<uint8_t> png = png_encode(argb.data(), w, h, true);
+    std::ofstream f(dir / fs::u8path(hd_key_name(key) + ".png"), std::ios::binary);
+    if (f.write(reinterpret_cast<const char*>(png.data()), std::streamsize(png.size()))) ++video_dumped;
+}
+
+std::shared_ptr<const HdTex> HdTextures::find_video(uint64_t key) {
+    if (!enabled || !video_pack_.count(key)) return nullptr;
+    auto it = video_loaded_.find(key);
+    if (it != video_loaded_.end()) return it->second;
+    std::shared_ptr<const HdTex> t(load_tex((fs::u8path(dir_) / "video" / fs::u8path(hd_key_name(key))).u8string()).release());
+    if (!t) { video_pack_.erase(key); return nullptr; }   // won't load: not tried again
+    // A film's frames are each drawn a few times and then never again (until it is
+    // played again): keep the last 64. The drawing holds its own reference while its
+    // rows are queued.
+    video_loaded_[key] = t;
+    video_order_.push_back(key);
+    if (video_order_.size() > 64) { video_loaded_.erase(video_order_.front()); video_order_.erase(video_order_.begin()); }
+    return t;
 }
 
 void HdTextures::index_rows(const std::string& folder, bool pack) {

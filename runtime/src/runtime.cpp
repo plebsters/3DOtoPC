@@ -903,6 +903,11 @@ int Runtime::run(Platform* platform) {
             (unsigned long long)gfx->smooth_frames, (unsigned long long)(gfx->smooth_pixels / gfx->smooth_frames));
     if (gfx && gfx->video_cels)
         log("Video cels (not collected or listed as missing): %llu (at %llu addresses)", (unsigned long long)gfx->video_cels, (unsigned long long)gfx->video_addrs);
+    if (hd_ && hd_->video_dumped)
+        log("Video frames saved to textures\\video\\dump\\: %llu", (unsigned long long)hd_->video_dumped);
+    if (hd_ && hd_->video_hd + hd_->video_plain)
+        log("Video frames drawn from textures\\video\\: %llu of %llu", (unsigned long long)hd_->video_hd,
+            (unsigned long long)(hd_->video_hd + hd_->video_plain));
     if (hd_ && hd_->has_pack()) hd_->write_missing();
     if (hd_ && hd_->has_pack() && hd_->drawn_hd + hd_->drawn_plain)
         log("HD textures: %llu of %llu cels drawn at 2x-4x had a replacement (%.0f%%)", (unsigned long long)hd_->drawn_hd,

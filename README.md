@@ -698,6 +698,15 @@ of the last, is now taken as video: it isn't collected or listed. It is drawn in
 before: drawn smoothed (bilinear) it looked blurred. `TDORT_VIDEO_SMOOTH=1`: smoothed at 2×-4×.
 `tdort.log` says how many were drawn. `TDORT_OLD_VIDEO_CELS=1`: collected and listed, as before.
 
+**Upscaled video.** While collecting (the `textures\dump` folder exists), each video frame
+is saved once to `textures\video\dump\<fingerprint>.png`, apart from the pictures. The
+launcher's **Make an HD texture pack** upscales them with the chosen style into
+`textures\video\`, and at 2×-4× a frame found there is drawn from it (the game's own
+translucency and shading still apply on top); one not there is drawn as before. Only the
+last 64 frames are kept loaded. Killing Time's films are compressed in its own format, so
+the frames come from playing (each scene once), not from the disc. `tdort.log` counts the
+frames saved and drawn. `TDORT_OLD_VIDEO_PACK=1`: no video frames saved or drawn.
+
 **Display averaging.** The console's display can blend each pixel with its neighbours across
 and down (EnableHAvg / EnableVAvg). Road Rash turns both on, and its movies are dithered for
 it: the calls were ignored, so at 2×-4× the dither came through as a grid of blocks. Each
@@ -985,6 +994,7 @@ Environment variables:
 | `TDORT_OLD_PIXEL_BLOCKS=1` | pictures a game writes itself (movies, decoded pictures) come to 2×-4× as blocks, not enlarged smoothly |
 | `TDORT_OLD_STATE_VERSIONS=1` | only save states of this version load (an update made every earlier save unloadable, as before) |
 | `TDORT_OLD_DISPLAY_AVG=1` | EnableHAvg / EnableVAvg are accepted and ignored: Road Rash's dithered movies show a grid of blocks at 2×-4× |
+| `TDORT_OLD_VIDEO_PACK=1` | video frames aren't saved to `textures\video\dump` while collecting, nor drawn from upscaled ones in `textures\video` |
 | `TDORT_VIDEO_SMOOTH=1` | video cels (Killing Time's actors) drawn smoothed (bilinear) at 2×-4× instead of in blocks |
 | `TDORT_OLD_VIDEO_CELS=1` | a cel whose picture keeps changing at one address (Killing Time's video actors) is collected, listed as missing and drawn in blocks at 2×-4×, as before |
 | `TDORT_OLD_HD_MIPMAPS=1` | an HD texture pack's pictures without mipmaps (far walls sample the full-size picture and sparkle) |
