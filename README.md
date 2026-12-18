@@ -973,6 +973,7 @@ Environment variables:
 | `TDORT_OLD_STREAM_WAIT=1` | disk stream reads (ReadDiskStream) take no time, as before, instead of waiting for the drive |
 | `TDORT_FPS60=1` / `=0` | the 60 fps switch on or off, whatever the pause menu says (tests) |
 | `TDORT_FPS60_BOOST=4` | how many times faster the console runs with the 60 fps switch (1-16; default: the patch's `boost=`, else 4) |
+| `TDORT_OLD_HLE_ITEM_LEAK=1` | an item made in the runtime's own area (the game's memory full) never gives its place back: Road Rash's races then print "HLE heap exhausted" hundreds of times |
 | `TDORT_OLD_NO_PICTURE_COUNT=1` | no "pictures ... new a second" lines in `tdort.log` for a game with a 60 fps section (the shown pictures not compared) |
 | `TDORT_OLD_FPS60_BOOST=1` | the 60 fps switch always runs the console 4 times faster (a patch's `boost=` ignored; Killing Time then draws 30 a second) |
 | `TDORT_FPS60_ADAPT=0` / `=1` | the 60 fps switch's speed-up fixed (as first made) / following the PC's frame time also headless (by default it follows in a window only) |
@@ -1661,6 +1662,11 @@ Fixes found by running games (each a difference from the real OS):
   a second it drew and whether the switch was on, so a game can be tried with a test
   section and one log (see Patches and cheats). Measured here: Killing Time 11.1 off, 60.0
   on, the same as counting changed snapshots. `TDORT_OLD_NO_PICTURE_COUNT=1` leaves it out.
+* Road Rash fills its memory, so items it creates later go in the runtime's own area, which
+  was never given back: after a few minutes of racing (sooner with the 60 fps switch) a
+  user's log said "HLE heap exhausted" hundreds of times. A deleted item's place there is
+  now reused by the next item of the same size (not kept in save states: after a load,
+  reuse starts again). `TDORT_OLD_HLE_ITEM_LEAK=1` turns it off.
 * Theo the Dinosaur (a Macromedia Director player) quit at start, in two ways. It reads its
   resources (`launchme.Asset`) by opening a disk stream and making its own read requests to
   the stream's file (`st_OpenFile`, the Stream's first word); that was 0, every request was

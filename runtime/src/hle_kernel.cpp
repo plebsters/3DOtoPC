@@ -139,7 +139,17 @@ HleItem& Portfolio::new_item(ItemKind k, uint8_t subsys, uint8_t type, uint32_t 
     quiet_alloc_ = true;
     it.addr = from_game_heap ? alloc(it.size, kMemFromTop) : rt.hle_alloc(it.size);
     quiet_alloc_ = false;
-    if (!it.addr) it.addr = rt.hle_alloc(it.size);
+    if (!it.addr) {
+        // Road Rash fills its memory and then creates and deletes items all
+        // through a race; from the runtime's area, which is never freed, they
+        // used it up ("HLE heap exhausted" hundreds of times, sooner with the
+        // 60 fps switch). A deleted item's structure there is now reused by the
+        // next item of the same size. TDORT_OLD_HLE_ITEM_LEAK=1: not reused.
+        static const bool old_leak = std::getenv("TDORT_OLD_HLE_ITEM_LEAK") != nullptr;
+        auto sp = hle_spare_.find(it.size);
+        if (!old_leak && sp != hle_spare_.end() && !sp->second.empty()) { it.addr = sp->second.back(); sp->second.pop_back(); }
+        else it.addr = rt.hle_alloc(it.size);
+    }
     // Item structures are the system's, not the creating task's: a device made
     // on first lookup by a short-lived program (Gex's movie player opens "mac")
     // must outlive it, so its memory is never freed with that program's.
@@ -269,6 +279,7 @@ int32_t Portfolio::delete_item(int32_t num) {
     }
     if (it->subsys == kSubsysAudio) audio_deleted(*it);
     if (it->heap_owned) free_mem(it->addr);
+    else if (it->addr >= kHleHeapBase && it->size) hle_spare_[it->size].push_back(it->addr);   // reused (above)
     it->alive = false;
     return 0;
 }
