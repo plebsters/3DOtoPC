@@ -468,6 +468,14 @@ int convert(const tdo_convert_options& opt, const Ctx& cx) {
             {"60 fps races (Crash 'n Burn)",
              "fps60=1\nexpect=00000CE0 E0597000 4A000001\nwrite=00000CE0 E3A07001 EA00000D\n",
              0x00000CE0, {0xE0, 0x59, 0x70, 0x00, 0x4A, 0x00, 0x00, 0x01}},
+            // Killing Time: the game waits one refresh a picture and moves and
+            // turns by elapsed time, so it needs no code change, only a faster
+            // console: x4 gave 30 pictures a second, x6 gives 60. Recognised by
+            // its program's first instructions (the call to its main at 0x4D6DC
+            // fixes the program's layout); the section has no writes.
+            {"60 fps (Killing Time)",
+             "fps60=1\nboost=6\n",
+             0x00000000, {0xE1, 0xA0, 0x00, 0x00, 0xEB, 0x01, 0x35, 0xB4, 0xEB, 0x00, 0x00, 0x0C, 0xEB, 0x00, 0x00, 0x3B}},
         };
         static const bool old_known = std::getenv("TDO_OLD_NO_KNOWN_PATCHES") != nullptr;   // as before: none written
         std::string existing;

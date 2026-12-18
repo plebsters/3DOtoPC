@@ -800,12 +800,15 @@ the chosen resolution, so in a window the speed-up follows the PC: when its fram
 to a screen refresh it backs off, down to the console's own speed, and climbs again when
 there is room. The game keeps its pace and only draws fewer pictures meanwhile (no slowdown);
 `tdort.log` says every 10 seconds how fast the console ran and how long the PC's frames took. The switch shows only for a game with a 60 fps patch, is
-off by default and is kept for that game (`fps60.cfg` next to it). The converter adds the
+off by default and is kept for that game (`fps60.cfg` next to it). `boost=N` in a 60 fps
+section sets how many times faster the console runs with the switch on (1-16, default 4); a
+section can have no writes at all when the game needs only the speed. The converter adds the
 patches it knows to a game's `patches.cfg` when the program holds the bytes they expect:
 
 | Game | Patch | Result |
 |---|---|---|
 | Crash 'n Burn | 60 fps races | races draw every refresh (60 a second, 20 on the console); the physics follow elapsed time, so the race is not faster |
+| Killing Time | 60 fps | no code change, `boost=6`: 60 pictures a second (about 11 on the console, 30 at the usual x4); it moves and turns by elapsed time, so the speed stays the same (turning measured about 17% quicker than at 11 a second, which loses some time each picture) |
 
 ### Save states
 
@@ -953,7 +956,8 @@ Environment variables:
 | `TDORT_OLD_GFX_PRIMS=1` | FillRect plots the rectangle directly instead of drawing it as a cel, as the console does (a rectangle given right to left drew nothing) |
 | `TDORT_OLD_STREAM_WAIT=1` | disk stream reads (ReadDiskStream) take no time, as before, instead of waiting for the drive |
 | `TDORT_FPS60=1` / `=0` | the 60 fps switch on or off, whatever the pause menu says (tests) |
-| `TDORT_FPS60_BOOST=4` | how many times faster the console runs with the 60 fps switch (1-16; default 4) |
+| `TDORT_FPS60_BOOST=4` | how many times faster the console runs with the 60 fps switch (1-16; default: the patch's `boost=`, else 4) |
+| `TDORT_OLD_FPS60_BOOST=1` | the 60 fps switch always runs the console 4 times faster (a patch's `boost=` ignored; Killing Time then draws 30 a second) |
 | `TDORT_FPS60_ADAPT=0` / `=1` | the 60 fps switch's speed-up fixed (as first made) / following the PC's frame time also headless (by default it follows in a window only) |
 | `TDORT_OLD_HI_CAP=1` | at most 6 workers draw the finer picture, as before (now one per CPU thread but one, up to 12) |
 | `TDORT_OLD_FRAME_THREADS=1` | the finer picture's colour conversion, shrinking and movie smoothing start and join new threads every frame, as before (now helper threads kept for the run) |
@@ -1628,6 +1632,14 @@ Fixes found by running games (each a difference from the real OS):
   own now (the same files; the worst frame in a test went from 552 ms to 22 ms). Save
   states are version 13 (the clock's correction), 10 and up still load. The converter adds
   the patch to Crash 'n Burn's `patches.cfg`.
+* 60 fps: Killing Time draws a picture about every fifth refresh on the console (11 a
+  second). It waits for just one refresh after each picture and moves and turns by the
+  time that passed, so it needs no code change: the 60 fps switch at 4x gave 30 pictures a
+  second (each took a little over one refresh to make), at 6x 60. A 60 fps section can now
+  say how fast (`boost=6`), and the converter adds one with no writes to Killing Time's
+  `patches.cfg`, recognised by its program's first instructions. A full turn holding Right
+  took 1.44 s at 11 pictures a second and 1.23 s at 60 (the game loses a little time on
+  each slow picture). `TDORT_OLD_FPS60_BOOST=1` keeps 4x.
 * Theo the Dinosaur (a Macromedia Director player) quit at start, in two ways. It reads its
   resources (`launchme.Asset`) by opening a disk stream and making its own read requests to
   the stream's file (`st_OpenFile`, the Stream's first word); that was 0, every request was
@@ -2048,7 +2060,7 @@ against the local game builds before release.
 1. Speed model: per-call OS costs, disc seek time (instruction, drawing, OS call and drive timing are done).
 2. Cinepak / streaming-movie library, DSP effects, more input devices.
 3. Recompiler optimizations: direct block chaining, register caching, jump-table recovery.
-4. Per-game patches for widescreen and 60 fps (the patches.cfg mechanism, button remapping and the 60 fps switch are done, with Crash 'n Burn's 60 fps patch; the others need working out game by game), and an Xbox UWP platform layer.
+4. Per-game patches for widescreen and 60 fps (the patches.cfg mechanism, button remapping and the 60 fps switch are done, with Crash 'n Burn's and Killing Time's 60 fps patches; the others need working out game by game), and an Xbox UWP platform layer.
 5. Picture: (done: 2x-4x internal resolution, F12; the Direct3D 11 presenter; Sharp smooth and
    CRT looks) texture filtering for the finer picture, xBR and FSR 1 scaling, and driver frame
    generation (NVIDIA Smooth Motion, AMD AFMF).

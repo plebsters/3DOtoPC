@@ -204,6 +204,7 @@ void Runtime::load_patches() {
         if (key == "on") g.on = std::atoi(val.c_str()) != 0;
         else if (key == "every") g.every = std::atoi(val.c_str()) != 0;
         else if (key == "fps60") g.fps60 = std::atoi(val.c_str()) != 0;
+        else if (key == "boost") g.boost = std::clamp(std::atof(val.c_str()), 1.0, 16.0);
         else if (key == "frame") g.from_frame = uint32_t(std::strtoul(val.c_str(), nullptr, 10));
         else if (key == "write" || key == "expect") {
             char* end = nullptr;
@@ -227,6 +228,17 @@ void Runtime::load_patches() {
 bool Runtime::has_fps60_patch() const {
     for (auto& g : patches_) if (g.fps60 && g.on && !g.refused) return true;
     return false;
+}
+
+// boost= in a 60 fps section: how much faster the console runs with the switch
+// on. Killing Time needs no code change for 60 fps (it waits one refresh a
+// picture and moves by elapsed time), only more speed: at x4 it drew 30
+// pictures a second, at x6 60. TDORT_OLD_FPS60_BOOST=1: always x4.
+double Runtime::fps60_boost() const {
+    static const bool old = std::getenv("TDORT_OLD_FPS60_BOOST") != nullptr;
+    double b = 0;
+    if (!old) for (auto& g : patches_) if (g.fps60 && g.on && !g.refused) b = std::max(b, g.boost);
+    return b > 0 ? b : 4.0;
 }
 
 void Runtime::apply_patches() {
@@ -858,12 +870,13 @@ int Runtime::run(Platform* platform) {
         mem.host_call = "a device completing at the frame start";
         // The 60 fps switch (pause menu; TDORT_FPS60=1/0 for tests): only for a
         // game whose patches.cfg has a 60 fps patch. On, the patch is applied and
-        // the console runs boost times faster (TDORT_FPS60_BOOST, default 4:
-        // Crash 'n Burn's races then draw every frame).
+        // the console runs boost times faster (TDORT_FPS60_BOOST, else the
+        // patch's boost=, default 4: Crash 'n Burn's races then draw every
+        // frame; Killing Time asks for 6).
         {
             static const bool have = has_fps60_patch();
             static const char* env = std::getenv("TDORT_FPS60");
-            static const double kBoost = [] { const char* e = std::getenv("TDORT_FPS60_BOOST"); return e ? std::clamp(std::atof(e), 1.0, 16.0) : 4.0; }();
+            static const double kBoost = [this] { const char* e = std::getenv("TDORT_FPS60_BOOST"); return e ? std::clamp(std::atof(e), 1.0, 16.0) : fps60_boost(); }();
             const bool want = env ? std::atoi(env) != 0 : platform->fps60_wanted();
             if (have && want != fps60_on) log("60 fps %s at frame %u", want ? "on" : "off", frames_);
             fps60_on = have && want;

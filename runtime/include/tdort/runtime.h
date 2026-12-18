@@ -200,6 +200,7 @@ private:
         std::string name;
         bool on = true, every = false, applied = false, refused = false;
         bool fps60 = false;               // part of the 60 fps switch: applied while it is on, undone when off
+        double boost = 0;                 // boost=N: console speed with 60 fps on (0: the default, 4)
         uint32_t from_frame = 1;
         std::vector<PatchWrite> writes;
     };
@@ -209,6 +210,7 @@ private:
     void apply_patches();
 public:
     bool has_fps60_patch() const;
+    double fps60_boost() const;           // the most any 60 fps patch asks for (boost=), else 4
 };
 
 
