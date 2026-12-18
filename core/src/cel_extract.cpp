@@ -203,6 +203,120 @@ bool stream_objects(const fs::path& path, uint64_t file_size, F&& each) {
     return objects > 0;
 }
 
+// ---- Crash 'n Burn's movies (Crystal Dynamics' own codec) ------------------------
+// /BIGFILE: u32 member count, then from +52 (u32 length, u32 offset) per member held
+// here, then the names of the continuation files (EXTRA.0..); EXTRA.n are movies too.
+// A movie is a stream of big-endian words, as the game's own FMV_DecompressFrame reads
+// it (launchme 0x39D0, frames drawn by 0x48AC / 0x4A94):
+//   0  bw bh n bpp        the block dictionary: n blocks of bw x bh, bpp bytes a pixel
+//   1  w h <codes>        a frame of w x h blocks, every block coded
+//   9  w h <mask> <codes> a frame, only the blocks whose mask bit is set (msb first)
+//   7  t                  timing;  4 n <n bytes>: other data (sound);  2, 3: the end
+//   FFFF:id <8 words>     a block defined outside a frame;  anything else: passed over
+// Codes are 16-bit, two to a word (high half first): FFFF (high half only) = the
+// word's low half is a block id, defined by the 8 words after it and drawn here;
+// FFFD = filler (no block: lines a definition up on a word); else a block id to draw.
+// A definition's pixels come in a serpentine order and are stored as the frame buffer
+// keeps them: LRFORM, a word per column holding a line pair. Checked against the
+// game: its intro's 163 screens and a racer's 180 frames, byte for byte.
+template <class F>
+bool cnb_movie(const uint8_t* p, size_t n, F&& each) {
+    const size_t nw = n / 4;
+    auto w32 = [&](size_t i) { return cel::be32(p + i * 4); };
+    std::map<uint32_t, std::array<uint32_t, 8>> dict;
+    auto define = [&](uint32_t id, size_t i) {
+        std::array<uint32_t, 8> o{};
+        for (int g = 0; g < 2; ++g) {
+            const uint32_t r0 = w32(i + g * 4), r1 = w32(i + g * 4 + 1), r2 = w32(i + g * 4 + 2), r3 = w32(i + g * 4 + 3);
+            o[g * 4] = (r1 << 16) | (r2 >> 16);
+            o[g * 4 + 1] = (r1 & 0xFFFF0000u) | (r2 & 0xFFFFu);
+            o[g * 4 + 2] = (r3 >> 16) | (r0 << 16);
+            o[g * 4 + 3] = (r3 & 0xFFFFu) | (r0 & 0xFFFF0000u);
+        }
+        dict[id] = o;
+    };
+    std::vector<uint32_t> buf;
+    bool has_dict = false;
+    size_t frames = 0, i = 0;
+    while (i < nw) {
+        const uint32_t c = w32(i++);
+        if (c == 0) {
+            if (i + 4 > nw) return false;
+            if (w32(i) != 4 || w32(i + 1) != 4 || w32(i + 3) != 2 || w32(i + 2) > 65536) return false;
+            has_dict = true; i += 4;
+        } else if (c == 1 || c == 9) {
+            if (!has_dict || i + 2 > nw) return false;
+            const uint32_t W = w32(i), H = w32(i + 1);
+            i += 2;
+            if (W == 0 || H == 0 || W > 128 || H > 128) return false;
+            const size_t bufw = W * 4;
+            if (buf.size() != bufw * H * 2) buf.assign(bufw * H * 2, 0u);
+            size_t mask = 0;
+            if (c == 9) { mask = i; i += (W * H + 31) / 32; if (i > nw) return false; }
+            int half = 0; uint32_t cur = 0;
+            for (uint32_t cell = 0; cell < W * H; ++cell) {
+                if (c == 9 && !((w32(mask + cell / 32) >> (31 - cell % 32)) & 1)) continue;
+                uint32_t code;
+                for (;;) {
+                    if (half == 0) { if (i >= nw) return false; cur = w32(i++); code = cur >> 16; }
+                    else code = cur & 0xFFFFu;
+                    if (code == 0xFFFF) {
+                        if (i + 8 > nw) return false;
+                        code = cur & 0xFFFFu; define(code, i); i += 8;
+                        break;
+                    }
+                    half ^= 1;
+                    if (code != 0xFFFD) break;
+                }
+                auto d = dict.find(code);
+                if (d == dict.end()) continue;
+                const size_t base = size_t(cell / W) * 2 * bufw + size_t(cell % W) * 4;
+                std::copy(d->second.begin(), d->second.begin() + 4, buf.begin() + std::ptrdiff_t(base));
+                std::copy(d->second.begin() + 4, d->second.end(), buf.begin() + std::ptrdiff_t(base + bufw));
+            }
+            ++frames;
+            each(int(W), int(H), buf);
+            if (i + 1 < nw && w32(i) == 7) i += 2;
+        } else if (c == 2 || c == 3) {
+            break;
+        } else if (c == 4) {
+            if (i >= nw) return false;
+            const uint32_t len = w32(i++);
+            if (len % 4) return false;
+            i += len / 4;
+        } else if (c == 7) {
+            ++i;
+        } else if ((c >> 16) == 0xFFFF) {
+            if (i + 8 > nw) return false;
+            define(c & 0xFFFFu, i); i += 8;
+        }   // anything else: passed over, as the game does
+    }
+    return frames > 0;
+}
+
+// BIGFILE's members (offset, length), or none if it isn't one.
+std::vector<std::pair<uint64_t, uint32_t>> cnb_bigfile(const fs::path& path, uint64_t size) {
+    std::vector<std::pair<uint64_t, uint32_t>> m;
+    std::ifstream f(path, std::ios::binary);
+    std::vector<uint8_t> h(2048);
+    if (size < 4096 || !f.read(reinterpret_cast<char*>(h.data()), 2048)) return m;
+    const uint32_t total = cel::be32(&h[0]);
+    if (total == 0 || total > 512) return m;
+    uint64_t last = 0;
+    for (size_t o = 52; o + 8 <= 2048 && m.size() < total; o += 8) {
+        bool name = h[o] != 0;
+        for (size_t k = 0; k < 8 && name; ++k) name = h[o + k] == 0 || (h[o + k] >= 32 && h[o + k] < 127);
+        if (name) break;
+        const uint32_t len = cel::be32(&h[o]), off = cel::be32(&h[o + 4]);
+        if (off < last || off % 2048 || uint64_t(off) + len > size) break;
+        if (off == 0) break;
+        m.emplace_back(off, len);
+        last = off;
+    }
+    if (m.empty() || m.front().first != 2048) m.clear();
+    return m;
+}
+
 std::string hex16(uint64_t k) { char b[20]; std::snprintf(b, sizeof b, "%016llx", static_cast<unsigned long long>(k)); return b; }
 
 }  // namespace
@@ -274,6 +388,71 @@ extern "C" TDO_API int32_t tdo_collect_textures(const char* game_dir, tdo_log_cb
                 if (tdo::save_cover(img, fs::u8path(stem + ".png"))) ++added;
             }
         };
+        // Movie frames (Crash 'n Burn): a 128x96 frame is drawn as a cel (FMV's CCB
+        // buffer: its CCB's own words), so its picture name is the cel's and it goes to
+        // textures\video\dump; a 256x144 one (the intro) is written onto a black
+        // screen at (35, 48), so it goes to textures\video\screen\dump as that screen,
+        // named as the game names a screen (hd_textures.h).
+        const fs::path vdump = game / "textures" / "video" / "dump", sdump = game / "textures" / "video" / "screen" / "dump";
+        size_t vframes = 0, vnew = 0;
+        std::set<uint64_t> vseen;
+        auto movie_frame = [&](int W, int H, const std::vector<uint32_t>& buf) {
+            if (W == 32 && H == 24) {
+                std::vector<uint8_t> bytes(buf.size() * 4);
+                for (size_t k = 0; k < buf.size(); ++k) {
+                    bytes[k * 4] = uint8_t(buf[k] >> 24); bytes[k * 4 + 1] = uint8_t(buf[k] >> 16);
+                    bytes[k * 4 + 2] = uint8_t(buf[k] >> 8); bytes[k * 4 + 3] = uint8_t(buf[k]);
+                }
+                const cel::Format f = cel::format(0x5F66C120u, 0x40000BD6u, 0x007E187Fu);
+                const cel::Extent e = cel::extent(f, bytes.data(), bytes.size());
+                if (!e.ok) return;
+                const uint64_t key = cel::base_key(f, bytes.data(), e);
+                if (!vseen.insert(key).second) return;
+                ++vframes;
+                const fs::path out = vdump / fs::u8path(hex16(key) + ".png");
+                if (fs::exists(out, ec)) return;
+                uint16_t plut[32] = {};
+                std::vector<uint32_t> argb;
+                cel::decode(f, bytes.data(), bytes.size(), e, plut, argb);
+                tdo::Image img;
+                img.w = e.w; img.h = f.rows;
+                img.rgba.resize(argb.size() * 4);
+                for (size_t k = 0; k < argb.size(); ++k) {
+                    const uint32_t c = argb[k];
+                    img.rgba[k * 4] = uint8_t(c >> 16); img.rgba[k * 4 + 1] = uint8_t(c >> 8);
+                    img.rgba[k * 4 + 2] = uint8_t(c); img.rgba[k * 4 + 3] = uint8_t(c >> 24);
+                }
+                if (vnew == 0) fs::create_directories(vdump, ec);
+                if (tdo::save_cover(img, out)) ++vnew;
+            } else if (W == 64 && H == 36) {
+                constexpr int SW = 320, SH = 240, X0 = 35, Y0 = 48;
+                std::vector<uint32_t> scr(size_t(SW) * SH, 0u);
+                const int fw = W * 4, fh = H * 4;
+                for (int y = 0; y < fh && Y0 + y < SH; ++y)
+                    for (int x = 0; x < fw && X0 + x < SW; ++x) {
+                        const uint32_t word = buf[size_t(y / 2) * size_t(fw) + size_t(x)];
+                        const uint32_t px = (y & 1 ? word : word >> 16) & 0x7FFFu;
+                        const uint32_t r = (px >> 10) & 31, g = (px >> 5) & 31, b = px & 31;
+                        scr[size_t(Y0 + y) * SW + size_t(X0 + x)] =
+                            px ? ((r << 19 | (r >> 2) << 16) | (g << 11 | (g >> 2) << 8) | (b << 3 | b >> 2)) : 0u;
+                    }
+                uint64_t key = 1469598103934665603ull ^ uint64_t(SH);
+                for (uint32_t v : scr) key = (key ^ (v & 0xFFFFFFu)) * 1099511628211ull;
+                if (!vseen.insert(key).second) return;
+                ++vframes;
+                const fs::path out = sdump / fs::u8path(hex16(key) + ".png");
+                if (fs::exists(out, ec)) return;
+                tdo::Image img;
+                img.w = SW; img.h = SH;
+                img.rgba.resize(scr.size() * 4);
+                for (size_t k = 0; k < scr.size(); ++k) {
+                    img.rgba[k * 4] = uint8_t(scr[k] >> 16); img.rgba[k * 4 + 1] = uint8_t(scr[k] >> 8);
+                    img.rgba[k * 4 + 2] = uint8_t(scr[k]); img.rgba[k * 4 + 3] = 255;
+                }
+                if (vnew == 0 || !fs::exists(sdump, ec)) fs::create_directories(sdump, ec);
+                if (tdo::save_cover(img, out)) ++vnew;
+            }
+        };
         for (const fs::path& root : roots)
             for (auto it = fs::recursive_directory_iterator(root, ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
                 if (ec) break;
@@ -283,11 +462,29 @@ extern "C" TDO_API int32_t tdo_collect_textures(const char* game_dir, tdo_log_cb
                 const uint64_t size = it->file_size(ec);
                 ++files;
                 if (stream_objects(it->path(), size, take)) continue;
+                // Crash 'n Burn's movie archive, each member read on its own
+                if (const auto members = cnb_bigfile(it->path(), size); !members.empty()) {
+                    std::ifstream f(it->path(), std::ios::binary);
+                    std::vector<uint8_t> m;
+                    for (const auto& [off, len] : members) {
+                        if (len < 24) continue;
+                        m.resize(len);
+                        f.seekg(std::streamoff(off));
+                        if (!f.read(reinterpret_cast<char*>(m.data()), std::streamsize(len))) break;
+                        cnb_movie(m.data(), m.size(), movie_frame);
+                    }
+                    continue;
+                }
                 if (size > (64u << 20)) continue;
                 std::ifstream f(it->path(), std::ios::binary);
                 const std::vector<uint8_t> b((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+                // a whole file that is one such movie (EXTRA.0..): its first word is a command
+                if (b.size() >= 24 && (cel::be32(b.data()) == 0 || cel::be32(b.data()) == 4) && cnb_movie(b.data(), b.size(), movie_frame))
+                    continue;
                 take(b);
             }
+        if (vframes)
+            say(0, "Movie frames: %zu, %zu new (in textures\\video)", vframes, vnew);
         say(0, "Read %zu files: %zu pictures, %zu new (in %s)%s", files, found, added, dump.u8string().c_str(),
             already ? (", " + std::to_string(already) + " were there already").c_str() : "");
         return int32_t(added);

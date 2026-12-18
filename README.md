@@ -711,6 +711,16 @@ as it is. Killing Time's films (actors and intro) are compressed in its own form
 frames come from playing (each scene once), not from the disc. `tdort.log` counts the
 frames saved and drawn. `TDORT_OLD_VIDEO_PACK=1`: no video frames saved or drawn.
 
+**Crash 'n Burn's movies, from the disc.** Its films live in `BIGFILE` (129 movies, plus
+`EXTRA.0`-`EXTRA.2`) in Crystal Dynamics' own block codec. The texture collector (**Collect
+pictures** / **Make an HD texture pack**) now decodes all of them, no playing needed: the
+128×96 racer and track movies go to `textures\video\dump\` named as the game's video cels
+are, and the 256×144 intro scenes to `textures\video\screen\dump\` as the screens the game
+shows (drawn on black at the same place). About 22,400 distinct frames, 390 MB of PNGs before
+upscaling. The decoder is our own, written from the game's code (its `FMV_DecompressFrame`);
+checked by playing: every intro screen (377 of 377) and racer frame (1036 of 1036) shown was
+found in the collected set.
+
 **Display averaging.** The console's display can blend each pixel with its neighbours across
 and down (EnableHAvg / EnableVAvg). Road Rash turns both on, and its movies are dithered for
 it: the calls were ignored, so at 2×-4× the dither came through as a grid of blocks. Each
