@@ -97,6 +97,7 @@ private:
     std::unordered_map<uint64_t, Missing> missing_;
     std::string dir_;                     // textures folder, with a trailing separator
     bool dump_ = false;
+    bool video_dump_on_ = false;          // video frames collected too (textures\video\dump exists)
     std::unordered_set<uint64_t> pack_;   // fingerprints with a replacement file
     std::unordered_map<uint64_t, std::unique_ptr<HdTex>> loaded_;
     std::unordered_set<uint64_t> seen_;   // dump mode: done (dumped, or already on disk)

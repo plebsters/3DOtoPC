@@ -394,6 +394,10 @@ extern "C" TDO_API int32_t tdo_collect_textures(const char* game_dir, tdo_log_cb
         // screen at (35, 48), so it goes to textures\video\screen\dump as that screen,
         // named as the game names a screen (hd_textures.h).
         const fs::path vdump = game / "textures" / "video" / "dump", sdump = game / "textures" / "video" / "screen" / "dump";
+        // Only when movie frames are asked for (textures\video\collect.txt: the pack tool's
+        // "Movies too" box): AI-upscaled movies flickered, so they aren't made by default.
+        const bool want_movies = fs::exists(game / "textures" / "video" / "collect.txt", ec);
+        ec.clear();
         size_t vframes = 0, vnew = 0;
         std::set<uint64_t> vseen;
         auto movie_frame = [&](int W, int H, const std::vector<uint32_t>& buf) {
@@ -463,7 +467,8 @@ extern "C" TDO_API int32_t tdo_collect_textures(const char* game_dir, tdo_log_cb
                 ++files;
                 if (stream_objects(it->path(), size, take)) continue;
                 // Crash 'n Burn's movie archive, each member read on its own
-                if (const auto members = cnb_bigfile(it->path(), size); !members.empty()) {
+                if (const auto members = want_movies ? cnb_bigfile(it->path(), size) : std::vector<std::pair<uint64_t, uint32_t>>{};
+                    !members.empty()) {
                     std::ifstream f(it->path(), std::ios::binary);
                     std::vector<uint8_t> m;
                     for (const auto& [off, len] : members) {
@@ -479,7 +484,7 @@ extern "C" TDO_API int32_t tdo_collect_textures(const char* game_dir, tdo_log_cb
                 std::ifstream f(it->path(), std::ios::binary);
                 const std::vector<uint8_t> b((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
                 // a whole file that is one such movie (EXTRA.0..): its first word is a command
-                if (b.size() >= 24 && (cel::be32(b.data()) == 0 || cel::be32(b.data()) == 4) && cnb_movie(b.data(), b.size(), movie_frame))
+                if (want_movies && b.size() >= 24 && (cel::be32(b.data()) == 0 || cel::be32(b.data()) == 4) && cnb_movie(b.data(), b.size(), movie_frame))
                     continue;
                 take(b);
             }

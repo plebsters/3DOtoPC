@@ -53,6 +53,11 @@ public sealed class TexturesWindow : Window
     readonly Button _collectMore = new() { Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(0, 6, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
     readonly ComboBox _style = new() { Width = 360, Margin = new Thickness(0, 0, 8, 0) };
     readonly CheckBox _redo = new() { Content = "Redo pictures already in the pack (another style)", Margin = new Thickness(0, 6, 0, 0) };
+    // Movie frames too (textures\video\collect.txt switches it on for the collector and the
+    // game). Off by default: each frame is upscaled on its own, so movies flickered and
+    // looked strange.
+    readonly CheckBox _movies = new() { Content = "Movies too (experimental: upscaled movies can flicker; Crash 'n Burn's are read from the disc, others while playing)", Margin = new Thickness(0, 4, 0, 0) };
+    string MoviesFlag => Path.Combine(_tex, "video", "collect.txt");
     readonly CheckBox _tiny = new() { Content = "Upscale letters and dots too (smaller than 16×16; they usually look best as they are)", Margin = new Thickness(0, 4, 0, 0) };
     readonly ListBox _list = new() { Height = 230 };
     readonly Image _before = new() { Stretch = Stretch.Uniform }, _after = new() { Stretch = Stretch.Uniform };
@@ -196,6 +201,7 @@ public sealed class TexturesWindow : Window
         mp.Children.Add(_cpu);
         mp.Children.Add(_redo);
         mp.Children.Add(_tiny);
+        mp.Children.Add(_movies);
         var grid = new Grid { Margin = new Thickness(0, 10, 0, 0) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(230) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -247,6 +253,17 @@ public sealed class TexturesWindow : Window
         _oneDrop.Click += (_, _) => DropOne();
         _redo.Checked += (_, _) => Refresh(); _redo.Unchecked += (_, _) => Refresh();
         _tiny.Checked += (_, _) => Refresh(); _tiny.Unchecked += (_, _) => Refresh();
+        _movies.IsChecked = File.Exists(MoviesFlag);
+        _movies.Checked += (_, _) =>
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(MoviesFlag)!);
+                File.WriteAllText(MoviesFlag, "Movie frames are collected for upscaling while this file is here (HD textures: \"Movies too\").\r\n");
+            }
+            catch { }
+        };
+        _movies.Unchecked += (_, _) => { try { File.Delete(MoviesFlag); } catch { } };
         Activated += (_, _) => { if (!_busy) Refresh(); };   // back from playing: new pictures
         Closing += (_, _) => { _cancel?.Cancel(); try { _proc?.Kill(true); } catch { } };
         Refresh();
@@ -518,6 +535,7 @@ public sealed class TexturesWindow : Window
             foreach (var (vpack, what) in new[] { (Path.Combine(_tex, "video"), "video frames"),
                                                  (Path.Combine(_tex, "video", "screen"), "intro and movie screens") })
             {
+                if (_movies.IsChecked != true) break;   // only with "Movies too"
                 string vdump = Path.Combine(vpack, "dump");
                 if (!Directory.Exists(vdump)) continue;
                 var vdone = Directory.Exists(vpack)

@@ -67,7 +67,13 @@ void HdTextures::set_folder(const std::string& game_dir) {
             if (e.path().extension() == ".png" && parse_key(e.path().stem().u8string(), k)) seen_.insert(k);
         }
     // Video frames: textures\video (upscaled) and textures\video\dump (collected); whole
-    // screens in textures\video\screen and its dump.
+    // screens in textures\video\screen and its dump. Frames are saved only when asked
+    // for: textures\video\collect.txt exists (the pack tool's "Movies too" box).
+    // AI-upscaled movies flickered and looked strange (every frame made up anew), so
+    // collecting pictures no longer fills the drive with movie frames by default.
+    // TDORT_OLD_VIDEO_DUMP=1: saved whenever pictures are collected, as before.
+    video_dump_on_ = dump_ && (std::getenv("TDORT_OLD_VIDEO_DUMP") || fs::exists(tex / "video" / "collect.txt", ec));
+    ec.clear();
     for (int v = 0; v < 2; ++v) {
         const fs::path vd = v ? tex / "video" / "screen" : tex / "video";
         for (auto& e : fs::directory_iterator(vd, ec)) {
@@ -75,7 +81,7 @@ void HdTextures::set_folder(const std::string& game_dir) {
             if (e.path().extension() == ".png" && parse_key(e.path().stem().u8string(), k)) video_pack_[v].insert(k);
         }
         ec.clear();
-        if (dump_)
+        if (video_dump_on_)
             for (auto& e : fs::directory_iterator(vd / "dump", ec)) {
                 uint64_t k;
                 if (e.path().extension() == ".png" && parse_key(e.path().stem().u8string(), k)) video_seen_[v].insert(k);
@@ -202,7 +208,7 @@ const std::vector<uint16_t>* HdTextures::dumped_colours(uint64_t key) {
 }
 
 bool HdTextures::want_video_dump(uint64_t key, bool screen) {
-    return dump_ && !video_pack_[screen].count(key) && video_seen_[screen].insert(key).second;
+    return video_dump_on_ && !video_pack_[screen].count(key) && video_seen_[screen].insert(key).second;
 }
 
 static fs::path video_dir(const std::string& tex, bool screen) {

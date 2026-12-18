@@ -698,7 +698,11 @@ of the last, is now taken as video: it isn't collected or listed. It is drawn in
 before: drawn smoothed (bilinear) it looked blurred. `TDORT_VIDEO_SMOOTH=1`: smoothed at 2×-4×.
 `tdort.log` says how many were drawn. `TDORT_OLD_VIDEO_CELS=1`: collected and listed, as before.
 
-**Upscaled video.** While collecting (the `textures\dump` folder exists), each video frame
+**Upscaled video (experimental, off by default).** Upscaled movies flicker and look strange:
+the AI upscales each frame on its own, so the detail it makes up changes every frame. So movie
+frames are only collected when **Movies too** is ticked in the HD textures window (it writes
+`textures\video\collect.txt`; unticking deletes that file, and the frames already collected
+stay). Delete `textures\video` to go back to plain movies. With it on, while collecting each video frame
 is saved once to `textures\video\dump\<fingerprint>.png`, apart from the pictures. The
 launcher's **Make an HD texture pack** upscales them with the chosen style into
 `textures\video\`, and at 2×-4× a frame found there is drawn from it (the game's own
@@ -712,8 +716,8 @@ frames come from playing (each scene once), not from the disc. `tdort.log` count
 frames saved and drawn. `TDORT_OLD_VIDEO_PACK=1`: no video frames saved or drawn.
 
 **Crash 'n Burn's movies, from the disc.** Its films live in `BIGFILE` (129 movies, plus
-`EXTRA.0`-`EXTRA.2`) in Crystal Dynamics' own block codec. The texture collector (**Collect
-pictures** / **Make an HD texture pack**) now decodes all of them, no playing needed: the
+`EXTRA.0`-`EXTRA.2`) in Crystal Dynamics' own block codec. With **Movies too** ticked, the
+texture collector (**Collect pictures** / **Make an HD texture pack**) decodes all of them, no playing needed: the
 128×96 racer and track movies go to `textures\video\dump\` named as the game's video cels
 are, and the 256×144 intro scenes to `textures\video\screen\dump\` as the screens the game
 shows (drawn on black at the same place). About 22,400 distinct frames, 390 MB of PNGs before
@@ -1009,6 +1013,7 @@ Environment variables:
 | `TDORT_OLD_STATE_VERSIONS=1` | only save states of this version load (an update made every earlier save unloadable, as before) |
 | `TDORT_OLD_DISPLAY_AVG=1` | EnableHAvg / EnableVAvg are accepted and ignored: Road Rash's dithered movies show a grid of blocks at 2×-4× |
 | `TDORT_OLD_VIDEO_PACK=1` | video frames aren't saved to `textures\video\dump` while collecting, nor drawn from upscaled ones in `textures\video` |
+| `TDORT_OLD_VIDEO_DUMP=1` | video frames are saved whenever pictures are collected, as before (now only with `textures\video\collect.txt`, the HD textures window's **Movies too**) |
 | `TDORT_VIDEO_SMOOTH=1` | video cels (Killing Time's actors) drawn smoothed (bilinear) at 2×-4× instead of in blocks |
 | `TDORT_OLD_VIDEO_CELS=1` | a cel whose picture keeps changing at one address (Killing Time's video actors) is collected, listed as missing and drawn in blocks at 2×-4×, as before |
 | `TDORT_OLD_HD_MIPMAPS=1` | an HD texture pack's pictures without mipmaps (far walls sample the full-size picture and sparkle) |
