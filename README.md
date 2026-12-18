@@ -824,6 +824,7 @@ patches it knows to a game's `patches.cfg` when the program holds the bytes they
 | Game | Patch | Result |
 |---|---|---|
 | Crash 'n Burn | 60 fps races | races draw every refresh (60 a second, 20 on the console); the physics follow elapsed time, so the race is not faster |
+| Road Rash | 60 fps | no code change, `boost=6`: 60 pictures a second in a race (about 11 on the console); the race keeps its own clock, and a user found it plays at normal speed |
 | Killing Time | 60 fps | no code change, `boost=6`: 60 pictures a second (about 11 on the console, 30 at the usual x4); it moves and turns by elapsed time, so the speed stays the same (turning measured about 17% quicker than at 11 a second, which loses some time each picture) |
 
 ### Save states
@@ -1662,6 +1663,16 @@ Fixes found by running games (each a difference from the real OS):
   a second it drew and whether the switch was on, so a game can be tried with a test
   section and one log (see Patches and cheats). Measured here: Killing Time 11.1 off, 60.0
   on, the same as counting changed snapshots. `TDORT_OLD_NO_PICTURE_COUNT=1` leaves it out.
+* 60 fps for Road Rash: like Killing Time, only the speed (`boost=6`): a user's log showed
+  60 new pictures a second in a race, and the race played at its normal speed. The
+  converter adds the section for the release with its main at 0x68B2C. PO'ed was tried
+  too: it waits 62.5 ms a picture, and with that shortened it reached 60 but its
+  movement is counted per picture (the game ran fast), so it has no patch.
+* Rewind failed on its first step back in every game ("A rewind snapshot was damaged; the
+  game can't continue from it"): its snapshots carry no version, and since older save
+  states could load, reading one skipped every field added from version 10 on. A
+  snapshot is now read as this version. Checked: Killing Time rewinds 21 steps, 60 fps
+  off and on.
 * Road Rash fills its memory, so items it creates later go in the runtime's own area, which
   was never given back: after a few minutes of racing (sooner with the 60 fps switch) a
   user's log said "HLE heap exhausted" hundreds of times. A deleted item's place there is
