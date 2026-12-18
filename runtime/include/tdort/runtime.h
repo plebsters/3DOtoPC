@@ -100,6 +100,7 @@ public:
         return frame_start_cycles - clock_extra + uint64_t(double(c - frame_start_cycles) / boost);
     }
     bool fps60_on = false;                // the 60 fps switch, this frame
+    double work_ms = 0;                   // the PC's time for the last frame's work (paced platforms), ms
 
     // Save states (savestate.cpp): the whole machine between two frames.
     bool save_state(const std::string& path, std::string& err);

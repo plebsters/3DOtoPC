@@ -322,6 +322,7 @@ struct Win32Platform : Platform {
         }
     }
     bool fps60_wanted() override { return fps60_have && fps60_on; }
+    bool paced() const override { return true; }
     void fps60_save() {
         if (FILE* f = _wfopen(fps60_path().c_str(), L"w")) { std::fprintf(f, "fps60=%d\n", fps60_on ? 1 : 0); std::fclose(f); }
     }

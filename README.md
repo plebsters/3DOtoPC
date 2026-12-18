@@ -793,9 +793,13 @@ were applied or left out.
 **60 fps.** A section with `fps60=1` belongs to the pause menu's **60 fps** switch instead of
 `on=`: it is applied while the switch is on and undone (its `expect` bytes written back, so
 each write needs one) while it is off, also after loading a save state made either way. The
-switch also runs the console four times faster (four times the CPU clocks a frame, so the cel
-engine's drawing takes a quarter of the time), while the clock the game reads (timers,
-`SampleSystemTime`) keeps real time. The switch shows only for a game with a 60 fps patch, is
+switch also runs the console up to four times faster (four times the CPU clocks a frame, so
+the cel engine's drawing takes a quarter of the time), while the clock the game reads (timers,
+`SampleSystemTime`) keeps real time. The PC has to draw up to three times as many pictures at
+the chosen resolution, so in a window the speed-up follows the PC: when its frames come close
+to a screen refresh it backs off, down to the console's own speed, and climbs again when
+there is room. The game keeps its pace and only draws fewer pictures meanwhile (no slowdown);
+`tdort.log` says every 10 seconds how fast the console ran and how long the PC's frames took. The switch shows only for a game with a 60 fps patch, is
 off by default and is kept for that game (`fps60.cfg` next to it). The converter adds the
 patches it knows to a game's `patches.cfg` when the program holds the bytes they expect:
 
@@ -950,6 +954,8 @@ Environment variables:
 | `TDORT_OLD_STREAM_WAIT=1` | disk stream reads (ReadDiskStream) take no time, as before, instead of waiting for the drive |
 | `TDORT_FPS60=1` / `=0` | the 60 fps switch on or off, whatever the pause menu says (tests) |
 | `TDORT_FPS60_BOOST=4` | how many times faster the console runs with the 60 fps switch (1-16; default 4) |
+| `TDORT_FPS60_ADAPT=0` / `=1` | the 60 fps switch's speed-up fixed (as first made) / following the PC's frame time also headless (by default it follows in a window only) |
+| `TDORT_OLD_QUAD_DIVIDE=1` | at 2-4x, a turned or skewed texel's edges worked out with a division per row, as before (the same pixels, slower) |
 | `TDO_OLD_NO_KNOWN_PATCHES=1` | (converting) known patches are not added to `patches.cfg`, as before |
 | `TDORT_OLD_STREAM_FILE=1` | a disk stream's file field (`st_OpenFile`) is left 0, as before, instead of holding the open file (Theo the Dinosaur's reads then fail) |
 | `TDORT_OLD_NO_ACCESS=1` | no stand-in for Access, the OS's dialog server: a game looking for the "access" port doesn't find it, as before |
@@ -1608,7 +1614,11 @@ Fixes found by running games (each a difference from the real OS):
   than every second refresh: the race loop waits until a number of refreshes computed from
   a target rate have passed, 2 or more. A patch makes that 1, and the pause menu's 60 fps
   switch applies it and runs the console four times faster with the clock kept to real time
-  (see Patches and cheats): 60 pictures a second, the cars where they would be at 20. Save
+  (see Patches and cheats): 60 pictures a second, the cars where they would be at 20. At 4x
+  the PC's frames came close to a refresh with several cars on screen and races slowed
+  down: the speed-up now follows the PC's frame time (fewer pictures, never a slower race),
+  and turned texels at 2-4x step their edges without a division per row (about 4% faster,
+  the same pixels). Save
   states are version 13 (the clock's correction), 10 and up still load. The converter adds
   the patch to Crash 'n Burn's `patches.cfg`.
 * Theo the Dinosaur (a Macromedia Director player) quit at start, in two ways. It reads its

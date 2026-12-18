@@ -9,6 +9,7 @@
 #include "hle_os.h"
 #include "hd_textures.h"
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 #include <cctype>
 #include <deque>
@@ -866,7 +867,37 @@ int Runtime::run(Platform* platform) {
             const bool want = env ? std::atoi(env) != 0 : platform->fps60_wanted();
             if (have && want != fps60_on) log("60 fps %s at frame %u", want ? "on" : "off", frames_);
             fps60_on = have && want;
-            boost = fps60_on ? kBoost : 1.0;
+            // The PC's share: with 60 fps on, a game draws up to three times as
+            // many pictures, each drawn at the chosen resolution, and in a busy
+            // moment the PC can run out of time for a frame (Crash 'n Burn at
+            // 4x slowed down in races with several cars). Then the console runs
+            // less fast, down to its own speed, until the PC has room again: the
+            // game keeps its pace and draws fewer pictures meanwhile. Only where
+            // frames keep real time (a window); TDORT_FPS60_ADAPT=1 headless,
+            // =0 never (a fixed boost, as before).
+            static const int adapt_env = [] { const char* e = std::getenv("TDORT_FPS60_ADAPT"); return e ? std::atoi(e) : -1; }();
+            const bool adapt = adapt_env < 0 ? platform->paced() : adapt_env != 0;
+            static double ema = 0, cur = 0;
+            if (!fps60_on) { boost = 1.0; cur = kBoost; ema = 0; }
+            else if (!adapt) boost = kBoost;
+            else {
+                const double budget = 1000.0 / double(cfg.refresh_hz);
+                // A single long frame (a save state loading, a disc read) is
+                // smoothed out: only a run of long frames backs off.
+                ema = ema == 0 ? std::min(work_ms, budget) : ema * 0.85 + std::min(work_ms, budget * 3) * 0.15;
+                if (ema > budget * 0.85) cur = std::max(1.0, cur - 0.25);        // falling behind: back off quickly
+                else if (ema < budget * 0.6) cur = std::min(kBoost, cur + 0.05);   // room: speed up slowly
+                boost = cur;
+                // every 10 seconds, what it did (tdort.log)
+                static double sum_b = 0, sum_w = 0, max_w = 0; static int n = 0, logged = 0;
+                sum_b += boost; sum_w += work_ms; max_w = std::max(max_w, work_ms);
+                if (++n >= 600) {
+                    if (logged++ < 60)
+                        log("60 fps, frames %u-%u: console speed x%.2f on average (x%.1f at most), PC time %.1f ms a frame (max %.1f) of %.1f",
+                            frames_ - 599, frames_, sum_b / n, kBoost, sum_w / n, max_w, budget);
+                    sum_b = sum_w = max_w = 0; n = 0;
+                }
+            }
         }
         if (!patches_.empty()) apply_patches();
         if (os) {
@@ -937,6 +968,10 @@ int Runtime::run(Platform* platform) {
         // Fast-forward: speed() game frames for each frame of real time; the
         // sound is left out meanwhile (it would only pile up).
         const int spd = platform->speed();
+        // the PC's time for this frame's work, from the end of the last frame's
+        // wait (the 60 fps switch watches it)
+        static auto woke = std::chrono::steady_clock::now();
+        work_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - woke).count();
         if (spd <= 1) {
             ff_count = 0;
             platform->queue_audio(mixbuf.data(), audio_frames);
@@ -945,6 +980,7 @@ int Runtime::run(Platform* platform) {
             ff_count = 0;
             platform->wait_frame(cfg.refresh_hz);
         }
+        woke = std::chrono::steady_clock::now();
     }
     // Closing the window keeps the player's place: the launcher's Continue
     // starts from it (--resume). Not after a crash or the game ending itself,

@@ -47,6 +47,7 @@ struct Platform {
     virtual bool     smooth_wanted() { return true; }   // the pause menu's Smoothing
     virtual void     fps60_available(bool /*yes*/) {}   // the game has a 60 fps patch (patches.cfg): offer the switch
     virtual bool     fps60_wanted() { return false; }   // the pause menu's 60 fps
+    virtual bool     paced() const { return false; }   // frames keep real time (a window, not a headless test)
     // Fast-forward: how many game frames to run per frame shown (1 = normal).
     virtual int      speed() { return 1; }
     // Rewind: keep recent snapshots at all (a window, not headless runs), and

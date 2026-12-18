@@ -1051,17 +1051,45 @@ static void hi_raster_row(const HiRow& r, const HiPix* pix, uint16_t* hi, int W,
             const RowBlend& b = rb[pm];
             const uint16_t flat = nfb ? 0 : row_blend(b, ps, 0, r.pixc, r.flags);
             const int ytop = int(std::clamp<int64_t>(min4(IY), cy0, cy1)), ybot = int(std::clamp<int64_t>(max4(IY), cy0, cy1));
+            // Each edge's crossing, (IX[d]-IX[u])*(yy-IY[u])/(IY[d]-IY[u]) + IX[u]
+            // rounded toward 0, stepped from row to row with additions (floor
+            // quotient and remainder) instead of a division per row: the same
+            // pixels, a good deal faster for a race's thousands of small quads.
+            // TDORT_OLD_QUAD_DIVIDE=1: a division per row, as before.
+            static const bool old_divide = std::getenv("TDORT_OLD_QUAD_DIVIDE") != nullptr;
+            struct EdgeStep { int64_t y0, y1, x0, dy, q, rem, num, dq, dr, dx; };
+            EdgeStep es[4];
+            int ne = 0;
+            for (int e = 0; e < 4; ++e) {
+                const int f = (e + 1) & 3;
+                const int u = IY[e] <= IY[f] ? e : f, d = u == e ? f : e;
+                if (IY[u] == IY[d] || IY[d] <= ytop || IY[u] >= ybot) continue;
+                EdgeStep& st = es[ne++];
+                st.y0 = IY[u]; st.y1 = IY[d]; st.x0 = IX[u]; st.dy = IY[d] - IY[u]; st.dx = IX[d] - IX[u];
+                const int64_t start = std::max<int64_t>(ytop, st.y0);
+                st.num = st.dx * (start - st.y0);
+                st.q = st.num / st.dy; st.rem = st.num % st.dy;
+                if (st.rem < 0) { st.rem += st.dy; --st.q; }          // floor
+                st.dq = st.dx / st.dy; st.dr = st.dx % st.dy;
+                if (st.dr < 0) { st.dr += st.dy; --st.dq; }
+            }
             for (int yy = ytop; yy < ybot; ++yy) {
-                if (T > 1 && owner[size_t(yy)] != w) continue;
                 int64_t cross[4];
                 int n = 0;
-                for (int e = 0; e < 4; ++e) {
-                    const int f = (e + 1) & 3;
-                    const int u = IY[e] <= IY[f] ? e : f, d = u == e ? f : e;
-                    if (IY[u] == IY[d] || yy < IY[u] || yy >= IY[d]) continue;
-                    cross[n++] = (IX[d] - IX[u]) * (yy - IY[u]) / (IY[d] - IY[u]) + IX[u];
+                const bool mine = T <= 1 || owner[size_t(yy)] == w;
+                for (int k = 0; k < ne; ++k) {
+                    EdgeStep& st = es[k];
+                    if (yy < st.y0 || yy >= st.y1) continue;
+                    if (mine) {
+                        if (old_divide) cross[n++] = st.dx * (yy - st.y0) / st.dy + st.x0;
+                        else cross[n++] = st.q + ((st.rem != 0 && st.num < 0) ? 1 : 0) + st.x0;   // toward 0
+                    }
+                    st.num += st.dx; st.q += st.dq; st.rem += st.dr;
+                    if (st.rem >= st.dy) { st.rem -= st.dy; ++st.q; }
                 }
-                std::sort(cross, cross + n);
+                if (!mine) continue;
+                if (n == 2) { if (cross[1] < cross[0]) std::swap(cross[0], cross[1]); }
+                else std::sort(cross, cross + n);
                 uint16_t* dst = hi + size_t(yy) * W;
                 for (int k = 0; k + 1 < n; k += 2) {
                     const int xa = int(std::max<int64_t>(cross[k], cx0)), xb = int(std::min<int64_t>(cross[k + 1] + 1, cx1));
