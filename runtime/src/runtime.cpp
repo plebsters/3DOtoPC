@@ -202,6 +202,7 @@ void Runtime::load_patches() {
         const std::string key = line.substr(0, eq), val = line.substr(eq + 1);
         if (key == "on") g.on = std::atoi(val.c_str()) != 0;
         else if (key == "every") g.every = std::atoi(val.c_str()) != 0;
+        else if (key == "fps60") g.fps60 = std::atoi(val.c_str()) != 0;
         else if (key == "frame") g.from_frame = uint32_t(std::strtoul(val.c_str(), nullptr, 10));
         else if (key == "write" || key == "expect") {
             char* end = nullptr;
@@ -212,12 +213,48 @@ void Runtime::load_patches() {
             (key == "write" ? g.writes.back().bytes : g.writes.back().expect) = b;
         }
     }
-    for (auto& g : patches_)
-        log("patches.cfg: [%s] %s, %zu write(s)%s", g.name.c_str(), g.on ? "on" : "off", g.writes.size(), g.every ? ", every frame" : "");
+    for (auto& g : patches_) {
+        // A 60 fps patch is undone by writing its expected bytes back: every
+        // write needs them.
+        if (g.fps60)
+            for (auto& w : g.writes)
+                if (w.expect.size() < w.bytes.size()) { log("patches.cfg: [%s] left out: a 60 fps patch needs expect= for each write", g.name.c_str()); g.refused = true; break; }
+        log("patches.cfg: [%s] %s, %zu write(s)%s", g.name.c_str(), g.fps60 ? "60 fps switch" : g.on ? "on" : "off", g.writes.size(), g.every ? ", every frame" : "");
+    }
+}
+
+bool Runtime::has_fps60_patch() const {
+    for (auto& g : patches_) if (g.fps60 && g.on && !g.refused) return true;
+    return false;
 }
 
 void Runtime::apply_patches() {
     for (auto& g : patches_) {
+        // A 60 fps patch follows the switch by what is in memory (a save state
+        // may bring either version of the code): on, it is written where the
+        // game's own bytes are; off, the game's bytes go back where it is.
+        // Code loaded later is patched once it is there.
+        if (g.fps60) {
+            if (!g.on || g.refused || frames_ < g.from_frame) continue;
+            bool patched = true, original = true;
+            for (auto& w : g.writes) {
+                if (w.bytes.empty()) continue;
+                if (uint64_t(w.addr) + w.bytes.size() > kRamEnd) { patched = original = false; break; }
+                patched = patched && std::memcmp(&mem.ram[w.addr], w.bytes.data(), w.bytes.size()) == 0;
+                original = original && std::memcmp(&mem.ram[w.addr], w.expect.data(), w.bytes.size()) == 0;
+            }
+            if (fps60_on && !patched && original) {
+                for (auto& w : g.writes) if (!w.bytes.empty()) mem.write_block(w.addr, w.bytes.data(), uint32_t(w.bytes.size()));
+                log("patches.cfg: [%s] applied at frame %u", g.name.c_str(), frames_);
+            } else if (!fps60_on && patched) {
+                for (auto& w : g.writes) if (!w.bytes.empty()) mem.write_block(w.addr, w.expect.data(), uint32_t(w.bytes.size()));
+                log("patches.cfg: [%s] undone at frame %u", g.name.c_str(), frames_);
+            } else if (fps60_on && !patched && !original && !g.applied) {
+                log("patches.cfg: [%s] not applied yet: the bytes at %08X are not the expected ones (another release, or not loaded yet)", g.name.c_str(), g.writes.front().addr);
+                g.applied = true;             // said once
+            }
+            continue;
+        }
         if (!g.on || g.refused || frames_ < g.from_frame || (g.applied && !g.every)) continue;
         if (!g.applied) {
             for (auto& w : g.writes) {
@@ -681,6 +718,7 @@ int Runtime::run(Platform* platform) {
     const std::filesystem::path state_dir = std::filesystem::u8path(cfg.data_dir).parent_path() / "savestates";
     platform->state_folder(state_dir.u8string());
     platform->hd_pack(hd_ && hd_->has_pack());
+    platform->fps60_available(has_fps60_patch());
     // Save states, between frames: a key in the window (F5 save, F6 load, or the
     // pause menu), TDORT_STATE_SAVE / TDORT_STATE_LOAD=<frame>:<slot> (tests,
     // headless), or --resume at the start (slot 0: resume.state, which the
@@ -817,6 +855,19 @@ int Runtime::run(Platform* platform) {
             rewind_buf.push_back(std::move(snap));
         }
         mem.host_call = "a device completing at the frame start";
+        // The 60 fps switch (pause menu; TDORT_FPS60=1/0 for tests): only for a
+        // game whose patches.cfg has a 60 fps patch. On, the patch is applied and
+        // the console runs boost times faster (TDORT_FPS60_BOOST, default 4:
+        // Crash 'n Burn's races then draw every frame).
+        {
+            static const bool have = has_fps60_patch();
+            static const char* env = std::getenv("TDORT_FPS60");
+            static const double kBoost = [] { const char* e = std::getenv("TDORT_FPS60_BOOST"); return e ? std::clamp(std::atof(e), 1.0, 16.0) : 4.0; }();
+            const bool want = env ? std::atoi(env) != 0 : platform->fps60_wanted();
+            if (have && want != fps60_on) log("60 fps %s at frame %u", want ? "on" : "off", frames_);
+            fps60_on = have && want;
+            boost = fps60_on ? kBoost : 1.0;
+        }
         if (!patches_.empty()) apply_patches();
         if (os) {
             const uint32_t pad2 = platform->pad2();     // reads the controller, then says whether it is there
@@ -831,7 +882,8 @@ int Runtime::run(Platform* platform) {
         if (os && ++frames_ % 120 == 0 && (frames_ <= 120 * 30 || std::getenv("TDORT_AUDIO_STATUS")))
             log("%s", os->status_line(frames_).c_str());
         const uint64_t frame_start = cpu.cycles;
-        frame_start_cycles = frame_start; frame_cycles = per_frame;
+        const uint64_t per_frame_now = uint64_t(double(per_frame) * boost);   // more work a frame with the 60 fps switch
+        frame_start_cycles = frame_start; frame_cycles = per_frame_now;
         // Frames end on a fixed timeline. Work that runs past a frame's end (the
         // cel engine's drawing, which stalls the CPU until it finishes) comes off
         // the next frames instead of being forgotten: Escape from Monster Manor's
@@ -843,7 +895,7 @@ int Runtime::run(Platform* platform) {
         // (A jump of the clock, such as a save state loaded, starts the timeline again.)
         if (old_budget || frame_end == 0 || frame_start > frame_end + 300 * per_frame || frame_start + 300 * per_frame < frame_end)
             frame_end = frame_start;
-        frame_end += per_frame;
+        frame_end += per_frame_now;
         if (cpu.cycles < frame_end) run_for(frame_end - cpu.cycles);
         // Time passes while the game waits for the vertical blank, just as the
         // real clock keeps running while the CPU idles. Without this the clock
@@ -851,9 +903,13 @@ int Runtime::run(Platform* platform) {
         // so a game that mostly waits saw seconds take minutes: Jurassic Park
         // Interactive held its "3 seconds" copyright screen forever.
         static uint64_t used_sum = 0;
-        used_sum += std::min<uint64_t>(cpu.cycles - frame_start, per_frame);
+        used_sum += std::min<uint64_t>(cpu.cycles - frame_start, per_frame_now);
         if (cpu.cycles < frame_end) cpu.cycles = frame_end;
         else ++busy_frames;          // the game used the whole frame: it runs as fast as the CPU allows
+        if (boost != 1.0) {          // the extra cycles were work, not time: the game's clock leaves them out
+            const uint64_t spent = cpu.cycles - frame_start;
+            clock_extra += spent - uint64_t(double(spent) / boost);
+        }
         if (speed_trace && frames_ % 120 == 0) {
             log("speed: %u of the last 120 frames used all the CPU; average load %.0f%%", busy_frames, 100.0 * double(used_sum) / double(per_frame * 120));
             busy_frames = 0; used_sum = 0;

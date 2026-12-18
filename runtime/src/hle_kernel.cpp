@@ -120,7 +120,7 @@ void Portfolio::stub(const std::string& name, uint32_t result) {
     c.r[0] = result;
 }
 
-uint64_t Portfolio::usec() const { return c.cycles * 1000000ull / rt.cfg.cpu_hz; }
+uint64_t Portfolio::usec() const { return rt.clock_cycles(c.cycles) * 1000000ull / rt.cfg.cpu_hz; }   // real time, also with the 60 fps switch
 uint32_t Portfolio::field_us() const { return (1000000u + rt.cfg.refresh_hz / 2) / rt.cfg.refresh_hz; }   // 16667 (NTSC) or 20000 (PAL)
 
 // ============================================================================

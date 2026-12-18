@@ -542,7 +542,7 @@ it keeps a snapshot of the machine every quarter second, packed to about 1 MB by
 runs of zero bytes, so 20 seconds take about 100 MB of memory). A key or trigger
 given to a 3DO button in `controls.cfg` is that button instead.
 
-Rewind and save states (version 12) keep everything the OS replacement holds for a game.
+Rewind and save states (version 13) keep everything the OS replacement holds for a game.
 Version 11 left out each screen's display averaging (below): Road Rash turns it on once at
 start, so its movies came back with their dither after a load. States from version 10 on
 still load after an update: the parts added since are skipped and keep what this run of the
@@ -570,6 +570,8 @@ background: pause / keep running*; `TDORT_OLD_BACKGROUND=1` always keeps running
 pause menu has a **Volume** setting (both kept in `display.cfg`). **Smoothing** (pause menu,
 kept there too) turns off the smoothing of movies, video and the console's display blending
 (below), for players who prefer sharp pixels everywhere.
+**60 fps** (pause menu, for a game with a 60 fps patch; kept for that game) gives it a
+higher frame rate with a faster console: see [Patches and cheats](#patches-and-cheats-patchescfg).
 
 **Save slot pictures:** each save state also keeps a small picture (`slotN.thumb`), shown
 beside Save / Load state in the pause menu.
@@ -786,8 +788,20 @@ write=0012AB40 E3A00009     # bytes to write (hex), at a hex address
 
 `expect` keeps a patch made for one release of a disc off another. Patched code runs through
 the interpreter where it no longer matches the translation. `tdort.log` says which patches
-were applied or left out. No patches come with 3DO to PC yet; each needs working out for its
-game.
+were applied or left out.
+
+**60 fps.** A section with `fps60=1` belongs to the pause menu's **60 fps** switch instead of
+`on=`: it is applied while the switch is on and undone (its `expect` bytes written back, so
+each write needs one) while it is off, also after loading a save state made either way. The
+switch also runs the console four times faster (four times the CPU clocks a frame, so the cel
+engine's drawing takes a quarter of the time), while the clock the game reads (timers,
+`SampleSystemTime`) keeps real time. The switch shows only for a game with a 60 fps patch, is
+off by default and is kept for that game (`fps60.cfg` next to it). The converter adds the
+patches it knows to a game's `patches.cfg` when the program holds the bytes they expect:
+
+| Game | Patch | Result |
+|---|---|---|
+| Crash 'n Burn | 60 fps races | races draw every refresh (60 a second, 20 on the console); the physics follow elapsed time, so the race is not faster |
 
 ### Save states
 
@@ -934,6 +948,9 @@ Environment variables:
 | `TDORT_OLD_GFX_RULES=1` | graphics calls skip the console's checks: drawing into, displaying or changing a screen or bitmap the task neither owns nor opened; Add/RemoveScreenGroup always succeed; pixels are bounded by the whole bitmap rather than the clip window; SetCEControl stores nothing |
 | `TDORT_OLD_GFX_PRIMS=1` | FillRect plots the rectangle directly instead of drawing it as a cel, as the console does (a rectangle given right to left drew nothing) |
 | `TDORT_OLD_STREAM_WAIT=1` | disk stream reads (ReadDiskStream) take no time, as before, instead of waiting for the drive |
+| `TDORT_FPS60=1` / `=0` | the 60 fps switch on or off, whatever the pause menu says (tests) |
+| `TDORT_FPS60_BOOST=4` | how many times faster the console runs with the 60 fps switch (1-16; default 4) |
+| `TDO_OLD_NO_KNOWN_PATCHES=1` | (converting) known patches are not added to `patches.cfg`, as before |
 | `TDORT_OLD_STREAM_FILE=1` | a disk stream's file field (`st_OpenFile`) is left 0, as before, instead of holding the open file (Theo the Dinosaur's reads then fail) |
 | `TDORT_OLD_NO_ACCESS=1` | no stand-in for Access, the OS's dialog server: a game looking for the "access" port doesn't find it, as before |
 | `TDORT_OLD_REPORT_NOTES=1` | the diagnosis verdict's "Log problems" also lists missing save files and, for a game waiting for input, failed AllocMem calls |
@@ -1586,6 +1603,14 @@ Fixes found by running games (each a difference from the real OS):
   Only the scripts' aliases were known here. The six are now there, and a game or script
   can still redefine them. Carrier plays its Panasonic logo movie and goes on into the
   game. `TDORT_OLD_SYSTEM_ALIASES=1` leaves them undefined.
+* 60 fps: Crash 'n Burn's races draw a picture every third refresh on the console (20 a
+  second; 15 standing still), as fast as its CPU and cel engine allow, and never more often
+  than every second refresh: the race loop waits until a number of refreshes computed from
+  a target rate have passed, 2 or more. A patch makes that 1, and the pause menu's 60 fps
+  switch applies it and runs the console four times faster with the clock kept to real time
+  (see Patches and cheats): 60 pictures a second, the cars where they would be at 20. Save
+  states are version 13 (the clock's correction), 10 and up still load. The converter adds
+  the patch to Crash 'n Burn's `patches.cfg`.
 * Theo the Dinosaur (a Macromedia Director player) quit at start, in two ways. It reads its
   resources (`launchme.Asset`) by opening a disk stream and making its own read requests to
   the stream's file (`st_OpenFile`, the Stream's first word); that was 0, every request was
@@ -2006,7 +2031,7 @@ against the local game builds before release.
 1. Speed model: per-call OS costs, disc seek time (instruction, drawing, OS call and drive timing are done).
 2. Cinepak / streaming-movie library, DSP effects, more input devices.
 3. Recompiler optimizations: direct block chaining, register caching, jump-table recovery.
-4. Per-game patches for widescreen and 60 fps (the patches.cfg mechanism and button remapping are done; the patches themselves need working out game by game), and an Xbox UWP platform layer.
+4. Per-game patches for widescreen and 60 fps (the patches.cfg mechanism, button remapping and the 60 fps switch are done, with Crash 'n Burn's 60 fps patch; the others need working out game by game), and an Xbox UWP platform layer.
 5. Picture: (done: 2x-4x internal resolution, F12; the Direct3D 11 presenter; Sharp smooth and
    CRT looks) texture filtering for the finer picture, xBR and FSR 1 scaling, and driver frame
    generation (NVIDIA Smooth Motion, AMD AFMF).

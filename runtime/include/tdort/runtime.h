@@ -88,6 +88,18 @@ public:
     void run_for(uint64_t cycles);          // execute ~cycles worth of guest code
     void request_vblank_wait() { vblank_wait_ = true; }
     uint64_t frame_start_cycles = 0, frame_cycles = 1;   // this frame's start and length in CPU cycles
+    // The 60 fps switch (a game with fps60 patches, see patches.cfg): the console
+    // runs boost times faster (boost x the CPU clocks a frame, so the cel engine's
+    // drawing costs a boost-th of a frame too), and the clock the game reads
+    // (timers, SampleSystemTime) still keeps real time: clock_extra counts the
+    // cycles given beyond it, and clock_cycles() takes them off.
+    double boost = 1.0;
+    uint64_t clock_extra = 0;
+    uint64_t clock_cycles(uint64_t c) const {
+        if (boost == 1.0 || c < frame_start_cycles) return c - clock_extra;
+        return frame_start_cycles - clock_extra + uint64_t(double(c - frame_start_cycles) / boost);
+    }
+    bool fps60_on = false;                // the 60 fps switch, this frame
 
     // Save states (savestate.cpp): the whole machine between two frames.
     bool save_state(const std::string& path, std::string& err);
@@ -186,6 +198,7 @@ private:
     struct GamePatch {
         std::string name;
         bool on = true, every = false, applied = false, refused = false;
+        bool fps60 = false;               // part of the 60 fps switch: applied while it is on, undone when off
         uint32_t from_frame = 1;
         std::vector<PatchWrite> writes;
     };
@@ -193,6 +206,8 @@ private:
     std::unique_ptr<HdTextures> hd_;      // HD texture pack (hd_textures.h)
     void load_patches();
     void apply_patches();
+public:
+    bool has_fps60_patch() const;
 };
 
 

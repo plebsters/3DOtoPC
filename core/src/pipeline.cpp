@@ -454,6 +454,39 @@ int convert(const tdo_convert_options& opt, const Ctx& cx) {
         gc << "converter=" << TDO_BUILD_ID << "\n";
         if (pal) cx.info("PAL disc: the game will run at 50 Hz");
     }
+    // 5c. Known patches: patches worked out for a game (60 fps, see the
+    // runtime's patches.cfg) go into its patches.cfg when the program holds the
+    // bytes they expect (so another release of the disc gets none). A section
+    // already in the file is left as it is.
+    {
+        struct Known { const char* name; const char* text; uint32_t addr; std::vector<uint8_t> expect; };
+        static const std::vector<Known> known = {
+            // Crash 'n Burn: a race waits for the screen until a computed number of
+            // refreshes have passed since its last picture (2 or more); the patch
+            // makes it 1, so with the faster console the switch gives it, each
+            // refresh gets a new picture. The physics run on elapsed time.
+            {"60 fps races (Crash 'n Burn)",
+             "fps60=1\nexpect=00000CE0 E0597000 4A000001\nwrite=00000CE0 E3A07001 EA00000D\n",
+             0x00000CE0, {0xE0, 0x59, 0x70, 0x00, 0x4A, 0x00, 0x00, 0x01}},
+        };
+        static const bool old_known = std::getenv("TDO_OLD_NO_KNOWN_PATCHES") != nullptr;   // as before: none written
+        std::string existing;
+        {
+            std::ifstream pf(out / "patches.cfg");
+            existing.assign(std::istreambuf_iterator<char>(pf), std::istreambuf_iterator<char>());
+        }
+        for (const Known& k : known) {
+            if (old_known || k.addr < img.image_base) continue;
+            const uint64_t off = uint64_t(k.addr - img.image_base);
+            if (off + k.expect.size() > img.bytes.size() || std::memcmp(&img.bytes[off], k.expect.data(), k.expect.size()) != 0) continue;
+            if (existing.find("[" + std::string(k.name) + "]") != std::string::npos) continue;
+            std::ofstream pf(out / "patches.cfg", std::ios::app);
+            if (existing.empty()) pf << "# Patches and cheats for this game (see the README, \"Patches and cheats\").\n";
+            pf << "\n[" << k.name << "]\n" << k.text;
+            existing += std::string("[") + k.name + "]";
+            cx.info(std::string("patch added to patches.cfg: ") + k.name + " (the pause menu's 60 fps switches it on)");
+        }
+    }
     // 5a. Other programs on the disc(s): anything else in AIF format (movie
     // players, front ends, game parts loaded with LoadProgram / LoadCode).
     // Each is translated too and runs natively wherever the game loads it.

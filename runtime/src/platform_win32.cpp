@@ -298,11 +298,33 @@ struct Win32Platform : Platform {
     // Esc, or Back+Start on the controller: the game stops (paused()) and a menu
     // shows everything the F-keys do, so a controller alone can reach it all.
     // Keyboard: arrows, Enter / Space, Esc. Controller: D-pad or stick, A, B.
-    enum MenuItem { MResume, MSave, MLoad, MButtons, MFull, MShape, MLook, MDetail, MHd, MSmooth, MVolume, MBackground, MDisc, MQuit, kMenuItems };
+    enum MenuItem { MResume, MSave, MLoad, MButtons, MFull, MShape, MLook, MDetail, MHd, MSmooth, MFps60, MVolume, MBackground, MDisc, MQuit, kMenuItems };
     bool hd_have = false, hd_on = true;    // HD texture pack: the game has one; the player wants it
     void hd_pack(bool present) override { hd_have = present; }
     bool hd_wanted() override { return hd_on; }
     bool smooth_wanted() override { return smooth; }
+    // 60 fps (a game with a 60 fps patch in patches.cfg): kept for this game only,
+    // in fps60.cfg next to it.
+    bool fps60_have = false, fps60_on = false;
+    static std::wstring fps60_path() {
+        wchar_t buf[MAX_PATH];
+        const DWORD n = GetModuleFileNameW(nullptr, buf, MAX_PATH);
+        std::wstring exe(buf, n);
+        const size_t k = exe.find_last_of(L"\\/");
+        return (k == std::wstring::npos ? std::wstring(L".") : exe.substr(0, k)) + L"\\fps60.cfg";
+    }
+    void fps60_available(bool yes) override {
+        fps60_have = yes;
+        if (FILE* f = _wfopen(fps60_path().c_str(), L"r")) {
+            int v = 0;
+            if (std::fscanf(f, "fps60=%d", &v) == 1) fps60_on = v != 0;
+            std::fclose(f);
+        }
+    }
+    bool fps60_wanted() override { return fps60_have && fps60_on; }
+    void fps60_save() {
+        if (FILE* f = _wfopen(fps60_path().c_str(), L"w")) { std::fprintf(f, "fps60=%d\n", fps60_on ? 1 : 0); std::fclose(f); }
+    }
     bool menu_open = false;
     int menu_sel = 0;
     std::string menu_note;                 // last result (saved, loaded), shown under the menu
@@ -448,6 +470,7 @@ struct Win32Platform : Platform {
         t += line(MDetail, "Detail\t" + std::to_string(detail) + "\xC3\x97");
         t += line(MHd, std::string("HD textures\t") + (!hd_have ? "none for this game" : hd_on ? (detail > 1 ? "on" : "on (at Detail 2\xC3\x97 or more)") : "off"));
         t += line(MSmooth, std::string("Smoothing\t") + (smooth ? "on (movies, video)" : "off (sharp pixels)"));
+        t += line(MFps60, std::string("60 fps\t") + (!fps60_have ? "none for this game" : fps60_on ? "on (patched, faster console)" : "off (as the console)"));
         t += line(MVolume, "Volume\t" + std::to_string(volume) + "%");
         t += line(MBackground, std::string("In the background\t") + (bg_pause ? "pause" : "keep running"));
         t += line(MDisc, "Next disc");
@@ -478,6 +501,7 @@ struct Win32Platform : Platform {
         case MHd: if (hd_have) hd_on = !hd_on; break;
         case MBackground: bg_pause = !bg_pause; save_settings(); break;
         case MSmooth: smooth = !smooth; save_settings(); break;
+        case MFps60: if (fps60_have) { fps60_on = !fps60_on; fps60_save(); } break;
         default: return;
         }
         menu_note.clear();

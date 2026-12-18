@@ -168,6 +168,7 @@ struct StateIO {
         if (!a.saving) std::fill(rt.mem.dirty_call.begin(), rt.mem.dirty_call.end(), nullptr);
         a(rt.modules_);
         a(rt.hle_code_lo_); a(rt.hle_code_hi_); a(rt.hle_heap_); a(rt.hle_heap_end_);
+        if (a.saving || a.version >= 13) a(rt.clock_extra);   // 13
         a(rt.retry_pc); a(rt.frames_); a(rt.vblank_wait_); a(rt.entered_); a(rt.entry_);
         a(rt.screen_hash_); a(rt.screen_change_frame_); a(rt.io_seen_);
         io(a, *rt.os); io(a, *rt.audio); io(a, *rt.gfx);
@@ -179,7 +180,7 @@ template <class T> void StateAr::io_struct(T& v) { StateIO::io(*this, v); }
 // File layout: magic, version, the game's LaunchMe hash, the frame, then the data.
 static constexpr char kMagic[8] = {'3', 'D', 'O', 'S', 'T', 'A', 'T', 'E'};
 static constexpr uint32_t kOldestVersion = 10;   // the oldest that still loads
-static constexpr uint32_t kVersion = 12;  // 9: second control pad; 10: tasks' opened items; 11: listeners' settings; 12: display averaging
+static constexpr uint32_t kVersion = 13;  // 9: second control pad; 10: tasks' opened items; 11: listeners' settings; 12: display averaging; 13: the 60 fps clock
 
 static uint64_t checksum(const uint8_t* p, size_t n) {
     uint64_t h = 1469598103934665603ull;
