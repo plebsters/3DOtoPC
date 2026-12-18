@@ -20,7 +20,12 @@
 // Sampling takes the nearest texel (a replacement 4x the cel's size at Detail
 // 4x is about one texel a pixel); TDORT_HD_BILINEAR=1 blends four.
 #pragma once
+#include <atomic>
+#include <condition_variable>
 #include <cstdint>
+#include <deque>
+#include <mutex>
+#include <thread>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -48,6 +53,10 @@ struct HdTex {
 
 class HdTextures {
 public:
+    ~HdTextures();
+    // Pictures being saved are compressed and written on a thread of their own;
+    // this waits until every one handed over is on disk (before the totals are logged).
+    void flush();
     // The game's folder (the one holding data\). Finds the pack and whether to dump.
     void set_folder(const std::string& game_dir);
     bool has_pack() const { return !pack_.empty(); }
@@ -89,8 +98,9 @@ public:
     void video_dump(uint64_t key, const std::vector<uint32_t>& argb, int w, int h, bool screen = false);
     std::shared_ptr<const HdTex> find_video(uint64_t key, bool screen = false);
     bool has_video_pack(bool screen = false) const { return !video_pack_[screen].empty(); }
-    uint64_t video_dumped = 0, video_hd = 0, video_plain = 0;
-    uint64_t screen_dumped = 0, screen_hd = 0, screen_plain = 0;
+    std::atomic<uint64_t> video_dumped{0}, screen_dumped{0};
+    uint64_t video_hd = 0, video_plain = 0;
+    uint64_t screen_hd = 0, screen_plain = 0;
 
 private:
     struct Missing { int w = 0, h = 0; uint64_t count = 0; };
@@ -106,7 +116,17 @@ private:
     std::unordered_map<uint64_t, Rows> pack_rows_, dump_rows_;          // picture -> its rows
     std::unordered_multimap<uint64_t, std::pair<uint64_t, int>> pack_row_at_, dump_row_at_;   // row -> (picture, row number)
     void index_rows(const std::string& folder, bool pack);
-    size_t dumped_count_ = 0;
+    std::atomic<size_t> dumped_count_{0};
+    // The writer: PNGs to save, in order (kind 0: a picture, 1: a video frame, 2: a screen).
+    struct SaveJob { std::string path; std::vector<uint32_t> argb; int w = 0, h = 0, kind = 0; };
+    void save_png(std::string path, const std::vector<uint32_t>& argb, int w, int h, int kind);
+    void writer_loop();
+    std::mutex save_m_;
+    std::condition_variable save_cv_, save_done_;
+    std::deque<SaveJob> save_q_;
+    int save_busy_ = 0;
+    bool save_quit_ = false;
+    std::thread writer_;
     // [0] cels, [1] whole screens
     std::unordered_set<uint64_t> video_pack_[2], video_seen_[2];
     std::unordered_map<uint64_t, std::shared_ptr<const HdTex>> video_loaded_[2];

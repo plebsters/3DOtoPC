@@ -957,6 +957,7 @@ Environment variables:
 | `TDORT_FPS60_ADAPT=0` / `=1` | the 60 fps switch's speed-up fixed (as first made) / following the PC's frame time also headless (by default it follows in a window only) |
 | `TDORT_OLD_HI_CAP=1` | at most 6 workers draw the finer picture, as before (now one per CPU thread but one, up to 12) |
 | `TDORT_OLD_FRAME_THREADS=1` | the finer picture's colour conversion, shrinking and movie smoothing start and join new threads every frame, as before (now helper threads kept for the run) |
+| `TDORT_OLD_DUMP_SYNC=1` | collected pictures (and video frames) are compressed and saved on the game's thread, as before (now on a thread of their own) |
 | `TDORT_OLD_QUAD_DIVIDE=1` | at 2-4x, a turned or skewed texel's edges worked out with a division per row, as before (the same pixels, slower) |
 | `TDO_OLD_NO_KNOWN_PATCHES=1` | (converting) known patches are not added to `patches.cfg`, as before |
 | `TDORT_OLD_STREAM_FILE=1` | a disk stream's file field (`st_OpenFile`) is left 0, as before, instead of holding the open file (Theo the Dinosaur's reads then fail) |
@@ -1621,7 +1622,10 @@ Fixes found by running games (each a difference from the real OS):
   down: the speed-up now follows the PC's frame time (fewer pictures, never a slower race),
   and turned texels at 2-4x step their edges without a division per row (about 4% faster,
   the same pixels). The finer picture is drawn by up to 12 workers (was 6; a 20-core PC had
-  most idle), and the per-frame helper threads are kept instead of started every frame. Save
+  most idle), and the per-frame helper threads are kept instead of started every frame. A run that
+  was also collecting pictures (16,949 new in one race session) had frames of 60-120 ms while
+  each new picture was compressed and saved mid-frame: they are saved on a thread of their
+  own now (the same files; the worst frame in a test went from 552 ms to 22 ms). Save
   states are version 13 (the clock's correction), 10 and up still load. The converter adds
   the patch to Crash 'n Burn's `patches.cfg`.
 * Theo the Dinosaur (a Macromedia Director player) quit at start, in two ways. It reads its

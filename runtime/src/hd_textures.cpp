@@ -192,9 +192,66 @@ void HdTextures::dump(uint64_t key, const std::vector<uint32_t>& argb, int w, in
         write_colours(fs::u8path(stem + ".plut"), colours, n);
         dumped_colours_[key].assign(colours, colours + n);
     }
-    const std::vector<uint8_t> png = png_encode(argb.data(), w, h, true);
-    std::ofstream f(fs::u8path(stem + ".png"), std::ios::binary);
-    if (f.write(reinterpret_cast<const char*>(png.data()), std::streamsize(png.size()))) ++dumped_count_;
+    save_png(stem + ".png", argb, w, h, 0);
+}
+
+// Collecting pictures compressed and wrote each new one in the middle of drawing
+// the frame: Crash 'n Burn with the 60 fps switch had frames of 60-120 ms while a
+// race's pictures were first seen (16,949 in one run), and the switch backed off.
+// A thread of its own does it now; the game hands over a copy and goes on (and
+// waits only when hundreds are still waiting). TDORT_OLD_DUMP_SYNC=1: as before.
+void HdTextures::save_png(std::string path, const std::vector<uint32_t>& argb, int w, int h, int kind) {
+    static const bool old_sync = std::getenv("TDORT_OLD_DUMP_SYNC") != nullptr;
+    auto count = [this](int k) {
+        if (k == 0) ++dumped_count_; else if (k == 1) ++video_dumped; else ++screen_dumped;
+    };
+    if (old_sync) {
+        const std::vector<uint8_t> png = png_encode(argb.data(), w, h, true);
+        std::ofstream f(fs::u8path(path), std::ios::binary);
+        if (f.write(reinterpret_cast<const char*>(png.data()), std::streamsize(png.size()))) count(kind);
+        return;
+    }
+    std::unique_lock<std::mutex> lk(save_m_);
+    if (!writer_.joinable()) writer_ = std::thread([this] { writer_loop(); });
+    save_done_.wait(lk, [&] { return save_q_.size() < 512; });
+    save_q_.push_back(SaveJob{std::move(path), argb, w, h, kind});
+    lk.unlock();
+    save_cv_.notify_one();
+}
+
+void HdTextures::writer_loop() {
+    std::unique_lock<std::mutex> lk(save_m_);
+    for (;;) {
+        save_cv_.wait(lk, [&] { return save_quit_ || !save_q_.empty(); });
+        if (save_q_.empty()) return;                 // quitting, all saved
+        SaveJob j = std::move(save_q_.front());
+        save_q_.pop_front();
+        ++save_busy_;
+        lk.unlock();
+        save_done_.notify_all();
+        const std::vector<uint8_t> png = png_encode(j.argb.data(), j.w, j.h, true);
+        std::ofstream f(fs::u8path(j.path), std::ios::binary);
+        const bool ok = bool(f.write(reinterpret_cast<const char*>(png.data()), std::streamsize(png.size())));
+        f.close();
+        lk.lock();
+        --save_busy_;
+        if (ok) { if (j.kind == 0) ++dumped_count_; else if (j.kind == 1) ++video_dumped; else ++screen_dumped; }
+        save_done_.notify_all();
+    }
+}
+
+void HdTextures::flush() {
+    std::unique_lock<std::mutex> lk(save_m_);
+    save_done_.wait(lk, [&] { return save_q_.empty() && save_busy_ == 0; });
+}
+
+HdTextures::~HdTextures() {
+    {
+        std::lock_guard<std::mutex> lk(save_m_);
+        save_quit_ = true;
+    }
+    save_cv_.notify_all();
+    if (writer_.joinable()) writer_.join();          // what was handed over is still saved
 }
 
 const std::vector<uint16_t>* HdTextures::dumped_colours(uint64_t key) {
@@ -220,9 +277,7 @@ void HdTextures::video_dump(uint64_t key, const std::vector<uint32_t>& argb, int
     const fs::path dir = video_dir(dir_, screen) / "dump";
     std::error_code ec;
     if (!video_dir_made_[screen]) { fs::create_directories(dir, ec); video_dir_made_[screen] = true; }
-    const std::vector<uint8_t> png = png_encode(argb.data(), w, h, true);
-    std::ofstream f(dir / fs::u8path(hd_key_name(key) + ".png"), std::ios::binary);
-    if (f.write(reinterpret_cast<const char*>(png.data()), std::streamsize(png.size()))) ++(screen ? screen_dumped : video_dumped);
+    save_png((dir / fs::u8path(hd_key_name(key) + ".png")).u8string(), argb, w, h, screen ? 2 : 1);
 }
 
 std::shared_ptr<const HdTex> HdTextures::find_video(uint64_t key, bool screen) {

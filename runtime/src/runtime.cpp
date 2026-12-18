@@ -995,6 +995,7 @@ int Runtime::run(Platform* platform) {
             (unsigned long long)gfx->smooth_frames, (unsigned long long)(gfx->smooth_pixels / gfx->smooth_frames));
     if (gfx && gfx->video_cels)
         log("Video cels (not collected or listed as missing): %llu (at %llu addresses)", (unsigned long long)gfx->video_cels, (unsigned long long)gfx->video_addrs);
+    if (hd_) hd_->flush();               // pictures still being saved
     if (hd_ && hd_->video_dumped)
         log("Video frames saved to textures\\video\\dump\\: %llu", (unsigned long long)hd_->video_dumped);
     if (hd_ && hd_->screen_dumped)
