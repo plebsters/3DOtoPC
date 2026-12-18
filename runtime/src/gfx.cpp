@@ -13,9 +13,73 @@
 #include <condition_variable>
 #include <deque>
 #include <mutex>
+#include <functional>
 #include <thread>
 
 namespace tdort {
+
+namespace {
+// Runs f(0) .. f(n-1) at once: f(0) on the calling thread, the rest on helper
+// threads kept for the whole run. The finer picture's colour conversion, its
+// shrinking and the smoothing of movies each started and joined up to four
+// threads every frame; with the 60 fps switch that is three times as often,
+// and starting a thread costs a good deal more on Windows than here.
+// TDORT_OLD_FRAME_THREADS=1: new threads every time, as before.
+class FrameBands {
+public:
+    static void run(int n, const std::function<void(int)>& f) {
+        if (n <= 0) return;
+        if (n == 1) { f(0); return; }
+        static const bool old = std::getenv("TDORT_OLD_FRAME_THREADS") != nullptr;
+        if (old) {
+            std::vector<std::thread> th;
+            for (int i = 1; i < n; ++i) th.emplace_back(f, i);
+            f(0);
+            for (auto& t : th) t.join();
+            return;
+        }
+        get().go(n, f);
+    }
+    ~FrameBands() {
+        { std::lock_guard<std::mutex> lk(m_); quit_ = true; }
+        cv_.notify_all();
+        for (auto& t : th_) t.join();
+    }
+private:
+    static FrameBands& get() { static FrameBands b; return b; }
+    void go(int n, const std::function<void(int)>& f) {
+        std::lock_guard<std::mutex> one(busy_);          // one batch at a time
+        std::unique_lock<std::mutex> lk(m_);
+        while (int(th_.size()) < n - 1) th_.emplace_back([this] { loop(); });
+        job_ = &f; next_ = 1; n_ = n; pending_ = n - 1;
+        lk.unlock();
+        cv_.notify_all();
+        f(0);
+        lk.lock();
+        done_.wait(lk, [&] { return pending_ == 0; });
+        job_ = nullptr; n_ = 0;
+    }
+    void loop() {
+        std::unique_lock<std::mutex> lk(m_);
+        for (;;) {
+            cv_.wait(lk, [&] { return quit_ || next_ < n_; });
+            if (quit_) return;
+            const int i = next_++;
+            const std::function<void(int)>* f = job_;
+            lk.unlock();
+            (*f)(i);
+            lk.lock();
+            if (--pending_ == 0) done_.notify_one();
+        }
+    }
+    std::mutex m_, busy_;
+    std::condition_variable cv_, done_;
+    std::vector<std::thread> th_;
+    const std::function<void(int)>* job_ = nullptr;
+    int next_ = 0, n_ = 0, pending_ = 0;
+    bool quit_ = false;
+};
+}  // namespace
 
 // CCB flag bits
 enum : uint32_t {
@@ -245,13 +309,7 @@ const uint32_t* Gfx::scan_out_resized() {
             area_resize(&hi_wide_[size_t(i0) * VW], VW, i1 - i0, part.data(), kWidth * s, o1 - o0);
             std::copy(part.begin(), part.end(), hi_frame_.begin() + long(o0) * kWidth * s);
         };
-        if (nt <= 1) band(0);
-        else {
-            std::vector<std::thread> th;
-            for (int b = 1; b < nt; ++b) th.emplace_back(band, b);
-            band(0);
-            for (auto& t : th) t.join();
-        }
+        FrameBands::run(nt, band);
         return frame_.data();
     }
     // No finer picture: the 1x picture enlarged.
@@ -305,13 +363,7 @@ void Gfx::scale_up(int k, int lines) {
         };
         // Split over a few threads when the picture is big (3x, 4x).
         const int nt = size_t(W) * size_t(hl) >= 600000 ? std::clamp(int(std::thread::hardware_concurrency()), 1, 4) : 1;
-        if (nt <= 1) rows(0, hl);
-        else {
-            std::vector<std::thread> helpers;
-            for (int i = 1; i < nt; ++i) helpers.emplace_back(rows, hl * i / nt, hl * (i + 1) / nt);
-            rows(0, hl / nt);
-            for (auto& t : helpers) t.join();
-        }
+        FrameBands::run(nt, [&](int i) { rows(hl * i / nt, hl * (i + 1) / nt); });
         std::fill(hi_frame_.begin() + long(hl) * W, hi_frame_.end(), 0u);
     } else {                          // nothing drawn by cels: the 1x picture, enlarged
         // A movie the game decodes straight into the screen (Killing Time's EZFlix intro:
@@ -466,9 +518,7 @@ void Gfx::smooth_xrgb(const uint32_t* in, int w, int h, int s, uint32_t* out) {
     const int nt = std::clamp(int(std::thread::hardware_concurrency()), 1, 4);
     auto run = [&](auto f, int n) {
         if (nt <= 1) { f(0, n); return; }
-        std::vector<std::thread> th;
-        for (int i = 0; i < nt; ++i) th.emplace_back(f, n * i / nt, n * (i + 1) / nt);
-        for (auto& t : th) t.join();
+        FrameBands::run(nt, [&](int i) { f(n * i / nt, n * (i + 1) / nt); });
     };
     run(across, h);
     run(down, h * s);
@@ -657,12 +707,10 @@ void Gfx::sync(Shadow& sh) {
         const int bands = std::clamp(int(std::thread::hardware_concurrency()), 1, 4);
         const int rows = by1 - by0;
         if (bands > 1 && rows >= 32) {
-            std::vector<std::thread> th;
-            for (int b = 0; b < bands; ++b) {
+            FrameBands::run(bands, [&](int b) {
                 const int ya = by0 + rows * b / bands, yb = by0 + rows * (b + 1) / bands;
-                if (ya < yb) th.emplace_back([&, ya, yb] { smooth_area(m, sh.ref.data(), sh.w, sh.h, s, sh.hi.data(), bx0, ya, bx1, yb, avg_); });
-            }
-            for (auto& t : th) t.join();
+                if (ya < yb) smooth_area(m, sh.ref.data(), sh.w, sh.h, s, sh.hi.data(), bx0, ya, bx1, yb, avg_);
+            });
         } else {
             smooth_area(m, sh.ref.data(), sh.w, sh.h, s, sh.hi.data(), bx0, by0, bx1, by1, avg_);
         }
@@ -1186,7 +1234,11 @@ struct Gfx::HiPool {
     uint16_t* p_hi = nullptr; int p_W = 0, p_H = 0;
 
     HiPool() {
-        int n = std::clamp(int(std::thread::hardware_concurrency()) - 1, 0, 6);
+        // One worker per CPU thread but one, up to 12: a 20-core PC (i7-14700,
+        // 28 threads) drew the 4x picture with 6 and had the rest idle, and with
+        // 60 fps on the drawing triples. TDORT_OLD_HI_CAP=1: at most 6, as before.
+        static const bool old_cap = std::getenv("TDORT_OLD_HI_CAP") != nullptr;
+        int n = std::clamp(int(std::thread::hardware_concurrency()) - 1, 0, old_cap ? 6 : 12);
         if (const char* e = std::getenv("TDORT_HI_THREADS")) n = std::clamp(std::atoi(e), 0, 16);
         T = n;
         next.assign(size_t(n), 0);
@@ -1290,12 +1342,17 @@ uint16_t Gfx::fb_read(const CelTarget& t, int x, int y) const {
 // each cel write to it (the cel's flags, PLUT pointer and the value).
 static uint32_t g_pixel_who = [] { const char* e = std::getenv("TDORT_PIXEL_WHO"); return e ? uint32_t(std::strtoul(e, nullptr, 16)) : 0u; }();
 
+// TDORT_PIXEL_WHO's report, kept out of fb_write so that (called for every
+// pixel) stays small enough to be inlined.
+void Gfx::pixel_who(uint32_t a, uint16_t v) const {
+    std::fprintf(stderr, "pixel %08X <- %04X by cel fl=%08X pre0=%08X pixc=%08X plut[0..3]=%04X %04X %04X %04X\n", a, v, r_.flags, r_.pre0,
+                 r_.pixc, r_.plut[0], r_.plut[1], r_.plut[2], r_.plut[3]);
+}
+
 void Gfx::fb_write(const CelTarget& t, int x, int y, uint16_t v) {
     uint32_t a = t.buffer + uint32_t(((y >> 1) * t.width + x) * 4 + ((y & 1) ? 2 : 0));
     if (a >= kRamEnd - 1) return;   // also catches addresses that wrap past 4 GB
-    if (g_pixel_who && a == g_pixel_who)
-        std::fprintf(stderr, "pixel %08X <- %04X by cel fl=%08X pre0=%08X pixc=%08X plut[0..3]=%04X %04X %04X %04X\n", a, v, r_.flags, r_.pre0,
-                     r_.pixc, r_.plut[0], r_.plut[1], r_.plut[2], r_.plut[3]);
+    if (g_pixel_who && a == g_pixel_who) pixel_who(a, v);
     mem_.ram[a] = uint8_t(v >> 8);
     mem_.ram[a + 1] = uint8_t(v);
     if (cur_ >= 0) {

@@ -143,6 +143,7 @@ private:
 
     uint16_t fb_read(const CelTarget& t, int x, int y) const;
     void     fb_write(const CelTarget& t, int x, int y, uint16_t v);
+    void     pixel_who(uint32_t a, uint16_t v) const;
 
     const uint32_t* scan_out_resized();   // a screen not 320 wide or taller than 240 lines
 

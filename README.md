@@ -955,6 +955,8 @@ Environment variables:
 | `TDORT_FPS60=1` / `=0` | the 60 fps switch on or off, whatever the pause menu says (tests) |
 | `TDORT_FPS60_BOOST=4` | how many times faster the console runs with the 60 fps switch (1-16; default 4) |
 | `TDORT_FPS60_ADAPT=0` / `=1` | the 60 fps switch's speed-up fixed (as first made) / following the PC's frame time also headless (by default it follows in a window only) |
+| `TDORT_OLD_HI_CAP=1` | at most 6 workers draw the finer picture, as before (now one per CPU thread but one, up to 12) |
+| `TDORT_OLD_FRAME_THREADS=1` | the finer picture's colour conversion, shrinking and movie smoothing start and join new threads every frame, as before (now helper threads kept for the run) |
 | `TDORT_OLD_QUAD_DIVIDE=1` | at 2-4x, a turned or skewed texel's edges worked out with a division per row, as before (the same pixels, slower) |
 | `TDO_OLD_NO_KNOWN_PATCHES=1` | (converting) known patches are not added to `patches.cfg`, as before |
 | `TDORT_OLD_STREAM_FILE=1` | a disk stream's file field (`st_OpenFile`) is left 0, as before, instead of holding the open file (Theo the Dinosaur's reads then fail) |
@@ -1004,7 +1006,7 @@ Environment variables:
 | `TDORT_OLD_FSSTAT=1` | the file system query for size and free space (FSSTAT) is not answered |
 | `TDORT_OLD_DELETE_ANY=1` | any task may delete any item (the console allows only the owner) |
 | `TDORT_LOG_AUDIO_ITEMS=1` | logs every audio item made and every item deleted (debugging) |
-| `TDORT_HI_THREADS=n` | worker threads drawing the finer picture (default: CPU threads - 1, at most 6; 0 = on the game's thread) |
+| `TDORT_HI_THREADS=n` | worker threads drawing the finer picture (default: CPU threads - 1, at most 12; 0 = on the game's thread) |
 | `TDORT_HI_STATS=1` | prints how long the game waited for those workers (debugging) |
 | `TDORT_OLD_PAL_SHADOW=1` | a PAL screen (384x288) at 2×-4× is its 1x picture enlarged, as before: no finer cel drawing or HD pack (Killing Time's European disc: blocks when still, smoothed when moving) |
 | `TDO_OLD_EUROPE_NTSC=1` | (converting) a disc tagged only "(Europe)" or a European country is converted as NTSC, as before: Wolfenstein 3D's and Way of the Warrior's European discs then show their "can not run on an NTSC 3DO" screen |
@@ -1618,7 +1620,8 @@ Fixes found by running games (each a difference from the real OS):
   the PC's frames came close to a refresh with several cars on screen and races slowed
   down: the speed-up now follows the PC's frame time (fewer pictures, never a slower race),
   and turned texels at 2-4x step their edges without a division per row (about 4% faster,
-  the same pixels). Save
+  the same pixels). The finer picture is drawn by up to 12 workers (was 6; a 20-core PC had
+  most idle), and the per-frame helper threads are kept instead of started every frame. Save
   states are version 13 (the clock's correction), 10 and up still load. The converter adds
   the patch to Crash 'n Burn's `patches.cfg`.
 * Theo the Dinosaur (a Macromedia Director player) quit at start, in two ways. It reads its
