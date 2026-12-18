@@ -249,6 +249,10 @@ void Runtime::snapshot(std::vector<uint8_t>& out) {
 bool Runtime::restore(std::vector<uint8_t>& in) {
     StateAr a;
     a.saving = false;
+    // A rewind snapshot is always this version. Left at 0, every field added
+    // since version 10 was skipped, so the first step back failed ("A rewind
+    // snapshot was damaged") in every game since older states could load.
+    a.version = kVersion;
     a.buf.swap(in);
     StateIO::io(a, *this);
     in.swap(a.buf);

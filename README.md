@@ -1640,6 +1640,11 @@ Fixes found by running games (each a difference from the real OS):
   `patches.cfg`, recognised by its program's first instructions (two releases known). A full turn holding Right
   took 1.44 s at 11 pictures a second and 1.23 s at 60 (the game loses a little time on
   each slow picture). `TDORT_OLD_FPS60_BOOST=1` keeps 4x.
+* Rewind failed on its first step back in every game ("A rewind snapshot was damaged; the
+  game can't continue from it"): its snapshots carry no version, and since older save
+  states could load, reading one skipped every field added from version 10 on. A
+  snapshot is now read as this version. Checked: Killing Time rewinds 21 steps, 60 fps
+  off and on.
 * Theo the Dinosaur (a Macromedia Director player) quit at start, in two ways. It reads its
   resources (`launchme.Asset`) by opening a disk stream and making its own read requests to
   the stream's file (`st_OpenFile`, the Stream's first word); that was 0, every request was
