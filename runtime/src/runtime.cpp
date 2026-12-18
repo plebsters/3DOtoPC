@@ -249,6 +249,10 @@ void Runtime::apply_patches() {
         // Code loaded later is patched once it is there.
         if (g.fps60) {
             if (!g.on || g.refused || frames_ < g.from_frame) continue;
+            // A section with no writes (Killing Time: only boost=) has nothing
+            // to apply or undo; checked, it read as patched and logged "undone"
+            // every frame while the switch was off.
+            if (g.writes.empty()) continue;
             bool patched = true, original = true;
             for (auto& w : g.writes) {
                 if (w.bytes.empty()) continue;

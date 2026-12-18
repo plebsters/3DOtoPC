@@ -1637,7 +1637,7 @@ Fixes found by running games (each a difference from the real OS):
   time that passed, so it needs no code change: the 60 fps switch at 4x gave 30 pictures a
   second (each took a little over one refresh to make), at 6x 60. A 60 fps section can now
   say how fast (`boost=6`), and the converter adds one with no writes to Killing Time's
-  `patches.cfg`, recognised by its program's first instructions. A full turn holding Right
+  `patches.cfg`, recognised by its program's first instructions (two releases known). A full turn holding Right
   took 1.44 s at 11 pictures a second and 1.23 s at 60 (the game loses a little time on
   each slow picture). `TDORT_OLD_FPS60_BOOST=1` keeps 4x.
 * Theo the Dinosaur (a Macromedia Director player) quit at start, in two ways. It reads its
