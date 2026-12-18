@@ -776,6 +776,17 @@ int Runtime::run(Platform* platform) {
         const int want_scale = platform->render_scale();
         gfx->set_scale(env_scale > 0 ? env_scale : want_scale > 0 ? want_scale : 1);
         const uint32_t* pixels = gfx->scan_out();
+        // For a game with a 60 fps section: count the pictures that changed,
+        // so tdort.log can say how many new pictures a second the game drew
+        // with the switch off and on (trying the switch on a new game needs
+        // only a section with fps60=1). TDORT_OLD_NO_PICTURE_COUNT=1: not counted.
+        static const bool count_pictures = !std::getenv("TDORT_OLD_NO_PICTURE_COUNT") && has_fps60_patch();
+        if (count_pictures && pixels) {
+            uint64_t h = 1469598103934665603ull;
+            for (int i = 0; i < Gfx::kWidth * Gfx::kHeight; i += 2) h = (h ^ (uint64_t(pixels[i]) << 32 ^ pixels[i + 1])) * 1099511628211ull;
+            static uint64_t last = 0;
+            if (h != last) { ++new_pictures; last = h; }
+        }
         platform->note_display_width(gfx->display_width());
         platform->present(gfx->out_frame(), gfx->out_width(), gfx->out_height());
         return pixels;
@@ -914,6 +925,19 @@ int Runtime::run(Platform* platform) {
                             frames_ - 599, frames_, sum_b / n, kBoost, sum_w / n, max_w, budget);
                     sum_b = sum_w = max_w = 0; n = 0;
                 }
+            }
+        }
+        // Every 10 seconds (600 frames at 60 Hz), for a game with a 60 fps
+        // section: how many new pictures a second it drew, switch on or off.
+        if (static const bool have = has_fps60_patch() && !std::getenv("TDORT_OLD_NO_PICTURE_COUNT"); have) {
+            static uint32_t n = 0, from = frames_, logged = 0; static double sum_b = 0; static bool was_on = fps60_on, mixed = false;
+            sum_b += boost; mixed = mixed || fps60_on != was_on; was_on = fps60_on;
+            const uint32_t span = std::max(1u, cfg.refresh_hz) * 10;
+            if (++n >= span) {
+                if (logged++ < 200)
+                    log("pictures, frames %u-%u: %.1f new a second, 60 fps %s, console speed x%.2f", from, frames_, new_pictures * double(cfg.refresh_hz) / n,
+                        mixed ? "switched during these" : fps60_on ? "on" : "off", sum_b / n);
+                n = 0; from = frames_ + 1; new_pictures = 0; sum_b = 0; mixed = false;
             }
         }
         if (!patches_.empty()) apply_patches();

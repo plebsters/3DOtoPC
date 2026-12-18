@@ -802,7 +802,23 @@ there is room. The game keeps its pace and only draws fewer pictures meanwhile (
 `tdort.log` says every 10 seconds how fast the console ran and how long the PC's frames took. The switch shows only for a game with a 60 fps patch, is
 off by default and is kept for that game (`fps60.cfg` next to it). `boost=N` in a 60 fps
 section sets how many times faster the console runs with the switch on (1-16, default 4); a
-section can have no writes at all when the game needs only the speed. The converter adds the
+section can have no writes at all when the game needs only the speed.
+
+**Trying the switch on another game.** Add this to the game's `patches.cfg` (make the file
+if there is none):
+
+```
+[60 fps test]
+fps60=1
+boost=6
+```
+
+The pause menu then has the 60 fps switch, and every 10 seconds `tdort.log` says how many
+new pictures a second the game drew and whether the switch was on (`pictures, frames ...: 23.4
+new a second, 60 fps off`). Play a while with it off, then on: if the number goes up and the
+game still plays at its own speed (walking, turning, timers), the game needs only the speed;
+if it stays the same, its code holds the picture rate and needs a patch worked out. The
+converter adds the
 patches it knows to a game's `patches.cfg` when the program holds the bytes they expect:
 
 | Game | Patch | Result |
@@ -957,6 +973,7 @@ Environment variables:
 | `TDORT_OLD_STREAM_WAIT=1` | disk stream reads (ReadDiskStream) take no time, as before, instead of waiting for the drive |
 | `TDORT_FPS60=1` / `=0` | the 60 fps switch on or off, whatever the pause menu says (tests) |
 | `TDORT_FPS60_BOOST=4` | how many times faster the console runs with the 60 fps switch (1-16; default: the patch's `boost=`, else 4) |
+| `TDORT_OLD_NO_PICTURE_COUNT=1` | no "pictures ... new a second" lines in `tdort.log` for a game with a 60 fps section (the shown pictures not compared) |
 | `TDORT_OLD_FPS60_BOOST=1` | the 60 fps switch always runs the console 4 times faster (a patch's `boost=` ignored; Killing Time then draws 30 a second) |
 | `TDORT_FPS60_ADAPT=0` / `=1` | the 60 fps switch's speed-up fixed (as first made) / following the PC's frame time also headless (by default it follows in a window only) |
 | `TDORT_OLD_HI_CAP=1` | at most 6 workers draw the finer picture, as before (now one per CPU thread but one, up to 12) |
@@ -1640,11 +1657,10 @@ Fixes found by running games (each a difference from the real OS):
   `patches.cfg`, recognised by its program's first instructions (two releases known). A full turn holding Right
   took 1.44 s at 11 pictures a second and 1.23 s at 60 (the game loses a little time on
   each slow picture). `TDORT_OLD_FPS60_BOOST=1` keeps 4x.
-* Rewind failed on its first step back in every game ("A rewind snapshot was damaged; the
-  game can't continue from it"): its snapshots carry no version, and since older save
-  states could load, reading one skipped every field added from version 10 on. A
-  snapshot is now read as this version. Checked: Killing Time rewinds 21 steps, 60 fps
-  off and on.
+* For a game with a 60 fps section, `tdort.log` says every 10 seconds how many new pictures
+  a second it drew and whether the switch was on, so a game can be tried with a test
+  section and one log (see Patches and cheats). Measured here: Killing Time 11.1 off, 60.0
+  on, the same as counting changed snapshots. `TDORT_OLD_NO_PICTURE_COUNT=1` leaves it out.
 * Theo the Dinosaur (a Macromedia Director player) quit at start, in two ways. It reads its
   resources (`launchme.Asset`) by opening a disk stream and making its own read requests to
   the stream's file (`st_OpenFile`, the Stream's first word); that was 0, every request was

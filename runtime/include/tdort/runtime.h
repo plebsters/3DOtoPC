@@ -211,6 +211,7 @@ private:
 public:
     bool has_fps60_patch() const;
     double fps60_boost() const;           // the most any 60 fps patch asks for (boost=), else 4
+    uint32_t new_pictures = 0;            // shown pictures that differed from the one before (games with a 60 fps section)
 };
 
 
