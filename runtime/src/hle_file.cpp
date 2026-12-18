@@ -681,7 +681,18 @@ void Portfolio::install_file() {
         w32(st + kStBlockCount, uint32_t((size + kBlock - 1) / kBlock));
         w32(st + kStFileLength, uint32_t(size));
         streams_[st] = {fp, uint32_t(size), 0, host};
-        cd_open_cost();
+        // The Stream's first word is its open file (st_OpenFile), as the file
+        // folio fills it. Theo the Dinosaur (a Director player) reads its
+        // resources by making its own read requests to that file: with 0
+        // there each request was refused ("bad device item 0"), every read
+        // failed, and it quit with an error at start. TDORT_OLD_STREAM_FILE=1:
+        // left 0, as before.
+        // Opening that file is the stream's one disc open (its drive time is
+        // counted there, not twice).
+        static const bool old_file = std::getenv("TDORT_OLD_STREAM_FILE") != nullptr;
+        int32_t fi = 0;
+        if (!old_file && (fi = open_file(path, "")) > 0) { w32(st, uint32_t(fi)); streams_[st].file = fi; }
+        else cd_open_cost();
         rt.log("OpenDiskStream(\"%s\") -> %08X (%ld bytes)", path.c_str(), st, size);
         c.r[0] = st;
         cd_wait_drive();
@@ -728,7 +739,10 @@ void Portfolio::install_file() {
     };
     fv[-4] = [this](Cpu*) {                                  // CloseDiskStream(stream)
         auto it = streams_.find(arg(0));
-        if (it != streams_.end()) { std::fclose(it->second.fp); free_mem(it->first); streams_.erase(it); }
+        if (it != streams_.end()) {
+            if (it->second.file > 0) delete_item(it->second.file);
+            std::fclose(it->second.fp); free_mem(it->first); streams_.erase(it);
+        }
         c.r[0] = 0;
     };
     fv[-6] = [this, load_program](Cpu*) { load_program("LoadProgramPrio", int32_t(arg(1))); };

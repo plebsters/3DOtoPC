@@ -260,7 +260,7 @@ private:
     void    apply_display_clut();
     bool    is_live_stack(uint32_t p);
     std::vector<uint32_t> parse_vdl_clut(uint32_t vdl, uint32_t words);
-    struct DiskStream { FILE* fp; uint32_t size, pos; std::string path; };
+    struct DiskStream { FILE* fp; uint32_t size, pos; std::string path; int32_t file = 0; };   // file: the open-file item in st_OpenFile
     struct DirList { std::vector<std::string> entries; size_t next; };
     std::map<uint32_t, DirList> dirs_;                              // OpenDirectory*: guest Directory* -> listing
     void fill_dir_entry(const std::string& host, uint32_t index, uint8_t* e);
@@ -388,11 +388,13 @@ private:   // programs we could not run, "exiting" soon
     };
     void    install_input();
     bool    broker_receive(HleItem& msg, uint32_t data, uint32_t size);   // game -> broker
+    void    access_receive(HleItem& msg, uint32_t data, uint32_t size);   // game -> Access (dialogs)
     void    broker_post(Listener& l, uint32_t pad, uint32_t pad2);
     static bool old_broker();      // TDORT_OLD_BROKER
     bool    blocking_port(int32_t port) const;    // something can still arrive here
     uint32_t listener_signals() const;
     int32_t broker_port_ = 0;
+    int32_t access_port_ = 0;   // the stand-in for Access, the OS's dialog server
     std::vector<Listener> listeners_;
     std::vector<int32_t> broker_free_;            // idle broker-owned event messages
     std::map<int32_t, uint32_t> broker_buf_;      // event message -> its guest buffer

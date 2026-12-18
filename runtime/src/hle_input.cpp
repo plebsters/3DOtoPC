@@ -29,6 +29,40 @@ void Portfolio::install_input() {
     HleItem& p = new_item(ItemKind::MsgPort, kSubsysKernel, kNodeMsgPort, msgport::Size, "eventbroker", false);
     list_init(p.addr + msgport::Msgs, 0);
     broker_port_ = p.num;
+    // Access, the OS's dialog server (one- and two-button messages, file
+    // pickers), runs on every console and listens on the port "access".
+    // Theo the Dinosaur (a Director player) shows its script messages
+    // through it and quit when the port wasn't there; with a port that
+    // nobody answered it would wait for ever. The stand-in answers each
+    // request at once as if its first button were pressed and writes the
+    // dialog's text to tdort.log. TDORT_OLD_NO_ACCESS=1: no "access" port.
+    if (!std::getenv("TDORT_OLD_NO_ACCESS")) {
+        HleItem& a = new_item(ItemKind::MsgPort, kSubsysKernel, kNodeMsgPort, msgport::Size, "access", false);
+        list_init(a.addr + msgport::Msgs, 0);
+        access_port_ = a.num;
+    }
+}
+
+// A dialog request sent to Access: a tag list (tag, value pairs ending at
+// tag 0); tag 1 is the kind of request, 7 and 8 the button labels (Theo's
+// request 4 had tag 7 "OK"). Every tag whose value points at text is logged.
+void Portfolio::access_receive(HleItem& msg, uint32_t data, uint32_t size) {
+    const int32_t reply_to = msg.reply_port ? msg.reply_port : int32_t(r32(msg.addr + message::ReplyPort));
+    uint32_t request = 0;
+    std::string texts;
+    for (uint32_t o = 0; data && o + 8 <= size && data + o + 8 <= kRamEnd; o += 8) {
+        const uint32_t tag = r32(data + o), v = r32(data + o + 4);
+        if (tag == 0) break;
+        if (tag == 1) { request = v; continue; }
+        if (v < 0x100 || v >= kRamEnd) continue;
+        const std::string t = rstr(v).substr(0, 200);
+        bool printable = t.size() >= 2;
+        for (unsigned char ch : t) printable = printable && ch >= 0x20 && ch < 0x7F;
+        if (printable) texts += " " + std::to_string(tag) + ":\"" + t + "\"";
+    }
+    rt.log("Access request %u, answered as if its first button were pressed:%s", request, texts.c_str());
+    w32(msg.addr + message::Result, 0);
+    if (HleItem* port = item(reply_to)) send_message(*port, msg);
 }
 
 uint32_t Portfolio::listener_signals() const {

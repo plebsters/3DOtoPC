@@ -1525,6 +1525,11 @@ void Portfolio::install_kernel_swis() {
             c.r[0] = 0;
             return;
         }
+        if (access_port_ && port->num == access_port_) {
+            access_receive(*msg, r32(msg->addr + message::DataPtr), r32(msg->addr + message::DataSize));
+            c.r[0] = 0;
+            return;
+        }
         send_message(*port, *msg);
         c.r[0] = 0;
     });

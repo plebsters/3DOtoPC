@@ -934,6 +934,8 @@ Environment variables:
 | `TDORT_OLD_GFX_RULES=1` | graphics calls skip the console's checks: drawing into, displaying or changing a screen or bitmap the task neither owns nor opened; Add/RemoveScreenGroup always succeed; pixels are bounded by the whole bitmap rather than the clip window; SetCEControl stores nothing |
 | `TDORT_OLD_GFX_PRIMS=1` | FillRect plots the rectangle directly instead of drawing it as a cel, as the console does (a rectangle given right to left drew nothing) |
 | `TDORT_OLD_STREAM_WAIT=1` | disk stream reads (ReadDiskStream) take no time, as before, instead of waiting for the drive |
+| `TDORT_OLD_STREAM_FILE=1` | a disk stream's file field (`st_OpenFile`) is left 0, as before, instead of holding the open file (Theo the Dinosaur's reads then fail) |
+| `TDORT_OLD_NO_ACCESS=1` | no stand-in for Access, the OS's dialog server: a game looking for the "access" port doesn't find it, as before |
 | `TDORT_OLD_REPORT_NOTES=1` | the diagnosis verdict's "Log problems" also lists missing save files and, for a game waiting for input, failed AllocMem calls |
 | `TDORT_OLD_TURNED_RECT=1` | a rectangular cel turned a quarter (rotated 90 degrees, no perspective) costs the cel engine's per-texel time, as before, instead of its pixels |
 | `TDORT_OLD_OPEN_WAIT=1` | opening or loading a file takes no drive time beyond its data, as before |
@@ -1584,6 +1586,15 @@ Fixes found by running games (each a difference from the real OS):
   Only the scripts' aliases were known here. The six are now there, and a game or script
   can still redefine them. Carrier plays its Panasonic logo movie and goes on into the
   game. `TDORT_OLD_SYSTEM_ALIASES=1` leaves them undefined.
+* Theo the Dinosaur (a Macromedia Director player) quit at start, in two ways. It reads its
+  resources (`launchme.Asset`) by opening a disk stream and making its own read requests to
+  the stream's file (`st_OpenFile`, the Stream's first word); that was 0, every request was
+  refused ("bad device item 0") and the reads failed. Then it reported the error through
+  Access, the OS's dialog server, whose port "access" didn't exist, so it quit. A disk stream
+  now holds its open file (the open counted once on the drive), and a stand-in for Access
+  answers every request as if its first button were pressed and writes the dialog's text to
+  `tdort.log`. Theo plays its intros and shows its title screen. `TDORT_OLD_STREAM_FILE=1`:
+  the stream's file is left 0; `TDORT_OLD_NO_ACCESS=1`: no "access" port.
 * Fun 'n Games stayed on a black screen from frame 10: the game sends its sound task one
   message over and over, and the task replies to a command only if the message's result is
   not already 1 (it answers some commands early and marks them that way). On the console
