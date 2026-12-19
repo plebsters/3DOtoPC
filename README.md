@@ -804,8 +804,13 @@ off by default and is kept for that game (`fps60.cfg` next to it). `boost=N` in 
 section sets how many times faster the console runs with the switch on (1-16, default 4); a
 section can have no writes at all when the game needs only the speed.
 
-**Trying the switch on another game.** Add this to the game's `patches.cfg` (make the file
-if there is none):
+**Trying the switch on another game.** In the launcher, right-click the game and tick
+**60 fps (experimental)**: it adds a speed-only section to the game's `patches.cfg` (named
+`[60 fps (experimental)]`) and turns the switch on; untick it to remove the section. The
+first time, the launcher explains that some games count movement per picture and play too
+fast (PO'ed). A game whose converter already added a 60 fps patch shows **60 fps (built in:
+pause menu)** instead. By hand, add this to the game's `patches.cfg` (make the file if there
+is none):
 
 ```
 [60 fps test]
@@ -1663,6 +1668,11 @@ Fixes found by running games (each a difference from the real OS):
   a second it drew and whether the switch was on, so a game can be tried with a test
   section and one log (see Patches and cheats). Measured here: Killing Time 11.1 off, 60.0
   on, the same as counting changed snapshots. `TDORT_OLD_NO_PICTURE_COUNT=1` leaves it out.
+* Launcher: right-click a game, **60 fps (experimental)**, to try the 60 fps switch on any
+  game without editing files (a speed-only section in `patches.cfg`, the switch turned on;
+  untick to remove). Games with a 60 fps patch from the converter show it as built in. The
+  first use explains that some games play too fast (PO'ed). Users found Burning Soldier and
+  Star Wars: Rebel Assault work well this way.
 * 60 fps for Road Rash: like Killing Time, only the speed (`boost=6`): a user's log showed
   60 new pictures a second in a race, and the race played at its normal speed. The
   converter adds the section for the release with its main at 0x68B2C. PO'ed was tried

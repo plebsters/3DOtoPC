@@ -216,6 +216,8 @@ public partial class MainWindow : Window
         Item("Buttons…", MenuButtons_Click);
         Item("Add to Steam", MenuSteam_Click);
         Item("HD textures…", MenuTextures_Click);
+        var fps60 = Item("60 fps (experimental)", MenuFps60_Click);
+        fps60.IsCheckable = true;
         menu.Items.Add(new Separator());
         Item("Choose box art online…", MenuChooseBoxArt_Click);
         Item("Set cover image from file…", MenuSetCover_Click);
@@ -226,8 +228,50 @@ public partial class MainWindow : Window
             if (e.OriginalSource is not DependencyObject d || ItemsControl.ContainerFromElement(GameList, d) is not ListBoxItem item)
             { e.Handled = true; return; }
             item.IsSelected = true;
+            // The 60 fps tick: on, off, or built in (the converter added a patch).
+            if (item.DataContext is Game g)
+            {
+                var st = Fps60.Get(g);
+                fps60.IsChecked = st != Fps60.State.Off;
+                fps60.IsEnabled = st != Fps60.State.BuiltIn;
+                fps60.Header = st == Fps60.State.BuiltIn ? "60 fps (built in: pause menu)" : "60 fps (experimental)";
+            }
         };
         return menu;
+    }
+
+    // 60 fps (experimental): a speed-only 60 fps section in the game's
+    // patches.cfg, with its switch turned on (see Fps60.cs).
+    void MenuFps60_Click(object sender, RoutedEventArgs e)
+    {
+        if (MenuGame(sender) is not { } g || sender is not MenuItem mi) return;
+        bool on = mi.IsChecked;
+        if (on && !_settings.Fps60NoticeShown)
+        {
+            var r = MessageBox.Show(this,
+                "60 fps runs the console 6 times faster, so games that wait for their next picture draw more of them.\n\n" +
+                "• Many games then play smoother at their normal speed (Killing Time, Road Rash).\n" +
+                "• Some keep their own frame rate: nothing changes.\n" +
+                "• Some count movement per picture and play too fast (PO'ed). If a game feels fast, untick this.\n\n" +
+                "You can also turn it off and on in the game's pause menu (60 fps). tdort.log says every 10 seconds " +
+                "how many new pictures a second the game drew; a log from a game that works well lets it be added " +
+                "to the converter for everyone.",
+                "60 fps (experimental)", MessageBoxButton.OKCancel, MessageBoxImage.Information);
+            if (r != MessageBoxResult.OK) { mi.IsChecked = false; return; }
+            _settings.Fps60NoticeShown = true;
+            _settings.Save();
+        }
+        try
+        {
+            Fps60.Set(g, on);
+            StatusText.Text = on ? $"60 fps on for {g.Name} (experimental). Play it and see if it keeps its normal speed."
+                                 : $"60 fps off for {g.Name}.";
+        }
+        catch (Exception ex)
+        {
+            mi.IsChecked = !on;
+            MessageBox.Show(this, $"Could not change patches.cfg:\n{ex.Message}", "3DO Launcher");
+        }
     }
 
     Game? MenuGame(object sender) =>

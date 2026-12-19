@@ -52,6 +52,7 @@ public sealed class LauncherSettings
 {
     public string? GamesFolder { get; set; }
     public string Sort { get; set; } = "Name";
+    public bool Fps60NoticeShown { get; set; }   // the "60 fps (experimental)" explanation was shown once
     public Dictionary<string, GameStats> Stats { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     static string FilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
