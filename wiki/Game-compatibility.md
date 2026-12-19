@@ -42,7 +42,7 @@ Tested your own game? Add what you saw to the [issues](https://github.com/plebst
 | AI Shogi | 🟢 Playable | Shogi board with the game menu | 13% | |
 | Akagi Tōhaiden | 🟢 Playable | Intro video | 99% | |
 | Alfred Hitchcock Presents | 🟢 Playable | Still running at the end of the batch test | 95% | |
-| Alone in the Dark | 🟢 Playable | Opening scene after character select | 88% | ⚠️ Plays at normal speed; the narrator reading notes is too fast |
+| Alone in the Dark | 🟢 Playable | Opening scene after character select | 88% | ✅ Plays well (the fast narrator was a sound bug, fixed after V1.9) |
 | Alone in the Dark 2 | 🟢 Playable | In-game: action menu (revolver) in the first scene | 81% | ✅ Plays well (about 50) |
 | Another World | 🟢 Playable | In-game | 98% | |
 | Aqua World: Umibi Monogatari | 🟢 Playable | Aquarium scenes | 93% | |

@@ -107,6 +107,7 @@ void Audio::add_instrument(int32_t item, const std::string& tmpl_name) {
             in.data_duck = true; in.stereo = true; in.fixed_rate = true; in.half_rate = has(n, "22");
         }
         else if (has(n, "dcsq") || has(n, "sqxd") || has(n, "sdx")) in.data_sdx2 = true;
+        if (has(n, "mono") && !in.stereo) in.mono = true;
         else if (has(n, "adpcm")) in.data_adp4 = true;
         // Variable-rate players (adpcmvarmono, varmono8, ...): Frequency 0x8000
         // is the recorded speed. Slam 'n Jam starts its 22 kHz commentary at
@@ -462,6 +463,12 @@ bool Audio::sampler_frame(Instrument& in, Attachment& a, float& l, float& r) {
         else if (in.data_adp4) eff.codec = Codec::Adp4;
         else { eff.codec = Codec::Pcm; eff.bits = in.data_bits; }
         if (in.stereo || (in.data_adp4 && std::getenv("TDORT_ADP_STEREO"))) eff.channels = 2;
+        // A mono player reads one channel, whatever the sample says: Alone in
+        // the Dark streams its narration into buffers it declares stereo and
+        // plays them with dcsqxdmono; read as stereo, two bytes went by per
+        // frame and the voice was twice too fast and high (chipmunk), with
+        // 60 fps on or off. TDORT_OLD_MONO_DATA=1: the sample's channels.
+        else if (in.mono && !std::getenv("TDORT_OLD_MONO_DATA")) eff.channels = 1;
         if (!in.data_duck) eff.recompute_frames();
         // Bytes per frame as the sample declares it (its width and channels,
         // whatever its compression) and as this instrument reads the data.

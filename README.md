@@ -991,6 +991,7 @@ Environment variables:
 | `TDORT_OLD_STREAM_WAIT=1` | disk stream reads (ReadDiskStream) take no time, as before, instead of waiting for the drive |
 | `TDORT_FPS60=1` / `=0` | the 60 fps switch on or off, whatever the pause menu says (tests) |
 | `TDORT_FPS60_BOOST=4` | how many times faster the console runs with the 60 fps switch (1-16; default: the patch's `boost=`, else 4) |
+| `TDORT_OLD_MONO_DATA=1` | a mono player (`dcsqxdmono`...) reads a sample declared stereo as stereo (Alone in the Dark's narrator then speaks twice too fast) |
 | `TDORT_OLD_NO_MODULE_HINTS=1` | `interp_hits.txt` lists only the LaunchMe's interpreted spots, not those of the programs it loads |
 | `TDORT_OLD_FOREIGN_FREE=1` | FreeMem of another program's memory frees it (Blade Force's movie player then frees the game's buffer, and level 1 crashes) |
 | `TDORT_OLD_MSR_SHIFT=1` | the register form of MSR writes the register unshifted (Blade Force's level 1 is then a grey screen) |
@@ -1684,6 +1685,12 @@ Fixes found by running games (each a difference from the real OS):
   a second it drew and whether the switch was on, so a game can be tried with a test
   section and one log (see Patches and cheats). Measured here: Killing Time 11.1 off, 60.0
   on, the same as counting changed snapshots. `TDORT_OLD_NO_PICTURE_COUNT=1` leaves it out.
+* Alone in the Dark's narrator spoke twice too fast and high (a chipmunk), with 60 fps on or
+  off. It streams the voice into sample buffers it declares stereo and plays them with the
+  mono SDX2 player (`dcsqxdmono`); the sound engine read them as stereo, two bytes a frame,
+  so a buffer lasted half as long. A "...mono..." player now reads one channel whatever the
+  sample says, as the DSP program does (checked: the opening narration lasts 29 s, from 15 s,
+  the same with 60 fps on). `TDORT_OLD_MONO_DATA=1` takes the sample's channels.
 * Runtime hints for the programs a game loads: `interp_hits.txt` listed only the LaunchMe's
   interpreted spots, so code in programs loaded later (Blade Force's `bf`, movie players,
   Creature Shock's `fly`) that the conversion missed stayed interpreted however often the game
@@ -1722,7 +1729,7 @@ Fixes found by running games (each a difference from the real OS):
   Wolfenstein 3D, Captain Quazar and Demolition Man play normally at 60 (the converter now adds their sections); Space Hulk,
   Total Eclipse and Star Control II keep their own frame rate (about 15, 20 and 14); Iron Angel of the Apocalypse plays far too fast (its
   movement is counted per picture, like PO'ed); Alone in the Dark plays normally but the
-  narrator reading notes speaks too fast. Blade Force crashed entering level 1 (fixed, below);
+  narrator reading notes spoke too fast (it did with 60 fps off too: fixed, below). Blade Force crashed entering level 1 (fixed, below);
   at 60 fps it plays at its normal speed but the helicopter's rotor spins too fast (the
   animation steps once a picture), so it has no patch. Every game's 60 fps stays off until
   the player ticks it.
