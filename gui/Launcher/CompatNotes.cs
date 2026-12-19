@@ -1,6 +1,6 @@
 // CompatNotes.cs - what the compatibility list says about a game: its status
-// (playable, partly working, stalls), how far testing got, and how closely it
-// matched the console. The list is the wiki's Game-compatibility.md, shipped
+// (playable, partly working, stalls), how far testing got, how closely it
+// matched the console, and what the 60 fps option does for it. The list is the wiki's Game-compatibility.md, shipped
 // next to the launcher by Build-App.bat (no network).
 using System;
 using System.Collections.Generic;
@@ -10,10 +10,11 @@ using System.Text;
 
 namespace TdoLauncher;
 
-public sealed record CompatNote(string Game, string Status, string Reached, string Match)
+public sealed record CompatNote(string Game, string Status, string Reached, string Match, string Fps60 = "")
 {
-    /// One line for the footer: "🟢 Playable · Title screen · 98% like the console"
-    public string Line => string.Join("  ·  ", new[] { Status, Reached, Match.Length > 0 ? Match + " like the console" : "" }
+    /// One line for the footer: "🟢 Playable · Title screen · 98% like the console · 60 fps: ✅ Plays well"
+    public string Line => string.Join("  ·  ", new[] { Status, Reached, Match.Length > 0 ? Match + " like the console" : "",
+                                                      Fps60.Length > 0 ? "60 fps: " + Fps60 : "" }
                                               .Where(s => s.Length > 0));
 }
 
@@ -53,7 +54,7 @@ public static class CompatNotes
                 if (!inGames || !line.StartsWith("|") || line.StartsWith("|---")) continue;
                 var cells = line.Trim('|').Split('|').Select(c => c.Trim()).ToArray();
                 if (cells.Length < 3 || cells[0].Length == 0) continue;
-                var note = new CompatNote(cells[0], cells[1], cells[2], cells.Length > 3 ? cells[3] : "");
+                var note = new CompatNote(cells[0], cells[1], cells[2], cells.Length > 3 ? cells[3] : "", cells.Length > 4 ? cells[4] : "");
                 _byKey.TryAdd(Key(note.Game), note);
             }
         }

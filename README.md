@@ -320,7 +320,7 @@ double-click, Enter, or the A button on an Xbox controller.
   with the CLI, one after another, the footer saying how far it got (`add.log` in the game's
   folder). Discs named `(Disc 1 of 2)` bring the others along.
 - The footer shows what the compatibility list says about the selected game (status, how far
-  testing got, console match), from `Game-compatibility.md` next to the launcher (the wiki
+  testing got, console match, and what the 60 fps option does for it where it was tried), from `Game-compatibility.md` next to the launcher (the wiki
   page, copied in by Build-App.bat).
 - **Add to Steam** (all games), or right-click a game: non-Steam shortcuts in every Steam
   account on the PC (`userdata\<id>\config\shortcuts.vdf`, the old one kept as `.bak`), with
