@@ -1334,6 +1334,17 @@ uint16_t Gfx::process_state(const PixelState& p, uint16_t fb, uint32_t pixc, uin
 uint16_t Gfx::fb_read(const CelTarget& t, int x, int y) const {
     const uint32_t base = t.read_buffer ? t.read_buffer : t.buffer;
     const int32_t w = t.read_buffer && t.read_width > 0 ? t.read_width : t.width;
+    // A SetReadAddress buffer is read from the clip origin, as the console's
+    // cel engine is given both addresses already moved to it (the folio moves
+    // the write address; the game passes the read address moved). Alone in
+    // the Dark draws the furniture in front of its characters by copying the
+    // clean background (read address = background + the clip origin's offset)
+    // inside a clip window around the furniture: read from the corner as well,
+    // the copy came from the wrong place, wrapped round, and left a black
+    // block over Carnby by the attic chair. Pebble Beach's clip origin is 0,0.
+    // TDORT_OLD_READ_ORIGIN=1: read from the buffer's corner.
+    static const bool old_origin = std::getenv("TDORT_OLD_READ_ORIGIN") != nullptr;
+    if (t.read_buffer && !old_origin) { x -= t.clip_x; y -= t.clip_y; }
     uint32_t a = base + uint32_t(((y >> 1) * w + x) * 4 + ((y & 1) ? 2 : 0));
     return rd16(mem_, a);
 }

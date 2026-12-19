@@ -829,6 +829,7 @@ patches it knows to a game's `patches.cfg` when the program holds the bytes they
 | Game | Patch | Result |
 |---|---|---|
 | Crash 'n Burn | 60 fps races | races draw every refresh (60 a second, 20 on the console); the physics follow elapsed time, so the race is not faster |
+| Return Fire | 60 fps | no code change, `boost=6`: 60 pictures a second in play; a user found it plays well |
 | BattleSport | 60 fps | no code change, `boost=6`: 60 pictures a second in a match; a user found it plays normally |
 | Road Rash | 60 fps | no code change, `boost=6`: 60 pictures a second in a race (about 11 on the console); the race keeps its own clock, and a user found it plays at normal speed |
 | Killing Time | 60 fps | no code change, `boost=6`: 60 pictures a second (about 11 on the console, 30 at the usual x4); it moves and turns by elapsed time, so the speed stays the same (turning measured about 17% quicker than at 11 a second, which loses some time each picture) |
@@ -980,6 +981,7 @@ Environment variables:
 | `TDORT_OLD_STREAM_WAIT=1` | disk stream reads (ReadDiskStream) take no time, as before, instead of waiting for the drive |
 | `TDORT_FPS60=1` / `=0` | the 60 fps switch on or off, whatever the pause menu says (tests) |
 | `TDORT_FPS60_BOOST=4` | how many times faster the console runs with the 60 fps switch (1-16; default: the patch's `boost=`, else 4) |
+| `TDORT_OLD_READ_ORIGIN=1` | a `SetReadAddress` buffer is read from its corner, not from the clip origin (Alone in the Dark then shows a black block over Carnby where furniture is in front of him) |
 | `TDORT_OLD_HLE_ITEM_LEAK=1` | an item made in the runtime's own area (the game's memory full) never gives its place back: Road Rash's races then print "HLE heap exhausted" hundreds of times |
 | `TDORT_OLD_NO_PICTURE_COUNT=1` | no "pictures ... new a second" lines in `tdort.log` for a game with a 60 fps section (the shown pictures not compared) |
 | `TDORT_OLD_FPS60_BOOST=1` | the 60 fps switch always runs the console 4 times faster (a patch's `boost=` ignored; Killing Time then draws 30 a second) |
@@ -1669,8 +1671,14 @@ Fixes found by running games (each a difference from the real OS):
   a second it drew and whether the switch was on, so a game can be tried with a test
   section and one log (see Patches and cheats). Measured here: Killing Time 11.1 off, 60.0
   on, the same as counting changed snapshots. `TDORT_OLD_NO_PICTURE_COUNT=1` leaves it out.
-* 60 fps tried by a user with the launcher's option: BattleSport plays normally at 60 (the
-  converter now adds its section); Iron Angel of the Apocalypse plays far too fast (its
+* Alone in the Dark: a black block over Carnby by the attic chair (with 60 fps on or off).
+  The game draws furniture in front of its characters by copying the clean background
+  inside a clip window around it (SetReadAddress, with the read address already moved to
+  the clip origin, as the console's cel engine takes it); the read added the origin a
+  second time, wrapped round and read black. A read address is now read from the clip
+  origin (Pebble Beach's is 0,0). `TDORT_OLD_READ_ORIGIN=1` reads from the buffer's corner.
+* 60 fps tried by a user with the launcher's option: BattleSport and Return Fire play
+  normally at 60 (the converter now adds their sections); Iron Angel of the Apocalypse plays far too fast (its
   movement is counted per picture, like PO'ed); Alone in the Dark plays normally but the
   narrator reading notes speaks too fast. Blade Force crashes entering level 1 with 60 fps
   on or off (a call through an empty pointer while drawing; reproduced, not fixed yet).

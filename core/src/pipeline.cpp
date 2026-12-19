@@ -496,6 +496,12 @@ int convert(const tdo_convert_options& opt, const Ctx& cx) {
             {"60 fps (BattleSport)",
              "fps60=1\nboost=6\n",
              0x00000000, {0xE1, 0xA0, 0x00, 0x00, 0xEB, 0x00, 0x07, 0x0A, 0xEB, 0x00, 0x00, 0x0C, 0xEB, 0x00, 0x00, 0x3B}},
+            // Return Fire: speed only. A user's log showed 60 new pictures a
+            // second in play and the game playing well. Recognised by its
+            // LaunchMe (25,596 bytes, main at 0x60B8), which starts rfire.
+            {"60 fps (Return Fire)",
+             "fps60=1\nboost=6\n",
+             0x00000000, {0xE1, 0xA0, 0x00, 0x00, 0xEB, 0x00, 0x18, 0x2B, 0xEB, 0x00, 0x00, 0x0C, 0xEB, 0x00, 0x00, 0x3B}},
         };
         static const bool old_known = std::getenv("TDO_OLD_NO_KNOWN_PATCHES") != nullptr;   // as before: none written
         std::string existing;
