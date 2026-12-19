@@ -90,7 +90,7 @@ Tested your own game? Add what you saw to the [issues](https://github.com/plebst
 | D•D no Shokutaku: Director's Cut | 🟢 Playable | "Save memory full, choose a file to delete" screen | 96% | |
 | Decathlon | 🟢 Playable | Stadium | 84% | |
 | Defcon 5 | 🟢 Playable | Title (Press Start) | 98% | |
-| Demolition Man | 🟢 Playable |  | 98% | |
+| Demolition Man | 🟢 Playable |  | 98% | ✅ Plays well (about 52) |
 | Dennis Miller: That's News To Me | 🟢 Playable | News-desk quiz in progress | 42% | |
 | Dennou Hyouryuu: Multimedia Cruising | 🟢 Playable | Logos and intro | 100% | |
 | Devil's Course | 🟢 Playable | Main menu | 84% | |
