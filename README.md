@@ -829,6 +829,7 @@ patches it knows to a game's `patches.cfg` when the program holds the bytes they
 | Game | Patch | Result |
 |---|---|---|
 | Crash 'n Burn | 60 fps races | races draw every refresh (60 a second, 20 on the console); the physics follow elapsed time, so the race is not faster |
+| BattleSport | 60 fps | no code change, `boost=6`: 60 pictures a second in a match; a user found it plays normally |
 | Road Rash | 60 fps | no code change, `boost=6`: 60 pictures a second in a race (about 11 on the console); the race keeps its own clock, and a user found it plays at normal speed |
 | Killing Time | 60 fps | no code change, `boost=6`: 60 pictures a second (about 11 on the console, 30 at the usual x4); it moves and turns by elapsed time, so the speed stays the same (turning measured about 17% quicker than at 11 a second, which loses some time each picture) |
 
@@ -1668,6 +1669,11 @@ Fixes found by running games (each a difference from the real OS):
   a second it drew and whether the switch was on, so a game can be tried with a test
   section and one log (see Patches and cheats). Measured here: Killing Time 11.1 off, 60.0
   on, the same as counting changed snapshots. `TDORT_OLD_NO_PICTURE_COUNT=1` leaves it out.
+* 60 fps tried by a user with the launcher's option: BattleSport plays normally at 60 (the
+  converter now adds its section); Iron Angel of the Apocalypse plays far too fast (its
+  movement is counted per picture, like PO'ed); Alone in the Dark plays normally but the
+  narrator reading notes speaks too fast. Blade Force crashes entering level 1 with 60 fps
+  on or off (a call through an empty pointer while drawing; reproduced, not fixed yet).
 * Launcher: right-click a game, **60 fps (experimental)**, to try the 60 fps switch on any
   game without editing files (a speed-only section in `patches.cfg`, the switch turned on;
   untick to remove). Games with a 60 fps patch from the converter show it as built in. The

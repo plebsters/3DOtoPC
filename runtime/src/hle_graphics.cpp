@@ -735,7 +735,7 @@ void Portfolio::install_graphics() {
     if (!old_avg)
         for (const auto& [vec, bit, on] : std::initializer_list<std::tuple<int32_t, int, bool>>{
                  {gvEnableHAvg, 1, true}, {gvDisableHAvg, 1, false}, {gvEnableVAvg, 2, true}, {gvDisableVAvg, 2, false}})
-            v[vec] = [this, bit, on](Cpu*) {
+            v[vec] = [this, bit = bit, on = on](Cpu*) {   // copies: capturing bindings needs C++20
                 const int32_t scr = int32_t(arg(0));
                 HleItem* it = item(scr);
                 if (!it || it->kind != ItemKind::Screen) { c.r[0] = uint32_t(kErrGrafBadItem); return; }

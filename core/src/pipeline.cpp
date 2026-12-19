@@ -489,6 +489,13 @@ int convert(const tdo_convert_options& opt, const Ctx& cx) {
             {"60 fps (Road Rash)",
              "fps60=1\nboost=6\n",
              0x00000000, {0xE1, 0xA0, 0x00, 0x00, 0xEB, 0x01, 0xA2, 0xC8, 0xEB, 0x00, 0x00, 0x0C, 0xEB, 0x00, 0x00, 0x3B}},
+            // BattleSport: speed only, like Road Rash. A user's log showed 60
+            // new pictures a second in a match and the game playing normally.
+            // Recognised by its LaunchMe (a 7,500-byte starter whose main is
+            // at 0x1C34); the game itself is bsplay, which it starts.
+            {"60 fps (BattleSport)",
+             "fps60=1\nboost=6\n",
+             0x00000000, {0xE1, 0xA0, 0x00, 0x00, 0xEB, 0x00, 0x07, 0x0A, 0xEB, 0x00, 0x00, 0x0C, 0xEB, 0x00, 0x00, 0x3B}},
         };
         static const bool old_known = std::getenv("TDO_OLD_NO_KNOWN_PATCHES") != nullptr;   // as before: none written
         std::string existing;
