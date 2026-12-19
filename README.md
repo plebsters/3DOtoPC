@@ -1700,7 +1700,10 @@ Fixes found by running games (each a difference from the real OS):
   Wolfenstein 3D and Captain Quazar play normally at 60 (the converter now adds their sections); Space Hulk,
   Total Eclipse and Star Control II keep their own frame rate (about 15, 20 and 14); Iron Angel of the Apocalypse plays far too fast (its
   movement is counted per picture, like PO'ed); Alone in the Dark plays normally but the
-  narrator reading notes speaks too fast. Blade Force crashed entering level 1 (fixed, below).
+  narrator reading notes speaks too fast. Blade Force crashed entering level 1 (fixed, below);
+  at 60 fps it plays at its normal speed but the helicopter's rotor spins too fast (the
+  animation steps once a picture), so it has no patch. Every game's 60 fps stays off until
+  the player ticks it.
 * Launcher: right-click a game, **60 fps (experimental)**, to try the 60 fps switch on any
   game without editing files (a speed-only section in `patches.cfg`, the switch turned on;
   untick to remove). Games with a 60 fps patch from the converter show it as built in. The
