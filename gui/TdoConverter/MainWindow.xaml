@@ -150,9 +150,9 @@
                                                 <CheckBox x:Name="BuildCheck" Content="Build the .exe" IsChecked="True" Checked="Options_Changed"
                                                           Unchecked="Options_Changed"
                                                           ToolTip="Compile the game with the bundled compiler. Off: only write the C++ project (to build later or look at)." />
-                                                <CheckBox x:Name="ScanCheck" Content="Extra function discovery" Margin="0,10,0,0" Checked="Options_Changed"
+                                                <CheckBox x:Name="ScanCheck" Content="Extra function discovery" IsChecked="True" Margin="0,10,0,0" Checked="Options_Changed"
                                                           Unchecked="Options_Changed"
-                                                          ToolTip="Also look for code by its prologues. Try it when a game hits code the converter missed." />
+                                                          ToolTip="Also find code by its function prologues (code reached only through pointers and jump tables). On by default: without it Blade Force ran 98% of its code in the slow interpreter. Off only to compare." />
                                                 <CheckBox x:Name="ReleaseCheck" Content="Release build (faster game)" IsChecked="True" Margin="0,10,0,0"
                                                           Checked="Options_Changed" Unchecked="Options_Changed"
                                                           ToolTip="Optimised build. Off: a Debug build, slower but easier to debug." />

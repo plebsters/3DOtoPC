@@ -104,8 +104,11 @@ pill at the top right says which compiler was found (normally the bundled zig/cl
     compiler shown at the top. Off, the converter stops after writing the project (the
     game's files in `data\`, the generated `src\*.cpp`, `CMakeLists.txt`) without compiling,
     for looking at the code or building it later by hand (`cmake -S out -B out\build`).
-  - **Extra function discovery**: also look for code by its function prologues; try it when a
-    game reaches code the converter missed (the log and `tdort_report.txt` say so).
+  - **Extra function discovery** (on): also look for code by its function prologues, so code
+    the game reaches only through pointers and jump tables is translated too. It was off by
+    default in the app (the command line always had it on): Blade Force converted that way
+    ran 98% of its code in the interpreter (`stats: recomp=0.2M interp=12.9M` in its log),
+    with it 96% runs natively. Off costs nothing but speed; it is there to compare.
   - **Release build** (on): an optimised game. Off: a Debug build, slower, for debugging.
   - **Runtime hints**: the `interp_hits.txt` a converted game writes, so code it had to
     interpret gets compiled next time.
@@ -1677,6 +1680,12 @@ Fixes found by running games (each a difference from the real OS):
   a second it drew and whether the switch was on, so a game can be tried with a test
   section and one log (see Patches and cheats). Measured here: Killing Time 11.1 off, 60.0
   on, the same as counting changed snapshots. `TDORT_OLD_NO_PICTURE_COUNT=1` leaves it out.
+* The converter app's **Extra function discovery** is now on by default. It was off (the
+  command line had it on), so games converted with the app had only the code reached by
+  direct jumps translated; code reached through pointers and jump tables ran in the
+  interpreter. A user's Blade Force log: `program "bf": 306 of 320 translated blocks`,
+  `stats: recomp=209952 interp=12918534`; with discovery 5,064 of 5,081 blocks and 96% of
+  the blocks run natively. Games converted with the app before should be converted again.
 * Blade Force: a crash entering level 1, then a grey screen. Two causes.
   The game allocates a 384 KB buffer at start and lets each movie's player program write
   into it (ControlMem); the player frees it as it quits. On the console that free goes to
