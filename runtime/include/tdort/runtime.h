@@ -5,6 +5,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -178,6 +179,10 @@ private:
     std::unordered_map<uint32_t, HleEntry> swis_;
     std::vector<HleEntry> traps_;
     std::unordered_set<uint32_t> unknown_swis_, interp_hits_;
+    // Interpreted spots in programs loaded at run time, by program file hash:
+    // offsets into the program, written to interp_hits.txt as "m <hash> <offset>"
+    // so a later conversion translates them too.
+    std::map<std::string, std::set<uint32_t>> module_hits_;
 public:
     std::unordered_set<uint32_t> io_seen_;
 private:

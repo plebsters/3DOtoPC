@@ -376,8 +376,10 @@ Drop the same game again and the code it had to interpret is recompiled (`interp
   back to the dispatcher. If the target has no recompiled block, it is
   interpreted.
 * **Feedback loop.** On exit, the game writes `interp_hits.txt`: the
-  addresses it had to interpret. Pass that file back as **Runtime hints**
-  (GUI) or `--hints` (CLI) and those blocks get recompiled on the next build.
+  addresses it had to interpret, in the LaunchMe and (as `m <file hash> <offset>` lines) in
+  the programs it loaded. Pass that file back as **Runtime hints** (GUI) or `--hints` (CLI),
+  or use the launcher's **Update games**, which does it for you, and those blocks get
+  recompiled on the next build.
 * **Every program on the disc.** Besides the LaunchMe, the converter translates the
   other programs it finds on the disc(s) (front ends, movie players, game parts started
   with `LoadProgram` or `LoadCode`; the disc's `System` folder is skipped, since the
@@ -988,6 +990,7 @@ Environment variables:
 | `TDORT_OLD_STREAM_WAIT=1` | disk stream reads (ReadDiskStream) take no time, as before, instead of waiting for the drive |
 | `TDORT_FPS60=1` / `=0` | the 60 fps switch on or off, whatever the pause menu says (tests) |
 | `TDORT_FPS60_BOOST=4` | how many times faster the console runs with the 60 fps switch (1-16; default: the patch's `boost=`, else 4) |
+| `TDORT_OLD_NO_MODULE_HINTS=1` | `interp_hits.txt` lists only the LaunchMe's interpreted spots, not those of the programs it loads |
 | `TDORT_OLD_FOREIGN_FREE=1` | FreeMem of another program's memory frees it (Blade Force's movie player then frees the game's buffer, and level 1 crashes) |
 | `TDORT_OLD_MSR_SHIFT=1` | the register form of MSR writes the register unshifted (Blade Force's level 1 is then a grey screen) |
 | `TDORT_OLD_READ_ORIGIN=1` | a `SetReadAddress` buffer is read from its corner, not from the clip origin (Alone in the Dark then shows a black block over Carnby where furniture is in front of him) |
@@ -1680,6 +1683,15 @@ Fixes found by running games (each a difference from the real OS):
   a second it drew and whether the switch was on, so a game can be tried with a test
   section and one log (see Patches and cheats). Measured here: Killing Time 11.1 off, 60.0
   on, the same as counting changed snapshots. `TDORT_OLD_NO_PICTURE_COUNT=1` leaves it out.
+* Runtime hints for the programs a game loads: `interp_hits.txt` listed only the LaunchMe's
+  interpreted spots, so code in programs loaded later (Blade Force's `bf`, movie players,
+  Creature Shock's `fly`) that the conversion missed stayed interpreted however often the game
+  was updated. They are now written as `m <file hash> <offset>` and the converter adds them
+  to that program's analysis. Checked on Blade Force converted without function discovery
+  (320 blocks in `bf`, as a user's app conversion had): one play into level 1, then a
+  conversion with its hints gave 3,699 blocks, and the same play ran 99.7% of its blocks
+  natively (`recomp=12.3M interp=31K`, from `0.35M` and `5.6M`). An older converter skips
+  the new lines. `TDORT_OLD_NO_MODULE_HINTS=1` leaves them out.
 * The converter app's **Extra function discovery** is now on by default. It was off (the
   command line had it on), so games converted with the app had only the code reached by
   direct jumps translated; code reached through pointers and jump tables ran in the

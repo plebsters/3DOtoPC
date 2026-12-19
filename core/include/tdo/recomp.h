@@ -60,5 +60,8 @@ std::vector<std::string> emit_cpp(const tdort::AifImage& img, const Analysis& a,
 void write_listing(const tdort::AifImage& img, const Analysis& a, const std::string& path);
 
 std::vector<uint32_t> read_hints(const std::string& path);
+// The same file's hints for programs the game loads ("m <file hash> <offset>"
+// lines): offsets into each program, by its fnv1a64 file hash.
+std::map<std::string, std::vector<uint32_t>> read_module_hints(const std::string& path);
 
 } // namespace tdo

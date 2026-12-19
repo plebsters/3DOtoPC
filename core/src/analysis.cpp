@@ -97,6 +97,18 @@ std::vector<uint32_t> read_hints(const std::string& path) {
     return out;
 }
 
+std::map<std::string, std::vector<uint32_t>> read_module_hints(const std::string& path) {
+    std::map<std::string, std::vector<uint32_t>> out;
+    std::ifstream f(path);
+    std::string line;
+    while (std::getline(f, line)) {
+        char hash[64] = {};
+        unsigned v = 0;
+        if (std::sscanf(line.c_str(), "m %63s %x", hash, &v) == 2) out[hash].push_back(v);
+    }
+    return out;
+}
+
 void write_listing(const AifImage& img, const Analysis& a, const std::string& path) {
     std::ofstream o(path);
     o << "; " << a.blocks.size() << " blocks, " << a.code_insns << " instructions\n";

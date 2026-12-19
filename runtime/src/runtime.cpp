@@ -87,10 +87,15 @@ Runtime::Runtime(RuntimeConfig config) : cfg(std::move(config)) {
 }
 
 Runtime::~Runtime() {
-    if (!interp_hits_.empty()) {
+    if (!interp_hits_.empty() || !module_hits_.empty()) {
         // Feed these back to the converter (--hints) to recompile them next time.
+        // The main program's as addresses; the programs it loads as
+        // "m <file hash> <offset>" (a converter from before 2026-12-19 reads
+        // only the first kind and skips the rest).
         if (FILE* f = std::fopen(cfg.hints_out.c_str(), "w")) {
             for (uint32_t a : interp_hits_) std::fprintf(f, "%08X\n", a);
+            for (auto& [hash, offs] : module_hits_)
+                for (uint32_t o : offs) std::fprintf(f, "m %s %08X\n", hash.c_str(), o);
             std::fclose(f);
         }
     }
@@ -485,6 +490,21 @@ bool Runtime::block_valid(uint32_t idx) const {
 void Runtime::interp_block() {
     uint32_t pc = cpu.r[15];
     if (pc >= image_lo_ && pc < image_hi_) interp_hits_.insert(pc);
+    else if (!modules_.empty()) {
+        // A program loaded at run time: code its conversion missed (reached
+        // only through a pointer the analysis couldn't follow) is noted so the
+        // next conversion translates it. Not while it is still relocating
+        // itself (not active), when its words don't match the file yet.
+        // TDORT_OLD_NO_MODULE_HINTS=1: not noted.
+        static const bool old_mh = std::getenv("TDORT_OLD_NO_MODULE_HINTS") != nullptr;
+        if (!old_mh)
+            for (const LoadedModule& m : modules_)
+                if (m.active && pc >= m.base && pc < m.base + m.size) {
+                    if (module_hits_.size() < 64 && module_hits_[m.info->file_hash].size() < 65536)
+                        module_hits_[m.info->file_hash].insert(pc - m.base);
+                    break;
+                }
+    }
     for (int n = 0; n < 64 && !cpu.halted; ++n) {
         uint32_t insn = mem_r32(&cpu, pc);
         // A run of all-zero words is almost never real code: the game jumped

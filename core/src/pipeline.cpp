@@ -541,6 +541,10 @@ int convert(const tdo_convert_options& opt, const Ctx& cx) {
     // Each is translated too and runs natively wherever the game loads it.
     std::vector<tdo::ModuleSource> modules;
     {
+        // interp_hits.txt also lists spots in these programs that ran in the
+        // interpreter ("m <file hash> <offset>"): extra roots for their analysis.
+        std::map<std::string, std::vector<uint32_t>> module_hints;
+        if (opt.hints_path && *opt.hints_path) module_hints = tdo::read_module_hints(opt.hints_path);
         std::set<std::string> seen{tdort::fnv1a64_hex(exe_bytes)};
         std::error_code ec;
         for (auto& top : fs::directory_iterator(out, ec)) {
@@ -573,8 +577,16 @@ int convert(const tdo_convert_options& opt, const Ctx& cx) {
                 m.file_hash = h;
                 tdo::AnalysisOptions mo;
                 mo.scan_prologues = opt.scan_prologues != 0;
+                size_t hinted = 0;
+                if (auto hk = module_hints.find(h); hk != module_hints.end()) {
+                    for (uint32_t off : hk->second) mo.extra_roots.push_back(m.image.image_base + off);
+                    hinted = hk->second.size();
+                }
                 m.analysis = tdo::analyze(m.image, mo);
-                cx.info(fmt("Also translating %s (%zu blocks)", m.name.c_str(), m.analysis.blocks.size()));
+                if (hinted)
+                    cx.info(fmt("Also translating %s (%zu blocks, %zu runtime hints)", m.name.c_str(), m.analysis.blocks.size(), hinted));
+                else
+                    cx.info(fmt("Also translating %s (%zu blocks)", m.name.c_str(), m.analysis.blocks.size()));
                 modules.push_back(std::move(m));
             }
         }
