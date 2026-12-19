@@ -831,6 +831,7 @@ patches it knows to a game's `patches.cfg` when the program holds the bytes they
 | Game | Patch | Result |
 |---|---|---|
 | Crash 'n Burn | 60 fps races | races draw every refresh (60 a second, 20 on the console); the physics follow elapsed time, so the race is not faster |
+| Captain Quazar | 60 fps | no code change, `boost=6`: 58-60 pictures a second; a user found it plays well |
 | Wolfenstein 3D | 60 fps | no code change, `boost=6`: about 50 pictures a second in play; a user found it plays well, turning included |
 | Return Fire | 60 fps | no code change, `boost=6`: 60 pictures a second in play; a user found it plays well |
 | BattleSport | 60 fps | no code change, `boost=6`: 60 pictures a second in a match; a user found it plays normally |
@@ -1695,8 +1696,8 @@ Fixes found by running games (each a difference from the real OS):
   the clip origin, as the console's cel engine takes it); the read added the origin a
   second time, wrapped round and read black. A read address is now read from the clip
   origin (Pebble Beach's is 0,0). `TDORT_OLD_READ_ORIGIN=1` reads from the buffer's corner.
-* 60 fps tried by a user with the launcher's option: BattleSport, Return Fire and
-  Wolfenstein 3D play normally at 60 (the converter now adds their sections); Space Hulk,
+* 60 fps tried by a user with the launcher's option: BattleSport, Return Fire,
+  Wolfenstein 3D and Captain Quazar play normally at 60 (the converter now adds their sections); Space Hulk,
   Total Eclipse and Star Control II keep their own frame rate (about 15, 20 and 14); Iron Angel of the Apocalypse plays far too fast (its
   movement is counted per picture, like PO'ed); Alone in the Dark plays normally but the
   narrator reading notes speaks too fast. Blade Force crashed entering level 1 (fixed, below).
