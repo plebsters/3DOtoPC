@@ -228,13 +228,10 @@ public partial class MainWindow : Window
             if (e.OriginalSource is not DependencyObject d || ItemsControl.ContainerFromElement(GameList, d) is not ListBoxItem item)
             { e.Handled = true; return; }
             item.IsSelected = true;
-            // The 60 fps tick: on, off, or built in (the converter added a patch).
+            // The 60 fps tick, the same for every game (see Fps60.cs).
             if (item.DataContext is Game g)
             {
-                var st = Fps60.Get(g);
-                fps60.IsChecked = st != Fps60.State.Off;
-                fps60.IsEnabled = st != Fps60.State.BuiltIn;
-                fps60.Header = st == Fps60.State.BuiltIn ? "60 fps (built in: pause menu)" : "60 fps (experimental)";
+                fps60.IsChecked = Fps60.IsOn(g);
             }
         };
         return menu;

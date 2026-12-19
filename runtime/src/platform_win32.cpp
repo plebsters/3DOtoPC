@@ -471,7 +471,7 @@ struct Win32Platform : Platform {
         t += line(MDetail, "Detail\t" + std::to_string(detail) + "\xC3\x97");
         t += line(MHd, std::string("HD textures\t") + (!hd_have ? "none for this game" : hd_on ? (detail > 1 ? "on" : "on (at Detail 2\xC3\x97 or more)") : "off"));
         t += line(MSmooth, std::string("Smoothing\t") + (smooth ? "on (movies, video)" : "off (sharp pixels)"));
-        t += line(MFps60, std::string("60 fps\t") + (!fps60_have ? "none for this game" : fps60_on ? "on (patched, faster console)" : "off (as the console)"));
+        t += line(MFps60, std::string("60 fps (experimental)\t") + (!fps60_have ? "none for this game" : fps60_on ? "on (patched, faster console)" : "off (as the console)"));
         t += line(MVolume, "Volume\t" + std::to_string(volume) + "%");
         t += line(MBackground, std::string("In the background\t") + (bg_pause ? "pause" : "keep running"));
         t += line(MDisc, "Next disc");

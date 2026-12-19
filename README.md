@@ -808,8 +808,10 @@ section can have no writes at all when the game needs only the speed.
 **60 fps (experimental)**: it adds a speed-only section to the game's `patches.cfg` (named
 `[60 fps (experimental)]`) and turns the switch on; untick it to remove the section. The
 first time, the launcher explains that some games count movement per picture and play too
-fast (PO'ed). A game whose converter already added a 60 fps patch shows **60 fps (built in:
-pause menu)** instead. By hand, add this to the game's `patches.cfg` (make the file if there
+fast (PO'ed). Every game shows the same item, off until the player ticks it: for a game
+whose converter already added a 60 fps patch, ticking turns that patch's switch on and
+unticking turns it off (the patch stays). The pause menu's item reads **60 fps
+(experimental)** too. By hand, add this to the game's `patches.cfg` (make the file if there
 is none):
 
 ```
