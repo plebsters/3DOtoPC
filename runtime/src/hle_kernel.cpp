@@ -684,7 +684,28 @@ void Portfolio::install_kernel_vectors() {
     // which is 0 here, and ran out of memory at frame 2122 when none of them
     // were freed. TDORT_OLD_FREE_ZERO=1: free the block in every case.
     static const bool old_free0 = std::getenv("TDORT_OLD_FREE_ZERO") != nullptr;
-    v[kvFreeMem]    = [this](Cpu*) { if (old_free0 || arg(2) != 0 || !is_live_stack(arg(1))) free_mem(arg(1)); };
+    // A program can't free another program's memory. On the console FreeMem
+    // puts the pages in the caller's own free list, and the owner keeps them.
+    // Blade Force allocates a 384 KB buffer at start, lets each movie's
+    // ezflixplayer write into it (ControlMem OKWRITE), and the player frees it
+    // as it quits; freeing it here let level 1's map load there, then the
+    // textures loaded over the map: a crash entering level 1. Threads of one
+    // program share an owner, and memory given away with ControlMem MEMC_GIVE
+    // belongs to the new owner, so both still free as before.
+    // TDORT_OLD_FOREIGN_FREE=1: free it anyway.
+    static const bool old_foreign = std::getenv("TDORT_OLD_FOREIGN_FREE") != nullptr;
+    v[kvFreeMem]    = [this](Cpu*) {
+        if (!old_free0 && arg(2) == 0 && is_live_stack(arg(1))) return;
+        if (!old_foreign && !tasks_.empty()) {
+            auto o = alloc_owner_.find(arg(1));
+            if (o != alloc_owner_.end() && o->second != owning_task(cur()) && task_by_item(o->second)) {
+                static int logged = 0;
+                if (logged++ < 5) rt.log("FreeMem(%08X) by \"%s\": another program's memory, kept for it as on the console", arg(1), cur().name.c_str());
+                return;
+            }
+        }
+        free_mem(arg(1));
+    };
     v[kvScavengeMem] = [this](Cpu*) { c.r[0] = 0; };
     v[kvFindImage]   = [this](Cpu*) { c.r[0] = 0; };          // FindImage: no ROM images here
     // -31: the C library's stack-limit check lands here (__rt_stkovf) when a

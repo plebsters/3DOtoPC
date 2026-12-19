@@ -10,6 +10,7 @@
 // exec() returns true when the instruction wrote r15 (control flow changed),
 // in which case c->r[15] already holds the new pc.
 #pragma once
+#include <cstdlib>
 #include "cpu.h"
 #include "memory.h"
 #include "arm_isa.h"
@@ -305,6 +306,22 @@ TDORT_FORCEINLINE bool exec(Cpu* c, uint32_t i, uint32_t pc) {
     case Op::Mrs:        c->r[(i >> 12) & 15] = c->cpsr(); return false;
     case Op::Msr: {
         uint32_t val = (i & 0x02000000) ? ror32(i & 0xFF, ((i >> 8) & 15) * 2) : c->r[i & 15];
+        // The register form goes through the barrel shifter on the ARM60, as
+        // a data-processing operand does (the bits the manual says should be
+        // zero are the shift). Blade Force's 3D code sets the flags from three
+        // sign bits with "msr cpsr, ip, ror #7" and negates by them; taking ip
+        // unshifted left the flags clear, so its cells were culled: a grey
+        // screen in level 1, the view a narrow strip when anything showed.
+        // TDORT_OLD_MSR_SHIFT=1: the register unshifted.
+        if (!(i & 0x02000000) && (i & 0xFF0)) {
+            static const bool old_msr = std::getenv("TDORT_OLD_MSR_SHIFT") != nullptr;
+            if (!old_msr) {
+                uint32_t cout = 0;
+                const uint32_t type = (i >> 5) & 3;
+                val = (i & 0x10) ? shift_reg(val, type, c->r[(i >> 8) & 15], c->c, cout)
+                                 : shift_imm(val, type, (i >> 7) & 31, c->c, cout);
+            }
+        }
         // SPSR writes (bit 22) are ignored in user mode.
         if (!(i & 0x00400000)) c->set_cpsr(val, (i >> 19) & 1, false);
         return false;

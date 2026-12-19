@@ -984,6 +984,8 @@ Environment variables:
 | `TDORT_OLD_STREAM_WAIT=1` | disk stream reads (ReadDiskStream) take no time, as before, instead of waiting for the drive |
 | `TDORT_FPS60=1` / `=0` | the 60 fps switch on or off, whatever the pause menu says (tests) |
 | `TDORT_FPS60_BOOST=4` | how many times faster the console runs with the 60 fps switch (1-16; default: the patch's `boost=`, else 4) |
+| `TDORT_OLD_FOREIGN_FREE=1` | FreeMem of another program's memory frees it (Blade Force's movie player then frees the game's buffer, and level 1 crashes) |
+| `TDORT_OLD_MSR_SHIFT=1` | the register form of MSR writes the register unshifted (Blade Force's level 1 is then a grey screen) |
 | `TDORT_OLD_READ_ORIGIN=1` | a `SetReadAddress` buffer is read from its corner, not from the clip origin (Alone in the Dark then shows a black block over Carnby where furniture is in front of him) |
 | `TDORT_OLD_HLE_ITEM_LEAK=1` | an item made in the runtime's own area (the game's memory full) never gives its place back: Road Rash's races then print "HLE heap exhausted" hundreds of times |
 | `TDORT_OLD_NO_PICTURE_COUNT=1` | no "pictures ... new a second" lines in `tdort.log` for a game with a 60 fps section (the shown pictures not compared) |
@@ -1674,6 +1676,19 @@ Fixes found by running games (each a difference from the real OS):
   a second it drew and whether the switch was on, so a game can be tried with a test
   section and one log (see Patches and cheats). Measured here: Killing Time 11.1 off, 60.0
   on, the same as counting changed snapshots. `TDORT_OLD_NO_PICTURE_COUNT=1` leaves it out.
+* Blade Force: a crash entering level 1, then a grey screen. Two causes.
+  The game allocates a 384 KB buffer at start and lets each movie's player program write
+  into it (ControlMem); the player frees it as it quits. On the console that free goes to
+  the player's own free list and the buffer stays the game's; here it was freed, level 1's
+  map was loaded there and its textures over the map, and drawing jumped through a word of
+  texture. FreeMem of another program's memory now leaves it with its owner (threads of
+  one program, and memory given away with MEMC_GIVE, free as before).
+  `TDORT_OLD_FOREIGN_FREE=1` frees it anyway. Then the level drew nothing but a grey
+  clear (a narrow strip of the view at times): its 3D code sets the flags with `msr cpsr,
+  ip, ror #7`, and the register form of MSR was taken unshifted, so the flags stayed
+  clear and the map cells were culled. The ARM60 passes that register through the barrel
+  shifter like any operand; it now does here (checked: level 1 draws in full and plays).
+  `TDORT_OLD_MSR_SHIFT=1` takes the register unshifted.
 * Alone in the Dark: a black block over Carnby by the attic chair (with 60 fps on or off).
   The game draws furniture in front of its characters by copying the clean background
   inside a clip window around it (SetReadAddress, with the read address already moved to
@@ -1684,8 +1699,7 @@ Fixes found by running games (each a difference from the real OS):
   Wolfenstein 3D play normally at 60 (the converter now adds their sections); Space Hulk,
   Total Eclipse and Star Control II keep their own frame rate (about 15, 20 and 14); Iron Angel of the Apocalypse plays far too fast (its
   movement is counted per picture, like PO'ed); Alone in the Dark plays normally but the
-  narrator reading notes speaks too fast. Blade Force crashes entering level 1 with 60 fps
-  on or off (a call through an empty pointer while drawing; reproduced, not fixed yet).
+  narrator reading notes speaks too fast. Blade Force crashed entering level 1 (fixed, below).
 * Launcher: right-click a game, **60 fps (experimental)**, to try the 60 fps switch on any
   game without editing files (a speed-only section in `patches.cfg`, the switch turned on;
   untick to remove). Games with a 60 fps patch from the converter show it as built in. The

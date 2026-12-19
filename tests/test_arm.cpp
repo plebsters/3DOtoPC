@@ -49,6 +49,15 @@ int main(int argc, char** argv) {
     CHECK(c.r[0] == 0x80000001 && c.c == 0);
 
     // Reading pc gives pc+8
+    // msr cpsr, ip, ror #7 (Blade Force): the register goes through the
+    // shifter, so ip's bits 6..3 become N Z C V.
+    c.n = c.z = c.c = c.v = 0; c.r[12] = 0x50;               // bits 6 and 4: N and C
+    exec(&c, 0xE129F3EC, 0x1000);
+    CHECK(c.n == 1 && c.z == 0 && c.c == 1 && c.v == 0);
+    c.n = c.z = c.c = c.v = 0; c.r[0] = 0xA0000000;          // msr cpsr_f, r0 (no shift): N and C
+    exec(&c, 0xE128F000, 0x1000);
+    CHECK(c.n == 1 && c.z == 0 && c.c == 1 && c.v == 0);
+
     exec(&c, 0xE1A0000F, 0x2000);            // mov r0, pc
     CHECK(c.r[0] == 0x2008);
 
