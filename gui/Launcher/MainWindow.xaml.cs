@@ -218,6 +218,9 @@ public partial class MainWindow : Window
         Item("HD textures…", MenuTextures_Click);
         var fps60 = Item("60 fps (experimental)", MenuFps60_Click);
         fps60.IsCheckable = true;
+        // Update this game / the selected ones (Ctrl- or Shift-click to select
+        // several): shown when the ones it acts on were made by an older version.
+        var update = Item("Update this game", MenuUpdate_Click);
         menu.Items.Add(new Separator());
         Item("Choose box art online…", MenuChooseBoxArt_Click);
         Item("Set cover image from file…", MenuSetCover_Click);
@@ -227,7 +230,15 @@ public partial class MainWindow : Window
             // Only over a tile, not the empty space around them.
             if (e.OriginalSource is not DependencyObject d || ItemsControl.ContainerFromElement(GameList, d) is not ListBoxItem item)
             { e.Handled = true; return; }
-            item.IsSelected = true;
+            // Right-clicking one of several selected games keeps them all
+            // selected; any other game becomes the only one.
+            if (!item.IsSelected) GameList.SelectedItem = item.DataContext;
+            var outdated = MenuUpdateTargets();
+            update.Visibility = outdated.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            update.IsEnabled = !_updating;
+            update.Header = outdated.Count == 1 && GameList.SelectedItems.Count == 1 ? "Update this game"
+                          : outdated.Count == 1 ? $"Update {outdated[0].Name}"
+                          : $"Update the {outdated.Count} selected games";
             // The 60 fps tick, the same for every game (see Fps60.cs).
             if (item.DataContext is Game g)
             {

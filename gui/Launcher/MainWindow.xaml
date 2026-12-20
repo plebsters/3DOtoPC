@@ -89,6 +89,7 @@
 
         <!-- Game grid -->
         <ListBox x:Name="GameList" Grid.Row="1" Background="Transparent" BorderThickness="0" Padding="12"
+                 SelectionMode="Extended"
                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                  MouseDoubleClick="GameList_MouseDoubleClick" KeyDown="GameList_KeyDown"
                  SelectionChanged="GameList_SelectionChanged">

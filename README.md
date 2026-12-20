@@ -333,7 +333,9 @@ double-click, Enter, or the A button on an Xbox controller.
   the cover as the library picture. Steam has to be closed first (it rewrites the file when it
   quits). A game added again is updated, not added twice. Add `--resume` to its launch options
   in Steam to continue where you left off.
-- **Update N games** shows when games were built by an older 3DO to PC: each game's
+- **Update N games** (all of them), or right-click a game for **Update this game** (Ctrl- or
+  Shift-click to select several first: **Update the N selected games**), shows when games were
+  built by an older 3DO to PC: each game's
   `game.cfg` records the converter's fingerprint (`converter=`, the hash of the converter's and
   runtime's sources; `"3DO to PC CLI" version` prints the installed one). It rebuilds them one at
   a time from their own `data` folders with the CLI next to the launcher (same name, other

@@ -60,10 +60,27 @@ public partial class MainWindow
 
     bool IsUpdating(Game g) => _updatingFolder != null && string.Equals(_updatingFolder, g.Folder, StringComparison.OrdinalIgnoreCase);
 
-    async void UpdateGames_Click(object sender, RoutedEventArgs e)
+    /// The bottom button: every game an older version made.
+    void UpdateGames_Click(object sender, RoutedEventArgs e)
     {
         if (_updating) { _stopUpdating = true; UpdateButton.Content = "Stopping after this game…"; UpdateButton.IsEnabled = false; return; }
-        var todo = _all.Where(g => g.Outdated).OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        RunUpdate(_all.Where(g => g.Outdated).OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase).ToList());
+    }
+
+    /// The selected games that need updating (the right-click menu).
+    List<Game> MenuUpdateTargets() =>
+        GameList.SelectedItems.OfType<Game>().Where(g => g.Outdated)
+                .OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+
+    /// Right-click: update this game, or the selected ones.
+    void MenuUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        if (_updating) return;
+        RunUpdate(MenuUpdateTargets());
+    }
+
+    async void RunUpdate(List<Game> todo)
+    {
         if (todo.Count == 0) return;
         string which = todo.Count == 1 ? todo[0].Name : $"{todo.Count} games";
         var answer = MessageBox.Show(this,
