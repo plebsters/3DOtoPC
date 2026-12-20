@@ -686,8 +686,8 @@ def press_arg(press):
 
 
 def converted_env(rec, frames, press=None, snaps=None, scale=None, video=False):
-    # Smoothing off: the converted game is shown as it draws, unblended, next
-    # to the console (set TDORT_SMOOTH=1 yourself to compare with it on).
+    # Smoothing off unless --smooth (cmd_video sets it): the converted game is
+    # shown as it draws, unblended, next to the console.
     env = dict(os.environ, TDORT_FRAMES=str(frames))
     env.setdefault("TDORT_SMOOTH", "0")
     env.setdefault("TDORT_HD", "0")       # HD textures off unless --hd (cmd_video sets it)
@@ -1381,12 +1381,12 @@ def cmd_video_pc_only(a):
         progress(30, "recording 3DO to PC at 1x...")
         m = os.path.join(vids, "converted_1x.mp4")
         record_video_converted(a, frames, None, m, cw, ch)
-        parts.append((m, "3DO to PC - 1x, 320x240", "0x5B9BFF", 1))
+        parts.append((m, "3DO to PC - 1x, 320x240" + (", smoothed" if getattr(a, "smooth", False) else ""), "0x5B9BFF", 1))
     if a.layout in ("pc-4x", "pc-both"):
         progress(55, "recording 3DO to PC at 4x...")
         m = os.path.join(vids, "converted_4x.mp4")
         record_video_converted(a, frames, 4, m, cw, ch)
-        parts.append((m, "3DO to PC - 4x, 1280x960" + (", HD textures" if getattr(a, "hd", False) else ""), "0xE0AE3F", 4))
+        parts.append((m, "3DO to PC - 4x, 1280x960" + (", HD textures" if getattr(a, "hd", False) else "") + (", smoothed" if getattr(a, "smooth", False) else ""), "0xE0AE3F", 4))
     big = 2 if a.layout == "pc-1x" else 4
     name = {"pc-1x": "1x", "pc-4x": "4x", "pc-both": "1x and 4x"}[a.layout]
     out_path = a.video_out or os.path.join(a.out, f"{title} - 3DO to PC {name}.mp4")
@@ -1444,6 +1444,8 @@ def cmd_video(a):
     os.makedirs(a.out, exist_ok=True)
     if getattr(a, "hd", False):
         os.environ["TDORT_HD"] = "1"      # every converted-game run below (converted_env copies os.environ)
+    if getattr(a, "smooth", False):
+        os.environ["TDORT_SMOOTH"] = "1"
     if a.layout.startswith("pc-"):
         with SavesAside(a.game):
             cmd_video_pc_only(a)
@@ -1504,12 +1506,12 @@ def cmd_video(a):
             progress(78, "recording 3DO to PC at 1x...")
             m = os.path.join(vids, "converted_1x.mp4")
             record_video_converted(a, conv_frames, None, m, cw, ch)
-            parts.append((m, "3DO to PC - 1x, 320x240", "0x5B9BFF", 1))
+            parts.append((m, "3DO to PC - 1x, 320x240" + (", smoothed" if getattr(a, "smooth", False) else ""), "0x5B9BFF", 1))
         if a.layout in ("4x", "both"):
             progress(85, "recording 3DO to PC at 4x...")
             m = os.path.join(vids, "converted_4x.mp4")
             record_video_converted(a, conv_frames, 4, m, cw, ch)
-            parts.append((m, "3DO to PC - 4x, 1280x960" + (", HD textures" if getattr(a, "hd", False) else ""), "0xE0AE3F", 4))
+            parts.append((m, "3DO to PC - 4x, 1280x960" + (", HD textures" if getattr(a, "hd", False) else "") + (", smoothed" if getattr(a, "smooth", False) else ""), "0xE0AE3F", 4))
         big = 4 if a.layout in ("4x", "both") else 2     # panel size: 1280x960, or 640x480 for 1x only
         out_path = a.video_out or os.path.join(a.out, f"{title} - console vs 3DO to PC {a.layout}.mp4")
         progress(93, "putting the video together...")
@@ -1665,6 +1667,8 @@ def main():
                    help="shift the console side by N frames (+ shows it later in its run, - earlier)")
     v.add_argument("--no-sync", action="store_true",
                    help="one delay for the whole clip instead of re-measuring it every second")
+    v.add_argument("--smooth", action="store_true",
+                   help="record 3DO to PC with the pause menu's Smoothing on (off by default: the picture as drawn)")
     v.add_argument("--hd", action="store_true",
                    help="use the game's HD texture pack (textures\\ in its folder) in the 2x-4x panels; off by default")
     an = sub.add_parser("analyze")

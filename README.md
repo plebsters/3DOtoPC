@@ -249,10 +249,11 @@ play-through you record yourself:
    more slowly), lines them up and writes `comparisons\<game>\<game> - console vs 3DO to PC
    ….mp4`. **Open the video** plays it when it is done.
 
-The 3DO to PC panels are recorded with **Smoothing off**, so they show the game as it draws,
-unblended, next to the console. **HD textures in the 4x panel** (off by default) uses the
-game's texture pack from its `textures` folder, if it has one; the panel's label then says
-"HD textures". On the command line: `compare.py video --hd`, or `Make-Comparison.bat -Hd`.
+Under **3DO to PC side**, two boxes, both off by default: **Smoothing** records the 3DO to PC
+panels with the pause menu's Smoothing on (off shows the game as it draws, unblended, next to
+the console), and **HD textures in the 4x panel** uses the game's texture pack from its
+`textures` folder, if it has one. The panel labels say "smoothed" and "HD textures" when they
+are on. On the command line: `compare.py video --smooth --hd`, or `Make-Comparison.bat -Smooth -Hd`.
 
 The first time, **Set up…** installs Python and ffmpeg if they are missing, gets the Opera
 emulator core and builds `ref_runner.exe`; **Choose BIOS…** copies your console's FZ-1 BIOS
@@ -1694,9 +1695,9 @@ Fixes found by running games (each a difference from the real OS):
   on, the same as counting changed snapshots. `TDORT_OLD_NO_PICTURE_COUNT=1` leaves it out.
 * Comparison videos: the 3DO to PC panels were recorded with Smoothing on (a headless run
   had no pause menu to turn it off), so they were blended and smoothed where the console's
-  picture isn't. They are now recorded with it off (`TDORT_SMOOTH=0`), and HD textures are a
-  choice: off by default, or **HD textures in the 4x panel** in the Compare tab (`--hd`,
-  `-Hd`), which uses the game's pack and says so on the panel.
+  picture isn't. They are now recorded with it off (`TDORT_SMOOTH=0`) unless the Compare tab's
+  **Smoothing** box is ticked (`--smooth`, `-Smooth`), and HD textures are a choice too: off
+  by default, or **HD textures in the 4x panel** (`--hd`, `-Hd`). The panel labels say which.
 * Alone in the Dark's narrator spoke twice too fast and high (a chipmunk), with 60 fps on or
   off. It streams the voice into sample buffers it declares stereo and plays them with the
   mono SDX2 player (`dcsqxdmono`); the sound engine read them as stereo, two bytes a frame,

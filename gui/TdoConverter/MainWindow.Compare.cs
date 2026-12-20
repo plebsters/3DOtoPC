@@ -476,6 +476,7 @@ public partial class MainWindow
         // and a hand-set shift in frames for fine tuning by eye.
         if (CmpKeepInStep.IsChecked != true) args.Append(" --no-sync");
         if (CmpHd.IsChecked == true) args.Append(" --hd");
+        if (CmpSmooth.IsChecked == true) args.Append(" --smooth");
         if (!int.TryParse(CmpNudge.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int nudge) ||
             Math.Abs(nudge) > 600)
         {

@@ -12,3 +12,4 @@ batch-results/
 batch-results-*.zip
 # installer output
 installer/Output/
+__pycache__/

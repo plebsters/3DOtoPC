@@ -490,7 +490,11 @@
                                     <TextBlock Text="3DO to PC side" Style="{StaticResource Muted}" Margin="0,14,0,6" />
                                     <CheckBox x:Name="CmpHd" Foreground="#FF6B6B" IsChecked="False"
                                               ToolTip="Off: the game as the console draws it. On: its HD texture pack, where it has one.">
-                                        <TextBlock TextWrapping="Wrap" Text="HD textures in the 4x panel (the game's textures folder; Smoothing stays off)" />
+                                        <TextBlock TextWrapping="Wrap" Text="HD textures in the 4x panel (from the game's textures folder)" />
+                                    </CheckBox>
+                                    <CheckBox x:Name="CmpSmooth" Foreground="#FF6B6B" IsChecked="False" Margin="0,6,0,0"
+                                              ToolTip="Off: the picture as the game draws it. On: the pause menu's Smoothing (blending and smoothed enlargement), as players see it by default.">
+                                        <TextBlock TextWrapping="Wrap" Text="Smoothing (as the pause menu's Smoothing; off shows the picture as drawn)" />
                                     </CheckBox>
                                 </StackPanel>
                             </Border>
