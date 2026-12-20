@@ -100,6 +100,8 @@ struct StateIO {
         a(in.freq_unit); a(in.data_bits); a(in.data_sdx2); a(in.data_adp4); a(in.data_duck); a(in.inputs); a(in.op);
         a(in.knobs); a(in.mod); a(in.env); a(in.dc_in); a(in.dc_out); a(in.st); a(in.paused); a(in.pitch_step);
         a(in.bend); a(in.phase); a(in.noise); a(in.atts); a(in.stamp); a(in.out_l); a(in.out_r); a(in.busy);
+        // Not stored: worked out from the player's name, as when it was loaded.
+        if (!a.saving) in.mono = in.kind == Audio::Kind::Sampler && !in.stereo && in.tmpl.find("mono") != std::string::npos;
     }
     static void io(StateAr& a, Audio::Conn& c) { a(c.src); a(c.src_port); a(c.dst); a(c.dst_port); }
     static void io(StateAr& a, Gfx::Regs& r) {
