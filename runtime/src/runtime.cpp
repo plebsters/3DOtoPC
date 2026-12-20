@@ -1014,8 +1014,14 @@ int Runtime::run(Platform* platform) {
                 if (FILE* fp = std::fopen(name, "wb")) { std::fwrite(&mem.ram[a], 1, l, fp); std::fclose(fp); }
             }
         }
-        if (hd_) hd_->enabled = platform->hd_wanted();
-        gfx->smooth_on = platform->smooth_wanted();
+        // TDORT_HD=0/1 overrides the pause menu's HD textures (comparison
+        // videos: off unless the Compare tab's HD textures box is ticked).
+        static const char* env_hd = std::getenv("TDORT_HD");
+        if (hd_) hd_->enabled = (env_hd && *env_hd) ? std::atoi(env_hd) != 0 : platform->hd_wanted();
+        // TDORT_SMOOTH=0 turns the pause menu's Smoothing off whatever the
+        // window says (comparison videos, which record without a window).
+        static const char* env_smooth = std::getenv("TDORT_SMOOTH");
+        gfx->smooth_on = (env_smooth && *env_smooth) ? std::atoi(env_smooth) != 0 : platform->smooth_wanted();
         const uint32_t* pixels = show_frame();
         // textures/missing.txt about once a minute too, not only at the end: a game ended
         // from Task Manager (or a crash) still leaves the list of the last minute.

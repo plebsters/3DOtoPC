@@ -7,6 +7,7 @@
 
   Without questions:
     Make-Comparison.ps1 -Game games\Gex\Gex.exe -Disc D:\3DO\Gex.cue -Press presses\gex.txt -Layout both -Seconds 80
+  Add -Hd to show the game's HD textures in the 4x panel. Smoothing is always off.
 #>
 param(
     [string]$Game = '',
@@ -15,7 +16,8 @@ param(
     [ValidateSet('', '1x', '4x', 'both')][string]$Layout = '',
     [int]$Seconds = 0,
     [string]$Clip = '',
-    [string]$Title = ''
+    [string]$Title = '',
+    [switch]$Hd          # use the game's HD texture pack in the 4x panel (off: as the console draws it)
 )
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -89,6 +91,7 @@ if ($Clip) { $cmdArgs += @('--clip', $Clip) }
 
 Write-Host ''
 Write-Host "Making the comparison of $Title (this takes a few minutes)..." -ForegroundColor Cyan
+if ($Hd) { $cmdArgs += '--hd' }
 & $py[0] @($py | Select-Object -Skip 1) @cmdArgs
 if ($LASTEXITCODE) { throw 'compare.py stopped with an error (see above).' }
 $video = Get-ChildItem $out -Filter '*.mp4' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
