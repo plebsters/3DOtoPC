@@ -188,14 +188,20 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="CheckBox">
-                        <StackPanel Orientation="Horizontal" Background="Transparent">
+                        <!-- A grid, not a horizontal StackPanel: the text gets the width that is
+                             left and can wrap (a TextBlock with TextWrapping as the content). -->
+                        <Grid Background="Transparent">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
                             <Border x:Name="Box" Width="18" Height="18" CornerRadius="4" BorderThickness="1.5"
                                     BorderBrush="#5A626E" Background="{StaticResource InputBrush}" VerticalAlignment="Center">
                                 <Path x:Name="Tick" Data="M3,9 L7,13 L15,4" Stroke="#0B1220" StrokeThickness="2.2"
                                       StrokeStartLineCap="Round" StrokeEndLineCap="Round" Visibility="Collapsed" />
                             </Border>
-                            <ContentPresenter Margin="10,0,0,0" VerticalAlignment="Center" RecognizesAccessKey="True" />
-                        </StackPanel>
+                            <ContentPresenter Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center" RecognizesAccessKey="True" />
+                        </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsChecked" Value="True">
                                 <Setter TargetName="Box" Property="Background" Value="{StaticResource AccentBrush}" />
