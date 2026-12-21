@@ -1081,6 +1081,8 @@ Environment variables:
 | `TDORT_OLD_CEL_DECODE=1` | the 1x cel engine decodes every source pixel (no per-cel table) |
 | `TDORT_OLD_QUAD_BOX=1` | the 1x cel engine tests the old, wider box around each pixel quad |
 | `TDORT_OLD_FILL_QUAD=1` | the 1x cel engine fills polygons pixel by pixel as before |
+| `TDORT_OLD_PLUT_READ=1` | HD textures: a picture dumped in an earlier session has its `.plut` read from disk the first time it is drawn (Doom with a big dump folder was then unplayable) |
+| `TDORT_OLD_DUMP_WAIT=1` | HD textures: one PNG writer, the game waits for it when 512 are queued, `.plut`/`.rows` written on the game's thread |
 | `TDORT_SMOOTH=0` / `=1` | the pause menu's Smoothing off / on, whatever the window says (comparison videos set it to 0) |
 | `TDORT_HD=0` / `=1` | the pause menu's HD textures off / on (comparison videos: 0 unless HD textures is ticked) |
 | `TDORT_SCALE=1..4` | internal resolution, overriding the F12 setting (headless snapshots are taken at that size too) |
@@ -1695,6 +1697,16 @@ Fixes found by running games (each a difference from the real OS):
   a second it drew and whether the switch was on, so a game can be tried with a test
   section and one log (see Patches and cheats). Measured here: Killing Time 11.1 off, 60.0
   on, the same as counting changed snapshots. `TDORT_OLD_NO_PICTURE_COUNT=1` leaves it out.
+* HD textures made Doom unplayable once its dump folder had grown to 100,000+ pictures (every
+  wall strip is one). A picture dumped in an earlier session had its `.plut` colours read from
+  disk the first time it was drawn, during play: one file a picture, thousands a second. Those
+  are no longer read (only this session's colours are compared; a picture from an earlier
+  session drawn in new colours isn't dumped again): a second Doom session opened 437 `.plut`
+  files, now none. Collecting new pictures never makes the game wait either: with 256 PNGs
+  queued, a new picture is left for the next time it is drawn (it waited behind 512 before),
+  the `.plut` and `.rows` files are written by the writer threads too, and there are up to four
+  of those. `TDORT_OLD_PLUT_READ=1` reads the colours again; `TDORT_OLD_DUMP_WAIT=1` brings back
+  one writer that the game waits for.
 * Comparison videos: the 3DO to PC panels were recorded with Smoothing on (a headless run
   had no pause menu to turn it off), so they were blended and smoothed where the console's
   picture isn't. They are now recorded with it off (`TDORT_SMOOTH=0`) unless the Compare tab's

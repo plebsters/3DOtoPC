@@ -34,10 +34,6 @@ static std::vector<uint16_t> read_colours(const fs::path& p) {
     while (f >> w && v.size() < 32) v.push_back(uint16_t(std::strtoul(w.c_str(), nullptr, 16)));
     return v;
 }
-static void write_colours(const fs::path& p, const uint16_t* c, int n) {
-    std::ofstream f(p);
-    for (int i = 0; i < n; ++i) { char b[8]; std::snprintf(b, sizeof b, "%04X", c[i]); f << b << (i + 1 < n ? " " : "\n"); }
-}
 
 // <key>.rows: "w h" on the first line, then one row fingerprint (hex) a line.
 static bool read_rows(const fs::path& p, std::vector<uint64_t>& keys, int& w, int& h) {
@@ -181,15 +177,49 @@ const HdTex* HdTextures::find(uint64_t key) {
     return r;
 }
 
+// With the queue full, a new picture is left for later: it is not marked seen,
+// so the next time it is drawn it is tried again, and the game never waits for
+// the PNG writers. A game whose pictures are mostly new (11,170 in one user's
+// session with 60 fps on, 1% of them in the pack) had frames held up behind a
+// queue of 512 and was unplayable with HD textures on.
+// TDORT_OLD_DUMP_WAIT=1: one writer, the game waits, .plut/.rows written on it.
+static bool old_dump_wait() { static const bool v = std::getenv("TDORT_OLD_DUMP_WAIT") != nullptr; return v; }
+
+bool HdTextures::save_queue_full() {
+    std::lock_guard<std::mutex> lk(save_m_);
+    return save_q_.size() >= 256;
+}
+
 bool HdTextures::want_dump(uint64_t key) {
-    return dump_ && seen_.insert(key).second;
+    if (!dump_ || seen_.count(key)) return false;
+    if (!old_dump_wait() && save_queue_full()) return false;
+    return seen_.insert(key).second;
+}
+
+void HdTextures::save_text(std::string path, std::string text) {
+    if (old_dump_wait() || std::getenv("TDORT_OLD_DUMP_SYNC")) {
+        std::ofstream f(fs::u8path(path)); f << text; return;
+    }
+    {
+        std::lock_guard<std::mutex> lk(save_m_);
+        if (!writer_.joinable()) {
+            writer_ = std::thread([this] { writer_loop(); });
+            const unsigned n = std::clamp(std::thread::hardware_concurrency() / 4, 1u, 3u);
+            for (unsigned i = 0; i < n; ++i) more_writers_.emplace_back([this] { writer_loop(); });
+        }
+        SaveJob j; j.path = std::move(path); j.kind = 3; j.text = std::move(text);
+        save_q_.push_back(std::move(j));
+    }
+    save_cv_.notify_one();
 }
 
 void HdTextures::dump(uint64_t key, const std::vector<uint32_t>& argb, int w, int h, const uint16_t* colours, int n) {
     if (w <= 0 || h <= 0) return;
     const std::string stem = dir_ + "dump" + std::string(1, char(fs::path::preferred_separator)) + hd_key_name(key);
     if (n > 0) {
-        write_colours(fs::u8path(stem + ".plut"), colours, n);
+        std::string t;
+        for (int i = 0; i < n; ++i) { char b[8]; std::snprintf(b, sizeof b, "%04X", colours[i]); t += b; t += (i + 1 < n ? " " : "\n"); }
+        save_text(stem + ".plut", std::move(t));
         dumped_colours_[key].assign(colours, colours + n);
     }
     save_png(stem + ".png", argb, w, h, 0);
@@ -212,9 +242,16 @@ void HdTextures::save_png(std::string path, const std::vector<uint32_t>& argb, i
         return;
     }
     std::unique_lock<std::mutex> lk(save_m_);
-    if (!writer_.joinable()) writer_ = std::thread([this] { writer_loop(); });
+    if (!writer_.joinable()) {
+        writer_ = std::thread([this] { writer_loop(); });
+        // More writers for the PNG encoding (a quarter of the cores, up to 4 in all).
+        if (!old_dump_wait()) {
+            const unsigned n = std::clamp(std::thread::hardware_concurrency() / 4, 1u, 3u);
+            for (unsigned i = 0; i < n; ++i) more_writers_.emplace_back([this] { writer_loop(); });
+        }
+    }
     save_done_.wait(lk, [&] { return save_q_.size() < 512; });
-    save_q_.push_back(SaveJob{std::move(path), argb, w, h, kind});
+    save_q_.push_back(SaveJob{std::move(path), argb, w, h, kind, {}});
     lk.unlock();
     save_cv_.notify_one();
 }
@@ -229,10 +266,16 @@ void HdTextures::writer_loop() {
         ++save_busy_;
         lk.unlock();
         save_done_.notify_all();
-        const std::vector<uint8_t> png = png_encode(j.argb.data(), j.w, j.h, true);
-        std::ofstream f(fs::u8path(j.path), std::ios::binary);
-        const bool ok = bool(f.write(reinterpret_cast<const char*>(png.data()), std::streamsize(png.size())));
-        f.close();
+        bool ok;
+        if (j.kind == 3) {
+            std::ofstream f(fs::u8path(j.path));
+            ok = bool(f << j.text);
+        } else {
+            const std::vector<uint8_t> png = png_encode(j.argb.data(), j.w, j.h, true);
+            std::ofstream f(fs::u8path(j.path), std::ios::binary);
+            ok = bool(f.write(reinterpret_cast<const char*>(png.data()), std::streamsize(png.size())));
+            f.close();
+        }
         lk.lock();
         --save_busy_;
         if (ok) { if (j.kind == 0) ++dumped_count_; else if (j.kind == 1) ++video_dumped; else ++screen_dumped; }
@@ -252,11 +295,21 @@ HdTextures::~HdTextures() {
     }
     save_cv_.notify_all();
     if (writer_.joinable()) writer_.join();          // what was handed over is still saved
+    for (auto& t : more_writers_) if (t.joinable()) t.join();
 }
 
+// The colours a picture was dumped with, to tell whether it is drawn in other
+// colours now. Only those dumped this session: a picture from an earlier one
+// had its .plut read from disk the first time it was drawn, one file a picture,
+// during play. With a dump folder of 100,000+ files (Doom: every wall strip is a
+// picture) that was thousands of reads a second and an unplayable frame rate
+// with HD textures. Such a picture drawn in new colours is not dumped again.
+// TDORT_OLD_PLUT_READ=1: read them.
 const std::vector<uint16_t>* HdTextures::dumped_colours(uint64_t key) {
     auto it = dumped_colours_.find(key);
     if (it == dumped_colours_.end()) {
+        static const bool old_read = std::getenv("TDORT_OLD_PLUT_READ") != nullptr;
+        if (!old_read) return nullptr;
         std::vector<uint16_t> v = read_colours(fs::u8path(dir_ + "dump" + std::string(1, char(fs::path::preferred_separator)) +
                                                           hd_key_name(key) + ".plut"));
         it = dumped_colours_.emplace(key, std::move(v)).first;
@@ -329,9 +382,9 @@ bool HdTextures::find_rows(const std::vector<uint64_t>& rows, bool pack, uint64_
 
 void HdTextures::dump_rows(uint64_t key, const std::vector<uint64_t>& rows, int w, int h) {
     if (rows.size() < 2) return;
-    std::ofstream f(fs::u8path(dir_ + "dump" + std::string(1, char(fs::path::preferred_separator)) + hd_key_name(key) + ".rows"));
-    f << w << " " << h << "\n";
-    for (uint64_t r : rows) f << hd_key_name(r) << "\n";
+    std::string t = std::to_string(w) + " " + std::to_string(h) + "\n";
+    for (uint64_t r : rows) { t += hd_key_name(r); t += "\n"; }
+    save_text(dir_ + "dump" + std::string(1, char(fs::path::preferred_separator)) + hd_key_name(key) + ".rows", std::move(t));
     Rows& d = dump_rows_[key];
     d.keys = rows; d.w = w; d.h = h;
     for (size_t i = 0; i < rows.size(); ++i) dump_row_at_.emplace(rows[i], std::make_pair(key, int(i)));

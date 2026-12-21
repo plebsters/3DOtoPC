@@ -118,9 +118,13 @@ private:
     void index_rows(const std::string& folder, bool pack);
     std::atomic<size_t> dumped_count_{0};
     // The writer: PNGs to save, in order (kind 0: a picture, 1: a video frame, 2: a screen).
-    struct SaveJob { std::string path; std::vector<uint32_t> argb; int w = 0, h = 0, kind = 0; };
+    // kind 3: a small text file (a picture's .plut or .rows), written as is.
+    struct SaveJob { std::string path; std::vector<uint32_t> argb; int w = 0, h = 0, kind = 0; std::string text; };
     void save_png(std::string path, const std::vector<uint32_t>& argb, int w, int h, int kind);
+    void save_text(std::string path, std::string text);
+    bool save_queue_full();
     void writer_loop();
+    std::vector<std::thread> more_writers_;
     std::mutex save_m_;
     std::condition_variable save_cv_, save_done_;
     std::deque<SaveJob> save_q_;
