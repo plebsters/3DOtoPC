@@ -97,7 +97,7 @@ Tested your own game? Add what you saw to the [issues](https://github.com/plebst
 | Digital Dreamware | 🟢 Playable | Animated visuals running | 43% | |
 | DinoPark Tycoon | 🟢 Playable | In-game: park view with the options menu | 97% | |
 | Doctor Hauzer | 🟢 Playable | In-game: first room | 99% | |
-| Doom | 🟢 Playable | In-game: plays | 89% | ⚠️ Turning slows down |
+| Doom | 🟢 Playable | In-game: plays | 89% | ✅ Plays well (about 50); turning is quicker than at 30 |
 | Doraemon Yūjō Densetsu | 🟢 Playable | Start menu and intro scenes | 96% | |
 | Dragon Lore: The Legend Begins | 🟢 Playable | Load-game screen and menus, colours correct | 98% | |
 | Dragon Tycoon Edge | 🟢 Playable |  | 94% | |
