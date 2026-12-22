@@ -704,6 +704,9 @@ void Portfolio::install_file() {
         const uint32_t buf = arg(1);
         uint32_t n = std::min<uint32_t>(arg(2), s.size > s.pos ? s.size - s.pos : 0);
         if (!guest_range_ok(buf, n)) { c.r[0] = uint32_t(kErrBadPtr); return; }
+        // A stream whose file couldn't be opened again after a loaded save
+        // reads nothing, instead of crashing the game.
+        if (!s.fp) { c.r[0] = 0; return; }
         std::vector<uint8_t> tmp(n);
         std::fseek(s.fp, long(s.pos), SEEK_SET);
         n = uint32_t(std::fread(tmp.data(), 1, n, s.fp));

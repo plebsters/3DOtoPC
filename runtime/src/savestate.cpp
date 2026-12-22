@@ -12,13 +12,62 @@
 #include "hle_os.h"
 #include "state_ar.h"
 #include "tdort/gfx.h"
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <vector>
 #include <filesystem>
 
 namespace fs = std::filesystem;
 
 namespace tdort {
+
+// A save keeps each open file by the path it had when it was made, relative
+// to the game's folder ("data\\DriveData\\tracks\\Cy1.trk"). A save made on
+// Windows names it with backslashes and the letter case the game asked for,
+// which another system's file names may not match (Need for Speed asks for
+// "Cy1.trk"; the disc has "cy1.trk"), so if the path as saved won't open,
+// it is looked up again with "/" between folders and each name matched
+// without regard to case, as the 3DO's file system does. Saves from the
+// Windows build then load in the Linux build used for testing.
+// TDORT_OLD_STATE_PATHS=1: only the path as saved.
+static FILE* reopen_saved(std::string& path, const char* mode) {
+#if defined(_WIN32)
+    const std::wstring wmode(mode, mode + std::strlen(mode));
+    auto open = [&](const std::string& p) { return _wfopen(fs::u8path(p).wstring().c_str(), wmode.c_str()); };
+#else
+    auto open = [&](const std::string& p) { return std::fopen(p.c_str(), mode); };
+#endif
+    if (FILE* f = open(path)) return f;
+    static const bool old_paths = std::getenv("TDORT_OLD_STATE_PATHS") != nullptr;
+    if (old_paths || path.empty()) return nullptr;
+    std::string norm = path;
+    for (char& ch : norm) if (ch == '\\') ch = '/';
+    auto lower = [](std::string t) { for (char& ch : t) ch = char(std::tolower(static_cast<unsigned char>(ch))); return t; };
+    fs::path at = !norm.empty() && norm[0] == '/' ? fs::path("/") : fs::path();
+    std::error_code ec;
+    for (size_t i = 0; i <= norm.size();) {
+        size_t k = norm.find('/', i);
+        if (k == std::string::npos) k = norm.size();
+        const std::string part = norm.substr(i, k - i);
+        i = k + 1;
+        if (part.empty()) continue;
+        fs::path next = at / fs::u8path(part);
+        if (!fs::exists(next, ec)) {
+            const std::string want = lower(part);
+            bool found = false;
+            for (const auto& e : fs::directory_iterator(at.empty() ? fs::path(".") : at, ec))
+                if (lower(e.path().filename().u8string()) == want) { next = at / e.path().filename(); found = true; break; }
+            if (!found) return nullptr;
+        }
+        at = next;
+    }
+    const std::string again = at.u8string();
+    FILE* f = open(again);
+    if (f) path = again;
+    return f;
+}
 
 struct StateIO {
     static void io(StateAr& a, HleItem& it) {
@@ -34,11 +83,7 @@ struct StateIO {
         if (!a.saving) {
             it.fp = nullptr;
             if (open && !it.host_path.empty()) {
-#if defined(_WIN32)
-                it.fp = _wfopen(fs::u8path(it.host_path).wstring().c_str(), it.writable ? L"r+b" : L"rb");
-#else
-                it.fp = std::fopen(it.host_path.c_str(), it.writable ? "r+b" : "rb");
-#endif
+                it.fp = reopen_saved(it.host_path, it.writable ? "r+b" : "rb");
                 if (it.fp) std::fseek(it.fp, long(at), SEEK_SET);
             }
         }
@@ -65,11 +110,7 @@ struct StateIO {
         int64_t at = d.fp && a.saving ? int64_t(std::ftell(d.fp)) : 0;
         a(at);
         if (!a.saving) {
-#if defined(_WIN32)
-            d.fp = _wfopen(fs::u8path(d.path).wstring().c_str(), L"rb");
-#else
-            d.fp = std::fopen(d.path.c_str(), "rb");
-#endif
+            d.fp = reopen_saved(d.path, "rb");
             if (d.fp) std::fseek(d.fp, long(at), SEEK_SET);
         }
     }

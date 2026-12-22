@@ -1083,6 +1083,7 @@ Environment variables:
 | `TDORT_OLD_FILL_QUAD=1` | the 1x cel engine fills polygons pixel by pixel as before |
 | `TDORT_OLD_PLUT_READ=1` | HD textures: a picture dumped in an earlier session has its `.plut` read from disk the first time it is drawn (Doom with a big dump folder was then unplayable) |
 | `TDORT_OLD_DUMP_WAIT=1` | HD textures: one PNG writer, the game waits for it when 512 are queued, `.plut`/`.rows` written on the game's thread |
+| `TDORT_OLD_STATE_PATHS=1` | save states: an open file is reopened only by the path exactly as saved (a Windows save loaded on Linux left Need for Speed's track closed) |
 | `TDORT_SMOOTH=0` / `=1` | the pause menu's Smoothing off / on, whatever the window says (comparison videos set it to 0) |
 | `TDORT_HD=0` / `=1` | the pause menu's HD textures off / on (comparison videos: 0 unless HD textures is ticked) |
 | `TDORT_SCALE=1..4` | internal resolution, overriding the F12 setting (headless snapshots are taken at that size too) |
@@ -1697,6 +1698,12 @@ Fixes found by running games (each a difference from the real OS):
   a second it drew and whether the switch was on, so a game can be tried with a test
   section and one log (see Patches and cheats). Measured here: Killing Time 11.1 off, 60.0
   on, the same as counting changed snapshots. `TDORT_OLD_NO_PICTURE_COUNT=1` leaves it out.
+* Save states: a disc stream whose file couldn't be opened again when a save was loaded made
+  the game's next read crash (Need for Speed's track, from a save made on Windows and loaded in
+  the Linux test build). Such a stream now reads nothing instead. The path is also looked up
+  again with `/` between folders and each name matched regardless of case, as the 3DO's file
+  system does, so Windows saves load in the Linux build (`TDORT_OLD_STATE_PATHS=1`: only the
+  path as saved).
 * HD textures made Doom unplayable once its dump folder had grown to 100,000+ pictures (every
   wall strip is one). A picture dumped in an earlier session had its `.plut` colours read from
   disk the first time it was drawn, during play: one file a picture, thousands a second. Those
