@@ -295,7 +295,7 @@ Tested your own game? Add what you saw to the [issues](https://github.com/plebst
 | Return Fire | 🟢 Playable | In-game |  | ✅ Plays well |
 | Return Fire: Maps O' Death (expansion) | 🟢 Playable | Loading screen | 79% | |
 | Rise of the Robots | 🟢 Playable | No longer ends itself; waiting for input at the end of the test (Dec 3 batch) | 11% | |
-| Road & Track Presents: The Need for Speed | 🟢 Playable | Racing in the cockpit view; you reported static and clicks while driving |  | ➖ Capped at 30 |
+| Road & Track Presents: The Need for Speed | 🟢 Playable | Racing in the cockpit view; you reported static and clicks while driving |  | ➖ Capped at 30: cars, AI and the picture update 30 times a second by design; updating them every frame gave 60 but faster driving |
 | Road Rash | 🟢 Playable | Racing on the City track | 63% | ✅ Plays well (60 in a race) |
 | Robinson's Requiem | 🟢 Playable | In-game: corridor | 100% | |
 | Royal Pro Wrestling: Jikkyō Live!! | 🟢 Playable | Ring after mode select | 94% | |
