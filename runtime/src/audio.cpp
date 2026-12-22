@@ -789,7 +789,7 @@ void Audio::eval(int32_t id, Instrument& in) {
 // to Filter frequency" (a knob into a block's port), "connect Noise result to
 // Filter input" (a block's output), "... to Output" (the patch's output), and
 // for each envelope "create PitchEnv-data= 0 , 0 ,= 1 , 32767 , ... =
-// PitchEnv-data 10 $" PitchEnv" 0 new.envelope" (points as milliseconds and
+// PitchEnv-data 10 $" PitchEnv" 0 new.envelope", over several lines (points as milliseconds and
 // level, for the envelope block of that name).
 std::shared_ptr<const Audio::Patch> Audio::Patch::parse(const std::string& text) {
     std::vector<std::string> w;
@@ -846,9 +846,10 @@ std::shared_ptr<const Audio::Patch> Audio::Patch::parse(const std::string& text)
                 l.port = lower(w[j + 2]);
             }
             p->links.push_back(l);
-        } else if (w[i] == "create" && i + 1 < w.size() && w[i + 1].size() > 6 &&
-                   w[i + 1].compare(w[i + 1].size() - 6, 6, "-data=") == 0) {
-            const std::string data = w[i + 1].substr(0, w[i + 1].size() - 1);   // "PitchEnv-data"
+        } else if (w[i] == "create" && i + 1 < w.size() && w[i + 1].find("-data") != std::string::npos) {
+            std::string data = w[i + 1];                                          // "PitchEnv-data", or "PitchEnv-data=" run together
+            if (!data.empty() && data.back() == '=') data.pop_back();
+            if (data.size() < 6 || data.compare(data.size() - 5, 5, "-data") != 0) continue;
             const std::string env = data.substr(0, data.size() - 5);
             std::vector<int32_t> nums;
             size_t j = i + 2;
@@ -909,7 +910,9 @@ float Audio::patch_block(Instrument& in, int b, int depth) {
     switch (blk.type) {
     case Patch::Type::Noise:
         in.noise = in.noise * 1664525u + 1013904223u;
-        out = float(int32_t(in.noise)) / 2147483648.0f * amp;
+        // Full level whatever drives its amplitude: Shock Wave's shot gives
+        // its noise 500 and still fires as loud as on the console.
+        out = float(int32_t(in.noise)) / 2147483648.0f;
         break;
     case Patch::Type::Saw: case Patch::Type::Triangle: case Patch::Type::Square: case Patch::Type::Sine: {
         // Frequency on the oscillators' scale: the phase moves by the knob
@@ -925,17 +928,21 @@ float Audio::patch_block(Instrument& in, int b, int depth) {
         break;
     }
     case Patch::Type::Filter: {
-        // State-variable filter (low-pass output): Frequency is the filter
-        // coefficient, Resonance the damping less 1, so -32000 rings and
-        // 15396 is soft.
-        const double q = std::clamp(1.0 + double(res), 0.02, 2.0);
-        const double f = std::clamp(double(freq), 0.0, std::min(1.0, 1.98 - q));
+        // State-variable filter (low-pass output). Its scales were fitted to
+        // recordings of the console (the Opera emulator, which runs the DSP
+        // code) firing and flying in Shock Wave's first mission: the
+        // coefficient is Frequency f / (1 + 2f) (as given for low settings,
+        // toward 0.33 at the top), the damping 1 + Resonance / 4, and the
+        // output half the input's level.
+        const double q = std::clamp(1.0 + double(res) * 0.25, 0.05, 2.0);
+        const double fx = std::max(0.0, double(freq));
+        const double f = std::min(fx / (1.0 + 2.0 * fx), 1.98 - q);
         double& low = st[0]; double& band = st[1];
         low += f * band;
         const double high = double(input) - low - q * band;
         band += f * high;
         if (!std::isfinite(low) || !std::isfinite(band) || std::fabs(low) > 64 || std::fabs(band) > 64) low = band = 0;
-        out = float(std::clamp(low, -4.0, 4.0)) * amp;
+        out = float(std::clamp(low, -4.0, 4.0)) * amp * 0.5f;
         break;
     }
     case Patch::Type::Envelope: {
@@ -965,7 +972,9 @@ float Audio::patch_block(Instrument& in, int b, int depth) {
             else cur += target > cur ? step : -step;
             level = cur;
         }
-        out = float(level) * amp;
+        // Full level whatever drives its amplitude, as on the console (the
+        // shot's volume envelope is given 4095 and plays at full level).
+        out = float(level);
         break;
     }
     case Patch::Type::Pass:

@@ -1705,8 +1705,10 @@ Fixes found by running games (each a difference from the real OS):
   filter with pitch and volume envelopes; `Cockpit.pch.ins`: a filtered sawtooth). The runtime
   only knew instruments by name, so these played nothing. Their files describe the patch in
   words (the CRDC chunk), and they are now played from that: noise, oscillators, a
-  state-variable filter and envelopes (`TDORT_OLD_NO_PATCH=1`: silent as before). How loud and
-  bright they are is worked out from the description and not yet checked against the console.
+  state-variable filter and envelopes (`TDORT_OLD_NO_PATCH=1`: silent as before). The filter's
+  scales and the blocks' levels were fitted to recordings of the console (the Opera emulator)
+  flying and firing in the first mission: the engine comes out within about 1.3 times the
+  console's level with the same balance of low and high, the gunfire within about 4 dB.
 * Save states: a disc stream whose file couldn't be opened again when a save was loaded made
   the game's next read crash (Need for Speed's track, from a save made on Windows and loaded in
   the Linux test build). Such a stream now reads nothing instead. The path is also looked up
