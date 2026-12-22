@@ -1085,6 +1085,8 @@ Environment variables:
 | `TDORT_OLD_DUMP_WAIT=1` | HD textures: one PNG writer, the game waits for it when 512 are queued, `.plut`/`.rows` written on the game's thread |
 | `TDORT_OLD_STATE_PATHS=1` | save states: an open file is reopened only by the path exactly as saved (a Windows save loaded on Linux left Need for Speed's track closed) |
 | `TDORT_OLD_NO_PATCH=1` | sound: patch instruments (`.pch.ins`, built from the DSP's blocks) stay silent, as before (Shock Wave's engine and weapon sounds) |
+| `TDORT_OLD_VRAM_PAGES=1` | memory: video memory of a page or more packed byte by byte, not in whole 2 KB pages from a page boundary (Real Doom's screen clears wiped its texture records) |
+| `TDORT_OLD_VDL_BANDS=1` | display: a display list shows its first entry's buffer from the top, not the first entry that shows memory from the line it starts on (Real Doom's screen stayed black) |
 | `TDORT_SMOOTH=0` / `=1` | the pause menu's Smoothing off / on, whatever the window says (comparison videos set it to 0) |
 | `TDORT_HD=0` / `=1` | the pause menu's HD textures off / on (comparison videos: 0 unless HD textures is ticked) |
 | `TDORT_SCALE=1..4` | internal resolution, overriding the F12 setting (headless snapshots are taken at that size too) |
@@ -1699,6 +1701,16 @@ Fixes found by running games (each a difference from the real OS):
   a second it drew and whether the switch was on, so a game can be tried with a test
   section and one log (see Patches and cheats). Measured here: Killing Time 11.1 off, 60.0
   on, the same as counting changed snapshots. `TDORT_OLD_NO_PICTURE_COUNT=1` leaves it out.
+* Real Doom (a homebrew build of 3DO Doom) hung on entering a level and showed a black screen.
+  It asks for 128,000-byte screens in video memory, then clears each as 63 whole 2 KB pages; the
+  next block, packed right after the third screen, held its texture records, which lost their
+  buffer pointers to that clear, and drawing then wrote over the game's own code. Video memory
+  of a page or more is now given in whole pages from a page boundary (`TDORT_OLD_VRAM_PAGES=1`:
+  packed). Its display lists start with 20 blank lines, then the view and status bar from one
+  buffer; the runtime showed the first entry's buffer (none), so the screen stayed black. The
+  first entry that shows memory is now shown from the line it starts on, and a list set on the
+  screen already showing takes effect at once (`TDORT_OLD_VDL_BANDS=1`: as before). Floors and
+  ceilings are still drawn untextured.
 * Shock Wave: the engine and weapon sounds were missing (issue #13). They aren't recorded
   sounds but patches: instruments built from the DSP's building blocks with the patch tools
   (`TravelInst.pch.ins`: noise through a filter; `PlayerShot.pch.ins`: noise through a ringing

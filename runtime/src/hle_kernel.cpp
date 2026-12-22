@@ -416,6 +416,15 @@ uint32_t Portfolio::alloc(uint32_t size, uint32_t flags) {
     uint32_t align = 16;
     if (flags & (kStartPage | kSysPage)) { align = kPage; sz = (sz + kPage - 1) & ~(kPage - 1); }
     else if ((flags & kInPage) && sz <= kPage) { align = 16; while (align < sz) align <<= 1; }
+    // Video memory of a page or more is given in whole pages from a page
+    // boundary, as games expect of it: Real Doom (a homebrew build of 3DO
+    // Doom) asks for 128,000-byte screens, then clears each as 63 whole
+    // pages; packed right after its third screen, its texture records lost
+    // their buffer pointers to that clear, and drawing then wrote over the
+    // game's own code and hung it on entering a level. TDORT_OLD_VRAM_PAGES=1:
+    // packed as before.
+    static const bool old_vram_pages = std::getenv("TDORT_OLD_VRAM_PAGES") != nullptr;
+    if (!old_vram_pages && (flags & kMemVram) && sz >= kPage && align < kPage) { align = kPage; sz = (sz + kPage - 1) & ~(kPage - 1); }
     // Small blocks come from the top of memory, large ones from the bottom, so
     // leftover small allocations (a thread stack a game never frees, message
     // buffers) can't split the space big buffers need. Slam 'n Jam needs one

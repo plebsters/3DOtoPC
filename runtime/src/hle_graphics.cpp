@@ -276,7 +276,14 @@ int32_t Portfolio::display_screen(int32_t s0, int32_t s1) {
             const int32_t h = int32_t(r32(match->addr + bitmap::Height));
             if (w != Gfx::kWidth) lines = (h <= 0 || h > max_lines) ? max_lines : h;   // 320 wide: 240 lines as before
         }
-        rt.gfx->set_display_buffer(v->second, lines, w);
+        // A list whose picture starts lower down, or covers fewer lines (see SubmitVDL).
+        int32_t top = 0;
+        if (auto sv = screen_vdl_.find(s0); sv != screen_vdl_.end())
+            if (auto band = vdl_band_.find(sv->second); band != vdl_band_.end()) {
+                top = band->second.first;
+                lines = std::min(band->second.second, max_lines - top);
+            }
+        rt.gfx->set_display_buffer(v->second, lines, w, top);
     } else if (HleItem* bm = item(scr->children[0])) {
         // A screen shows as many lines as its bitmap has; a 200-line screen
         // (Doom) leaves the bottom 40 lines black instead of showing the start
@@ -551,6 +558,36 @@ void Portfolio::install_graphics() {
     v[gvSubmitVDL]         = [this](Cpu*) {                // SubmitVDL(vdl, length, type) -> item
         HleItem& it = new_item(ItemKind::Generic, kSubsysGraphics, 6, 16, "VDL");
         vdl_buffer_[it.num] = arg(0) && guest_range_ok(arg(0), 8) ? r32(arg(0) + 4) : 0;
+        // A list is a chain of entries (control word with the line count,
+        // the buffer, the previous field's buffer, the link to the next entry
+        // counted from after those four words, then its colour and control
+        // words). The picture is the first entry that shows memory, from the
+        // line the entries before it end on, and the entries after it that
+        // carry on in the same memory. Real Doom (a homebrew build of 3DO
+        // Doom) leaves 20 lines blank, then 160 lines of view and 38 of
+        // status bar from one buffer; read from the first entry (address 0)
+        // its screen stayed black. TDORT_OLD_VDL_BANDS=1: the first entry's
+        // buffer, from the top.
+        static const bool old_bands = std::getenv("TDORT_OLD_VDL_BANDS") != nullptr;
+        if (!old_bands && arg(0) && vdl_buffer_[it.num] == 0) {
+            uint32_t e = arg(0), buf = 0, next_at = 0;
+            int32_t line = 0, top = 0, lines = 0;
+            for (int n = 0; n < 64 && guest_range_ok(e, 16); ++n) {
+                const uint32_t ctrl = r32(e), cur = r32(e + 4), link = r32(e + 12);
+                const int32_t count = int32_t(ctrl & 0x1FF);
+                if (!buf && cur) { buf = cur; top = line; lines = count; next_at = cur + uint32_t(count) * 640; }
+                else if (buf && cur == next_at && count) { lines += count; next_at += uint32_t(count) * 640; }
+                else if (buf) break;
+                line += count;
+                if (!link || link > 0x10000 || line >= 288) break;
+                e += 16 + link;
+            }
+            if (buf && lines > 0) {
+                vdl_buffer_[it.num] = buf;
+                vdl_band_[it.num] = {top, lines};
+                rt.log("SubmitVDL: shows %08X from line %d for %d lines", buf, top, lines);
+            }
+        }
         // The system copies the list when it is submitted, so its colours are
         // read now. Wing Commander III's movies only look right through the
         // table their VDL loads. TDORT_NO_VDL_CLUT=1: ignore VDL colours.
@@ -598,6 +635,10 @@ void Portfolio::install_graphics() {
         if (b != vdl_buffer_.end() && b->second && guest_range_ok(b->second, 4)) {
             screen_vdl_[scr] = vdl;
             screen_vdl_buffer_[scr] = b->second;
+            // The list takes effect on the screen being shown without another
+            // DisplayScreen: Real Doom sets its lists after its last one.
+            static const bool old_bands = std::getenv("TDORT_OLD_VDL_BANDS") != nullptr;
+            if (!old_bands && scr == shown_screen_ && vdl_band_.count(vdl)) display_screen(scr, 0);
         }
         c.r[0] = uint32_t(old);
     };
