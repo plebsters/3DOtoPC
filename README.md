@@ -1084,6 +1084,7 @@ Environment variables:
 | `TDORT_OLD_PLUT_READ=1` | HD textures: a picture dumped in an earlier session has its `.plut` read from disk the first time it is drawn (Doom with a big dump folder was then unplayable) |
 | `TDORT_OLD_DUMP_WAIT=1` | HD textures: one PNG writer, the game waits for it when 512 are queued, `.plut`/`.rows` written on the game's thread |
 | `TDORT_OLD_STATE_PATHS=1` | save states: an open file is reopened only by the path exactly as saved (a Windows save loaded on Linux left Need for Speed's track closed) |
+| `TDORT_OLD_NO_PATCH=1` | sound: patch instruments (`.pch.ins`, built from the DSP's blocks) stay silent, as before (Shock Wave's engine and weapon sounds) |
 | `TDORT_SMOOTH=0` / `=1` | the pause menu's Smoothing off / on, whatever the window says (comparison videos set it to 0) |
 | `TDORT_HD=0` / `=1` | the pause menu's HD textures off / on (comparison videos: 0 unless HD textures is ticked) |
 | `TDORT_SCALE=1..4` | internal resolution, overriding the F12 setting (headless snapshots are taken at that size too) |
@@ -1698,6 +1699,14 @@ Fixes found by running games (each a difference from the real OS):
   a second it drew and whether the switch was on, so a game can be tried with a test
   section and one log (see Patches and cheats). Measured here: Killing Time 11.1 off, 60.0
   on, the same as counting changed snapshots. `TDORT_OLD_NO_PICTURE_COUNT=1` leaves it out.
+* Shock Wave: the engine and weapon sounds were missing (issue #13). They aren't recorded
+  sounds but patches: instruments built from the DSP's building blocks with the patch tools
+  (`TravelInst.pch.ins`: noise through a filter; `PlayerShot.pch.ins`: noise through a ringing
+  filter with pitch and volume envelopes; `Cockpit.pch.ins`: a filtered sawtooth). The runtime
+  only knew instruments by name, so these played nothing. Their files describe the patch in
+  words (the CRDC chunk), and they are now played from that: noise, oscillators, a
+  state-variable filter and envelopes (`TDORT_OLD_NO_PATCH=1`: silent as before). How loud and
+  bright they are is worked out from the description and not yet checked against the console.
 * Save states: a disc stream whose file couldn't be opened again when a save was loaded made
   the game's next read crash (Need for Speed's track, from a save made on Windows and loaded in
   the Linux test build). Such a stream now reads nothing instead. The path is also looked up

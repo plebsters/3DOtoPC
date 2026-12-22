@@ -8,6 +8,7 @@
 #include "tdort/audio.h"
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 
@@ -168,6 +169,7 @@ int32_t Portfolio::audio_instrument(int32_t tmpl) {
     if (it == templates_.end()) return kErrAudioBadItem;
     const int32_t ins = audio_new(kAuInstrument, it->second);
     rt.audio->add_instrument(ins, it->second);
+    if (auto tp = template_patch_.find(tmpl); tp != template_patch_.end()) rt.audio->set_patch(ins, tp->second);
     if (Audio::Instrument* ai = rt.audio->instrument(ins); ai && ai->vpp) load_vpp_tables(ins, it->second);
     ins_template_[ins] = tmpl;
     // Samples and envelopes attached to the template come with each instrument.
@@ -189,6 +191,39 @@ void Portfolio::ins_load_wait() {
     if (old_ins || int32_t(c.r[0]) <= 0) return;
     cd_open_cost();
     cd_load_wait(2048, "an instrument");
+}
+
+// A template made from a patch (a ".pch.ins" instrument file, built with the
+// patch tools from the DSP's building blocks): its CRDC chunk describes the
+// patch in words, and instruments made from it are played from that (see
+// Audio::Patch). Shock Wave's engine, weapon and cockpit sounds are patches;
+// they were silent instruments ("weapon and engine sounds missing", issue
+// #13). TDORT_OLD_NO_PATCH=1: patches stay silent.
+void Portfolio::note_patch(int32_t tmpl, const uint8_t* d, size_t n) {
+    static const bool old = std::getenv("TDORT_OLD_NO_PATCH") != nullptr;
+    if (old || tmpl <= 0 || n < 12 || std::memcmp(d, "FORM", 4) != 0 || std::memcmp(d + 8, "3INS", 4) != 0) return;
+    for (size_t o = 12; o + 8 <= n;) {
+        const uint32_t sz = be32(d + o + 4);
+        if (sz > n - o - 8) break;
+        // The text starts "patch <name>" after any line breaks.
+        const std::string text(reinterpret_cast<const char*>(d + o + 8), sz);
+        const size_t at = text.find_first_not_of("\r\n\t ");
+        if (std::memcmp(d + o, "CRDC", 4) == 0 && at != std::string::npos && text.compare(at, 6, "patch ") == 0) {
+            template_patch_[tmpl] = text;
+            rt.log("instrument template %d is a patch (%s)", tmpl, templates_[tmpl].c_str());
+            return;
+        }
+        o += 8 + sz + (sz & 1);
+    }
+}
+
+void Portfolio::note_patch_file(int32_t tmpl, const std::string& path) {
+    if (tmpl <= 0 || path.find(".pch") == std::string::npos) return;
+    std::string host, norm; bool dir = false;
+    if (!resolve(path, host, norm, dir) || dir) return;
+    std::ifstream f(host, std::ios::binary);
+    std::vector<uint8_t> file((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    note_patch(tmpl, file.data(), file.size());
 }
 
 int32_t Portfolio::audio_template(const std::string& name) {
@@ -472,11 +507,17 @@ void Portfolio::install_audio(std::map<int32_t, HleFn>& av) {
     av[-10] = [this](Cpu*) {                                 // LoadInstrument(name, device, pri)
         const std::string name = rstr(arg(0));
         const int32_t t = audio_template(name);
+        note_patch_file(t, name);
         c.r[0] = uint32_t(audio_instrument(t));
         rt.log("LoadInstrument(\"%s\") -> %d", name.c_str(), int32_t(c.r[0]));
         ins_load_wait();
     };
-    av[-1]  = [this](Cpu*) { c.r[0] = uint32_t(audio_template(rstr(arg(0)))); ins_load_wait(); };   // LoadInsTemplate
+    av[-1]  = [this](Cpu*) {                                                                // LoadInsTemplate
+        const std::string name = rstr(arg(0));
+        c.r[0] = uint32_t(audio_template(name));
+        note_patch_file(int32_t(c.r[0]), name);
+        ins_load_wait();
+    };
     av[-2]  = [this](Cpu*) { c.r[0] = uint32_t(audio_instrument(int32_t(arg(0)))); };       // AllocInstrument
     av[-24] = [this](Cpu*) { c.r[0] = uint32_t(game_delete_item(int32_t(arg(0)))); };            // UnloadInstrument
     av[-23] = [this](Cpu*) { c.r[0] = uint32_t(game_delete_item(int32_t(arg(0)))); };            // UnloadInsTemplate
@@ -484,11 +525,26 @@ void Portfolio::install_audio(std::map<int32_t, HleFn>& av) {
         if (!audio_device_) audio_device_ = audio_new(0, "audio");
         c.r[0] = uint32_t(audio_device_);
     };
-    av[-26] = [this](Cpu*) { c.r[0] = uint32_t(audio_template(arg(3) ? rstr(arg(3)) : "custom")); };   // DefineInsTemplate
+    av[-26] = [this](Cpu*) {                                                                // DefineInsTemplate(def, len, device, name)
+        const uint32_t ia = arg(0), il = arg(1);
+        c.r[0] = uint32_t(audio_template(arg(3) ? rstr(arg(3)) : "custom"));
+        if (ia && il && il < (1u << 20) && guest_range_ok(ia, il)) {
+            std::vector<uint8_t> img(il);
+            for (uint32_t i = 0; i < il; ++i) img[i] = r8(ia + i);
+            note_patch(int32_t(c.r[0]), img.data(), img.size());
+        }
+    };
     av[-45] = [this](Cpu*) {                                                                // CreateInsTemplate(tags)
+        const uint32_t tags = arg(0);
         uint32_t a = 0; std::string n = "custom";
-        if (tag_value(arg(0), kAfName, a) || tag_value(arg(0), kTagItemName, a)) n = rstr(a);
+        if (tag_value(tags, kAfName, a) || tag_value(tags, kTagItemName, a)) n = rstr(a);
         c.r[0] = uint32_t(audio_template(n));
+        uint32_t ia = 0, il = 0;
+        if (tag_value(tags, kAfImageAddress, ia) && tag_value(tags, kAfImageLength, il) && il && il < (1u << 20) && guest_range_ok(ia, il)) {
+            std::vector<uint8_t> img(il);
+            for (uint32_t i = 0; i < il; ++i) img[i] = r8(ia + i);
+            note_patch(int32_t(c.r[0]), img.data(), img.size());
+        }
     };
     av[-28] = [this](Cpu*) { c.r[0] = 1; };                                                 // GetNumInstruments
     av[-47] = [this](Cpu*) { c.r[0] = uint32_t(audio_instrument(int32_t(arg(0)))); };       // CreateInstrument(template, tags)

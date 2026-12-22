@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <memory>
 #include <cstdio>
 #include <cstdlib>
 
@@ -205,6 +206,7 @@ void Audio::start(int32_t id, int32_t amplitude, int32_t rate, int32_t pitch, in
     in->st = Instrument::St::Started;
     in->paused = false;
     in->phase = 0;
+    if (in->kind == Kind::Patch) std::fill(in->pst.begin(), in->pst.end(), 0.0);   // envelopes from the start
     knobs_changed(*in);
     if (amplitude >= 0) in->knobs["Amplitude"] = amplitude;
     else if (velocity >= 0) in->knobs["Amplitude"] = std::min(0x7FFF, velocity * 0x7FFF / 127);
@@ -700,6 +702,9 @@ void Audio::eval(int32_t id, Instrument& in) {
             l = r = float(in.env / 32767.0);
         }
         break;
+    case Kind::Patch:
+        if (running) l = r = patch_run(in);
+        break;
     case Kind::Math: {
         // A 4-quadrant fixed-point unit: each operand is the output of the
         // instrument connected to that knob, or the knob's own value (signed,
@@ -773,6 +778,213 @@ void Audio::eval(int32_t id, Instrument& in) {
     in.out_l = l; in.out_r = r;
     in.stamp = stamp_;
     in.busy = false;
+}
+
+// ---------------------------------------------------------------------------
+// patches (see Audio::Patch)
+// ---------------------------------------------------------------------------
+//
+// The description is a list of words: "block Noise type noise", "knob
+// FilterCutoff range [-32768,32767] default 124", "connect FilterCutoff dest
+// to Filter frequency" (a knob into a block's port), "connect Noise result to
+// Filter input" (a block's output), "... to Output" (the patch's output), and
+// for each envelope "create PitchEnv-data= 0 , 0 ,= 1 , 32767 , ... =
+// PitchEnv-data 10 $" PitchEnv" 0 new.envelope" (points as milliseconds and
+// level, for the envelope block of that name).
+std::shared_ptr<const Audio::Patch> Audio::Patch::parse(const std::string& text) {
+    std::vector<std::string> w;
+    {
+        std::string cur;
+        for (char ch : text) {
+            if (ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' || ch == '\0') { if (!cur.empty()) w.push_back(cur), cur.clear(); }
+            else cur += ch;
+        }
+        if (!cur.empty()) w.push_back(cur);
+    }
+    auto p = std::make_shared<Patch>();
+    auto block_of = [&](const std::string& n) {
+        for (size_t i = 0; i < p->blocks.size(); ++i) if (p->blocks[i].name == n) return int(i);
+        return -1;
+    };
+    auto knob_of = [&](const std::string& n) {
+        for (size_t i = 0; i < p->knobs.size(); ++i) if (p->knobs[i].name == n) return int(i);
+        return -1;
+    };
+    auto lower = [](std::string t) { for (char& ch : t) ch = char(std::tolower(uint8_t(ch))); return t; };
+    for (size_t i = 0; i < w.size(); ++i) {
+        if (w[i] == "block" && i + 3 < w.size() && w[i + 2] == "type") {
+            Block b; b.name = w[i + 1];
+            const std::string t = lower(w[i + 3]);
+            b.type = has(t, "noise") ? Type::Noise : has(t, "saw") ? Type::Saw : has(t, "tri") ? Type::Triangle
+                   : (has(t, "square") || has(t, "pulse")) ? Type::Square : has(t, "sine") ? Type::Sine
+                   : has(t, "filter") ? Type::Filter : has(t, "envelope") ? Type::Envelope : Type::Pass;
+            p->blocks.push_back(b);
+            i += 3;
+        } else if (w[i] == "knob" && i + 1 < w.size()) {
+            Knob k; k.name = w[i + 1];
+            k.dotted = k.name;
+            if (size_t u = k.dotted.rfind('_'); u != std::string::npos) k.dotted[u] = '.';   // "PitchEnv_incr" is the knob "PitchEnv.incr"
+            for (size_t j = i + 2; j + 1 < w.size() && j < i + 6; ++j)
+                if (w[j] == "default") { k.def = int32_t(std::strtol(w[j + 1].c_str(), nullptr, 10)); break; }
+            p->knobs.push_back(k);
+        } else if (w[i] == "connect" && i + 3 < w.size()) {
+            Link l;
+            size_t j = i + 2;
+            const std::string& src = w[i + 1];
+            if (w[j] == "dest" || w[j] == "result") ++j;
+            if (j >= w.size() || w[j] != "to") continue;
+            const int kb = block_of(src), kk = knob_of(src);
+            if (kb >= 0) l.src = kb;
+            else if (kk >= 0) { l.src = kk; l.from_knob = true; }
+            else continue;          // an injack: driven by the folio, not modelled
+            if (j + 1 >= w.size()) continue;
+            const std::string& dst = w[j + 1];
+            if (dst == "Output") l.dst = -1;
+            else {
+                l.dst = block_of(dst);
+                if (l.dst < 0 || j + 2 >= w.size()) continue;
+                l.port = lower(w[j + 2]);
+            }
+            p->links.push_back(l);
+        } else if (w[i] == "create" && i + 1 < w.size() && w[i + 1].size() > 6 &&
+                   w[i + 1].compare(w[i + 1].size() - 6, 6, "-data=") == 0) {
+            const std::string data = w[i + 1].substr(0, w[i + 1].size() - 1);   // "PitchEnv-data"
+            const std::string env = data.substr(0, data.size() - 5);
+            std::vector<int32_t> nums;
+            size_t j = i + 2;
+            for (; j < w.size() && w[j] != data; ++j) {
+                const std::string& t = w[j];
+                if (t.empty() || t == "," || t == "=" || t == ",=") continue;
+                char* e = nullptr;
+                const long v = std::strtol(t.c_str(), &e, 10);
+                if (e != t.c_str()) nums.push_back(int32_t(v));
+            }
+            if (int b = block_of(env); b >= 0)
+                for (size_t k = 0; k + 1 < nums.size(); k += 2) p->blocks[size_t(b)].env.push_back({nums[k], nums[k + 1]});
+            i = j;
+        }
+    }
+    if (p->blocks.empty()) return nullptr;
+    return p;
+}
+
+void Audio::set_patch(int32_t id, const std::string& text) {
+    Instrument* in = instrument(id);
+    if (!in) return;
+    auto p = Patch::parse(text);
+    if (!p) return;
+    in->kind = Kind::Patch;
+    in->patch_src = text;
+    in->patch = p;
+    in->pst.assign(p->blocks.size() * 4, 0.0);
+}
+
+float Audio::patch_block(Instrument& in, int b, int depth) {
+    const Patch& p = *in.patch;
+    if (in.pstamp[size_t(b)] == stamp_ || depth > 16) return in.pval[size_t(b)];
+    in.pstamp[size_t(b)] = stamp_;
+    // Each port is the sum of what is connected to it, on the DSP's scale
+    // (a knob's value / 32768); amplitude is 1 when nothing drives it.
+    float amp = 0, freq = 0, input = 0, res = 0, req = 0, incr = 0;
+    bool has_amp = false, has_req = false;
+    for (const Patch::Link& l : p.links) {
+        if (l.dst != b) continue;
+        float v;
+        if (l.from_knob) {
+            const Patch::Knob& k = p.knobs[size_t(l.src)];
+            v = float(knob(in, k.dotted.c_str(), knob(in, k.name.c_str(), k.def))) / 32768.0f;
+        } else v = patch_block(in, l.src, depth + 1);
+        const std::string& port = l.port;
+        if (port == "amplitude") { amp += v; has_amp = true; }
+        else if (port == "frequency") freq += v;
+        else if (port == "input") input += v;
+        else if (port == "resonance") res += v;
+        else if (port == "request") { req += v; has_req = true; }
+        else if (port == "increment") incr += v;
+    }
+    if (!has_amp) amp = 1.0f;
+    double* st = &in.pst[size_t(b) * 4];
+    const Patch::Block& blk = p.blocks[size_t(b)];
+    float out = 0;
+    switch (blk.type) {
+    case Patch::Type::Noise:
+        in.noise = in.noise * 1664525u + 1013904223u;
+        out = float(int32_t(in.noise)) / 2147483648.0f * amp;
+        break;
+    case Patch::Type::Saw: case Patch::Type::Triangle: case Patch::Type::Square: case Patch::Type::Sine: {
+        // Frequency on the oscillators' scale: the phase moves by the knob
+        // value / 65536 of a cycle each output frame.
+        st[0] += double(freq) * 0.5;
+        st[0] -= std::floor(st[0]);
+        const double ph = st[0];
+        float v = blk.type == Patch::Type::Saw ? float(ph * 2 - 1)
+                : blk.type == Patch::Type::Triangle ? float(ph < 0.5 ? ph * 4 - 1 : 3 - ph * 4)
+                : blk.type == Patch::Type::Square ? (ph < 0.5 ? 1.0f : -1.0f)
+                : float(std::sin(ph * 6.283185307179586));
+        out = v * amp;
+        break;
+    }
+    case Patch::Type::Filter: {
+        // State-variable filter (low-pass output): Frequency is the filter
+        // coefficient, Resonance the damping less 1, so -32000 rings and
+        // 15396 is soft.
+        const double q = std::clamp(1.0 + double(res), 0.02, 2.0);
+        const double f = std::clamp(double(freq), 0.0, std::min(1.0, 1.98 - q));
+        double& low = st[0]; double& band = st[1];
+        low += f * band;
+        const double high = double(input) - low - q * band;
+        band += f * high;
+        if (!std::isfinite(low) || !std::isfinite(band) || std::fabs(low) > 64 || std::fabs(band) > 64) low = band = 0;
+        out = float(std::clamp(low, -4.0, 4.0)) * amp;
+        break;
+    }
+    case Patch::Type::Envelope: {
+        double level;
+        if (!blk.env.empty()) {
+            // The envelope's points (ms, level), from when the patch started;
+            // after the last it stays at the last level.
+            const double t = st[1];
+            st[1] += 1000.0 / kRate;
+            level = blk.env.back().second;
+            for (size_t k = 1; k < blk.env.size(); ++k) {
+                const auto& a = blk.env[k - 1];
+                const auto& z = blk.env[k];
+                if (t < z.first) {
+                    const double span = std::max(1, z.first - a.first);
+                    level = a.second + (z.second - a.second) * std::clamp((t - a.first) / span, 0.0, 1.0);
+                    break;
+                }
+            }
+            level /= 32767.0;
+        } else {
+            // No points: the level moves toward Request by Increment a frame.
+            const double target = has_req ? double(req) : 1.0;
+            const double step = std::max(0.0, double(incr));
+            double& cur = st[2];
+            if (step <= 0 || std::fabs(target - cur) <= step) cur = target;
+            else cur += target > cur ? step : -step;
+            level = cur;
+        }
+        out = float(level) * amp;
+        break;
+    }
+    case Patch::Type::Pass:
+        out = input * amp;
+        break;
+    }
+    in.pval[size_t(b)] = out;
+    return out;
+}
+
+float Audio::patch_run(Instrument& in) {
+    if (!in.patch) return 0;
+    const Patch& p = *in.patch;
+    if (in.pst.size() != p.blocks.size() * 4) in.pst.assign(p.blocks.size() * 4, 0.0);
+    if (in.pstamp.size() != p.blocks.size()) { in.pstamp.assign(p.blocks.size(), 0); in.pval.assign(p.blocks.size(), 0.0f); }
+    float out = 0;
+    for (const Patch::Link& l : p.links)
+        if (l.dst < 0 && !l.from_knob) out += patch_block(in, l.src, 0);
+    return std::clamp(out, -1.0f, 1.0f);
 }
 
 std::string Audio::describe() const {

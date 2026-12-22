@@ -227,6 +227,9 @@ private:
     int32_t make_envelope(uint32_t points, uint32_t count, int32_t sus_b, int32_t sus_e);
     static bool parse_aiff(const uint8_t* d, size_t n, Audio::Sample& s, size_t& data_off, size_t& data_len, std::string& why);
     std::map<int32_t, std::string> templates_;                       // instrument templates by item
+    std::map<int32_t, std::string> template_patch_;                  // patch description of a template built from a .pch.ins image
+    void note_patch(int32_t tmpl, const uint8_t* image, size_t len);
+    void note_patch_file(int32_t tmpl, const std::string& path);
     struct TemplateAttach { int32_t item, sample, envelope; std::string fifo; uint32_t flags, start_at; };
     std::map<int32_t, std::vector<TemplateAttach>> template_attach_;
     std::map<int32_t, int32_t> ins_template_;                         // instrument -> the template it was made from

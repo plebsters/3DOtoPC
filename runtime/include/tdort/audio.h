@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -27,7 +28,7 @@ public:
     static constexpr int kRate = 44100;
     explicit Audio(Memory& mem) : mem_(mem) {}
 
-    enum class Kind { Sampler, Mixer, Output, Osc, Envelope, Effect, Math };
+    enum class Kind { Sampler, Mixer, Output, Osc, Envelope, Effect, Math, Patch };
     // Duck: the Duck/Crystal Dynamics movie sound (adpcmduck22S.dsp). Stereo
     // IMA ADPCM, one byte per frame (high nibble left, low right), in blocks of
     // 1512 bytes: 0xF7 0x7F, the left and right step indexes, 1508 data bytes.
@@ -66,6 +67,7 @@ public:
         int      duck_skip = 0;             // Duck: header bytes still to pass
         double   env_ms = 0;
     };
+    struct Patch;
     struct Instrument {
         std::string tmpl;
         Kind     kind = Kind::Effect;
@@ -103,10 +105,34 @@ public:
         double   phase = 0;
         uint32_t noise = 0x12345678u;
         std::vector<int32_t> atts;
+        // Patch: its description (the CRDC text, saved; the parsed form is
+        // rebuilt from it) and each block's running state (4 values a block:
+        // phase or filter low/band, envelope time in ms, level).
+        std::string patch_src;
+        std::shared_ptr<const Patch> patch;
+        std::vector<double> pst;
+        std::vector<uint64_t> pstamp;   // not saved: per-sample evaluation of the blocks
+        std::vector<float>    pval;
         // per-sample evaluation scratch
         uint64_t stamp = 0;
         float    out_l = 0, out_r = 0;
         bool     busy = false;
+    };
+    // A patch: an instrument a game built from the DSP's building blocks with
+    // the patch tools (".pch.ins" files: Shock Wave's engine, weapon and
+    // cockpit sounds). The file carries a text description of it (its CRDC
+    // chunk): the blocks, the knobs and their defaults, the connections and
+    // the envelope points. They are played from that description: noise,
+    // oscillators, a state-variable filter and envelopes.
+    struct Patch {
+        enum class Type { Noise, Saw, Triangle, Square, Sine, Filter, Envelope, Pass };
+        struct Block { std::string name; Type type = Type::Pass; std::vector<std::pair<int32_t, int32_t>> env; };  // env: (ms, value)
+        struct Knob  { std::string name, dotted; int32_t def = 0; };
+        struct Link  { bool from_knob = false; int src = -1; int dst = -1; std::string port; };   // dst -1: the patch's Output
+        std::vector<Block> blocks;
+        std::vector<Knob>  knobs;
+        std::vector<Link>  links;
+        static std::shared_ptr<const Patch> parse(const std::string& text);
     };
     struct Conn {
         int32_t src; std::string src_port; int32_t dst; std::string dst_port;
@@ -127,6 +153,7 @@ public:
     void add_envelope(int32_t item, const Envelope& e) { envelopes_[item] = e; }
     void add_attachment(int32_t item, const Attachment& a);
     void set_vpp_tables(int32_t ins, const uint16_t* uv, const uint16_t* y);
+    void set_patch(int32_t ins, const std::string& text);   // make an instrument a patch (see Patch)
     void remove(int32_t item);              // any audio item
     // Bytes of sample data per playback frame of the attachment, as its
     // instrument reads the data (WhereAttachment reports bytes).
@@ -175,6 +202,8 @@ private:
     void  attachment_ended(int32_t id, Attachment& a, Instrument& in);
     void  vpp_run(Instrument& in);
     float envelope_gain(Instrument& in);
+    float patch_run(Instrument& in);
+    float patch_block(Instrument& in, int b, int depth);
     bool  has_active_envelope(const Instrument& in) const;
     int32_t knob(const Instrument& in, const char* name, int32_t def) const;
     uint64_t knob_gen_ = 0;

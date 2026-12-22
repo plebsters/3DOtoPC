@@ -143,6 +143,9 @@ struct StateIO {
         a(in.bend); a(in.phase); a(in.noise); a(in.atts); a(in.stamp); a(in.out_l); a(in.out_r); a(in.busy);
         // Not stored: worked out from the player's name, as when it was loaded.
         if (!a.saving) in.mono = in.kind == Audio::Kind::Sampler && !in.stereo && in.tmpl.find("mono") != std::string::npos;
+        // 14: patches (their description; the parsed form is rebuilt from it).
+        if (a.saving || a.version >= 14) { a(in.patch_src); a(in.pst); }
+        if (!a.saving) in.patch = in.patch_src.empty() ? nullptr : Audio::Patch::parse(in.patch_src);
     }
     static void io(StateAr& a, Audio::Conn& c) { a(c.src); a(c.src_port); a(c.dst); a(c.dst_port); }
     static void io(StateAr& a, Gfx::Regs& r) {
@@ -171,6 +174,7 @@ struct StateIO {
         a(p.deliver_code_); a(p.final_word_); a(p.last_input_frame_); a(p.recent_reads_);
         a(p.slice_start); a(p.mt);
         a(p.templates_); a(p.template_attach_); a(p.ins_template_); a(p.abandoned_); a(p.putc_loop_);
+        if (a.saving || a.version >= 14) a(p.template_patch_);   // 14
         a(p.knobs_); a(p.cue_owner_); a(p.knob_name_strings_); a(p.audio_device_);
         a(p.custom_sample_mem_); a(p.guest_callbacks_);
         a(p.vdl_buffer_); a(p.screen_vdl_); a(p.screen_vdl_buffer_); a(p.vdl_clut_); a(p.screen_default_vdl_); a(p.dirs_); a(p.streams_);
@@ -223,7 +227,7 @@ template <class T> void StateAr::io_struct(T& v) { StateIO::io(*this, v); }
 // File layout: magic, version, the game's LaunchMe hash, the frame, then the data.
 static constexpr char kMagic[8] = {'3', 'D', 'O', 'S', 'T', 'A', 'T', 'E'};
 static constexpr uint32_t kOldestVersion = 10;   // the oldest that still loads
-static constexpr uint32_t kVersion = 13;  // 9: second control pad; 10: tasks' opened items; 11: listeners' settings; 12: display averaging; 13: the 60 fps clock
+static constexpr uint32_t kVersion = 14;  // 9: second control pad; 10: tasks' opened items; 11: listeners' settings; 12: display averaging; 13: the 60 fps clock; 14: patch instruments
 
 static uint64_t checksum(const uint8_t* p, size_t n) {
     uint64_t h = 1469598103934665603ull;
