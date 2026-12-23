@@ -137,6 +137,7 @@ private:
         std::vector<uint8_t> ref;         // the bitmap's bytes as the cel engine last left them
         uint64_t used = 0;
     };
+    int  dirty_ = -1;                     // shadow whose pixels 1x drawing marks changed (draw_cels)
     int  shadow_for(uint32_t buffer, int w, int h, bool create);
     void sync(Shadow& s);
     void scale_up(int shadow, int lines);

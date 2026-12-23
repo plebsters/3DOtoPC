@@ -1389,6 +1389,12 @@ void Gfx::fb_write(const CelTarget& t, int x, int y, uint16_t v) {
         Shadow& sh = shadows_[size_t(cur_)];
         const uint32_t o = a - sh.buffer;
         if (a >= sh.buffer && o + 1 < sh.ref.size()) { sh.ref[o] = uint8_t(v >> 8); sh.ref[o + 1] = uint8_t(v); }
+    } else if (dirty_ >= 0) {
+        // Drawn at 1x into a buffer with a finer copy (see draw_cels): mark
+        // the pixel changed even if its value is the same, so the copy takes it.
+        Shadow& sh = shadows_[size_t(dirty_)];
+        const uint32_t o = a - sh.buffer;
+        if (a >= sh.buffer && o + 1 < sh.ref.size()) { sh.ref[o] = uint8_t(~v >> 8); sh.ref[o + 1] = uint8_t(~v); }
     }
 }
 
@@ -2030,9 +2036,21 @@ video_done:
             }
         }
     }
+    // A cel of two-line rows (LRFORM, a frame buffer used as a picture) whose
+    // rows are at most half a pixel apart: at 1x only one line of each pair
+    // lands on a pixel, and the game relies on that. Real Doom turns sprites
+    // a quarter from a scratch strip of its screen this way, with the other
+    // lines dark; at 2x-4x every line was drawn and its monsters had black
+    // stripes. The finer copy now draws only the lines that drew something at
+    // 1x, each widened to cover the line it hides. TDORT_OLD_HALF_LINES=1:
+    // every line, as before.
+    static const bool old_half_lines = std::getenv("TDORT_OLD_HALF_LINES") != nullptr;
+    const bool half_lines = cur_ >= 0 && lrform && !old_half_lines && (vx || vy) &&
+                            std::max(vx < 0 ? -vx : vx, vy < 0 ? -vy : vy) <= (int64_t(1) << 19);
     uint32_t row_addr = src;
     for (int row = 0; row < rows; ++row) {
         const int64_t nox = ox + vx, noy = oy + vy, nhx = hx + r_.hddx, nhy = hy + r_.hddy;
+        const uint64_t row_written = pixels_written;
         // The shadow's copy of this row (see HiRow).
         HiRow* hrow = nullptr;
         if (cur_ >= 0) {
@@ -2112,6 +2130,10 @@ video_done:
         }
         if (hrow) {
             HiPool& hp = *pool_;
+            if (half_lines && hrow->count) {
+                if (pixels_written == row_written) { hp.pix.resize(hrow->first); hrow->count = 0; }   // hidden at 1x
+                else { hrow->ox -= vx / 2; hrow->oy -= vy / 2; hrow->nox += vx / 2; hrow->noy += vy / 2; }
+            }
             if (!hrow->count) hp.rows.pop_back();
             else if (hp.pix.size() >= 262144) hp.submit();
         }
@@ -2131,6 +2153,16 @@ int Gfx::draw_cels(const CelTarget& t, uint32_t ccb) {
     // copy picks the change up from memory (sync) before it is shown.
     const bool reads_other = t.read_buffer && t.read_buffer != t.buffer;
     cur_ = scale_ > 1 && !reads_other ? shadow_for(t.buffer, t.width, t.height, true) : -1;
+    // The finer copy used to take only the pixels whose value changed: where
+    // a 1x pixel came out the same as before, the copy kept what it last had,
+    // the previous frame's finer detail. Real Doom lights its floors and
+    // ceilings this way every frame, and at 2x-4x thin lines of old pictures
+    // (sprite and wall edges, a fireball) showed through them. Every pixel
+    // these cels write now replaces the copy's. TDORT_OLD_READ_OTHER_SYNC=1:
+    // only changed values, as before.
+    static const bool old_ro_sync = std::getenv("TDORT_OLD_READ_OTHER_SYNC") != nullptr;
+    dirty_ = scale_ > 1 && reads_other && !old_ro_sync ? shadow_for(t.buffer, t.width, t.height, false) : -1;
+    if (dirty_ >= 0) sync(shadows_[size_t(dirty_)]);   // earlier changes first, so only this call's pixels are marked
     if (cur_ >= 0) {
         sync(shadows_[size_t(cur_)]);
         Shadow& sh = shadows_[size_t(cur_)];
@@ -2195,6 +2227,7 @@ int Gfx::draw_cels(const CelTarget& t, uint32_t ccb) {
     cels_drawn += uint64_t(drawn);
     if (cur_ >= 0) pool_->submit();       // this call's quads go to the workers
     cur_ = -1;
+    dirty_ = -1;
     return drawn;
 }
 
