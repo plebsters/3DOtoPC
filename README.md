@@ -1088,6 +1088,8 @@ Environment variables:
 | `TDORT_OLD_VRAM_PAGES=1` | memory: video memory of a page or more packed byte by byte, not in whole 2 KB pages from a page boundary (Real Doom's screen clears wiped its texture records) |
 | `TDORT_OLD_VDL_BANDS=1` | display: a display list shows its first entry's buffer from the top, not the first entry that shows memory from the line it starts on (Real Doom's screen stayed black) |
 | `TDORT_OLD_PIXC_MS2=1` | cel engine: multiplier select 2 divides by the PIXC's divide, as select 3 does, not by the divide coded in the cel colour (Real Doom's floor and ceiling lighting came out tinted) |
+| `TDORT_OLD_VDL_CLUT_LINES=1` | display: a display list's colour table is looked up by buffer line, not by the line of the picture (Real Doom's view showed a light band at the top and dark status bar labels) |
+| `TDORT_OLD_VDL_BYPASS=1` | display: a pixel with bit 15 set always skips the colour table, even when the display list turns that off (Real Doom showed bright speckles on distant walls) |
 | `TDORT_SMOOTH=0` / `=1` | the pause menu's Smoothing off / on, whatever the window says (comparison videos set it to 0) |
 | `TDORT_HD=0` / `=1` | the pause menu's HD textures off / on (comparison videos: 0 unless HD textures is ticked) |
 | `TDORT_SCALE=1..4` | internal resolution, overriding the F12 setting (headless snapshots are taken at that size too) |
@@ -1715,8 +1717,17 @@ Fixes found by running games (each a difference from the real OS):
   light (pixel processor multiplier select 2). That select takes each channel's divide from the
   colour's own low 2 bits, as the console's cel engine does; the runtime used the PIXC's divide,
   so the light colours (2A61, 6D53, ...) tinted floors green and purple
-  (`TDORT_OLD_PIXC_MS2=1`: as before). The top 18 lines of the view are still lighter than on the
-  console.
+  (`TDORT_OLD_PIXC_MS2=1`: as before). Its display list also loads darker colours from line 20,
+  where the view starts; the runtime looked the colour table up by buffer line, so the top 20
+  lines of the view used the blank lines' standard colours and showed as a light band, and the
+  status bar's top labels took the view's colours and came out too dark. The table is now read
+  by the line of the picture (`TDORT_OLD_VDL_CLUT_LINES=1`: by buffer line). And its list's
+  display control turns off the colour-table bypass for pixels with bit 15 set, which the
+  runtime always allowed: those pixels showed their raw colours, as bright speckles on distant
+  walls and stray lines elsewhere. A list that turns the bypass off is now obeyed
+  (`TDORT_OLD_VDL_BYPASS=1`: bit 15 always bypasses). Measured against the reference emulator's
+  memory and picture at the start of E1M1: the frame buffer is identical and the picture within
+  3 levels in 255 on average (the emulator's output has 5-6 bits a channel).
 * Shock Wave: the engine and weapon sounds were missing (issue #13). They aren't recorded
   sounds but patches: instruments built from the DSP's building blocks with the patch tools
   (`TravelInst.pch.ins`: noise through a filter; `PlayerShot.pch.ins`: noise through a ringing

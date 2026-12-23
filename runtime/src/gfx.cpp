@@ -123,11 +123,25 @@ static inline uint32_t rgb555_to_xrgb(uint32_t p) {
 
 // One 16-bit frame buffer pixel of screen line y to XRGB, through the VDL
 // colour table when there is one.
+//
+// The table has one row per line of the TV picture, so a buffer shown lower
+// down (a display list whose first lines are blank) looks up its colours at
+// buffer line + top. Real Doom's list leaves 20 blank lines and loads its
+// darker colours from line 20: read by buffer line, the top 20 lines of the
+// view used the blank lines' standard colours and showed a light band, and the
+// status bar's top labels took the view's colours and came out too dark.
+// TDORT_OLD_VDL_CLUT_LINES=1: looked up by buffer line, as before.
+static inline int clut_line(int y, int top) {
+    static const bool old = std::getenv("TDORT_OLD_VDL_CLUT_LINES") != nullptr;
+    return std::min(old ? y : y + std::max(top, 0), int(Gfx::kHeight) - 1);
+}
 static inline uint32_t display_pixel(uint32_t pix, int y, const std::vector<uint32_t>& clut, uint32_t bg) {
     if (pix == 0) return bg;                                      // a 0 pixel shows the background colour, not entry 0
     if (clut.size() >= size_t(Gfx::kHeight) * 32) {
-        if (pix & 0x8000) return rgb555_to_xrgb(pix & 0x7FFF);   // bit 15: the colour table is bypassed
         const uint32_t* t = &clut[size_t(y) * 32];
+        // bit 15: the colour table is bypassed, unless the line's display
+        // control turned that off (bit 31 of its entry 0; see parse_vdl_clut)
+        if ((pix & 0x8000) && !(t[0] & 0x80000000u)) return rgb555_to_xrgb(pix & 0x7FFF);
         return (t[(pix >> 10) & 31] & 0xFF0000) | (t[(pix >> 5) & 31] & 0xFF00) | (t[pix & 31] & 0xFF);
     }
     return rgb555_to_xrgb(pix & 0x7FFF);
@@ -147,7 +161,9 @@ const uint32_t* Gfx::scan_out() {
     if (display_addr_ == 0 || display_addr_ >= kRamEnd || display_addr_ > kRamEnd - bytes) { scale_up(-1, lines); return frame_.data(); }
     const uint8_t* src = &mem_.ram[display_addr_];
     std::fill(frame_.begin() + lines * kWidth, frame_.end(), 0u);
+    const int top_line = std::clamp(display_top_, 0, int(kHeight) - lines);
     for (int y = 0; y < lines; ++y) {
+        const int cy = clut_line(y, top_line);
         for (int x = 0; x < kWidth; ++x) {
             uint32_t pix;
             if (lrform) {
@@ -158,7 +174,7 @@ const uint32_t* Gfx::scan_out() {
                 const uint8_t* p = src + (y * kWidth + x) * 2;
                 pix = (uint32_t(p[0]) << 8) | p[1];
             }
-            frame_[y * kWidth + x] = display_pixel(pix, y, clut_, bg_);
+            frame_[y * kWidth + x] = display_pixel(pix, cy, clut_, bg_);
         }
     }
     // At 1x the whole picture is blended as the console's display does it when the game
@@ -257,7 +273,8 @@ const uint32_t* Gfx::scan_out_resized() {
     wide_.assign(size_t(vis_w) * frame_lines, 0u);                // lines past the bitmap stay black
     const int top = std::clamp(display_top_, 0, frame_lines - lines);   // a short screen sits lower
     for (int y = 0; y < lines; ++y) {
-        const int clut_y = std::min(y * kHeight / frame_lines, kHeight - 1);   // the colour table has 240 lines
+        const int t240 = top * kHeight / frame_lines;                 // the colour table has 240 lines
+        const int clut_y = clut_line((y + top) * kHeight / frame_lines - t240, t240);
         for (int x = 0; x < vis_w; ++x) {
             uint32_t pix;
             if (lrform) {
@@ -294,7 +311,8 @@ const uint32_t* Gfx::scan_out_resized() {
         for (int Y = 0; Y < hl; ++Y) {
             const uint16_t* row = &sh.hi[size_t(Y) * SW];
             uint32_t* out = &hi_wide_[size_t(Y + top * s) * VW];
-            const int cy = std::min((Y / s) * kHeight / frame_lines, kHeight - 1);
+            const int t240 = top * kHeight / frame_lines;
+            const int cy = clut_line((Y / s + top) * kHeight / frame_lines - t240, t240);
             if (!has_clut) for (int X = 0; X < VW; ++X) out[X] = row[X] ? rgb_lut_[row[X]] : bg_;
             else for (int X = 0; X < VW; ++X) out[X] = display_pixel(row[X], cy, clut_, bg_);
         }
@@ -353,12 +371,13 @@ void Gfx::scale_up(int k, int lines) {
             rgb_lut_.resize(65536);
             for (uint32_t v = 0; v < 65536; ++v) rgb_lut_[v] = rgb555_to_xrgb(v & 0x7FFF);
         }
+        const int top_line = std::clamp(display_top_, 0, int(kHeight) - lines);
         auto rows = [&](int y0, int y1) {
             for (int Y = y0; Y < y1; ++Y) {
                 const uint16_t* row = &sh.hi[size_t(Y) * W];
                 uint32_t* out = &hi_frame_[size_t(Y) * W];
                 if (!has_clut) for (int X = 0; X < W; ++X) out[X] = row[X] ? rgb_lut_[row[X]] : bg_;
-                else for (int X = 0; X < W; ++X) out[X] = display_pixel(row[X], Y / s, clut_, bg_);
+                else for (int X = 0; X < W; ++X) out[X] = display_pixel(row[X], clut_line(Y / s, top_line), clut_, bg_);
             }
         };
         // Split over a few threads when the picture is big (3x, 4x).

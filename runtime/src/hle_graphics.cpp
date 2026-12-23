@@ -141,6 +141,13 @@ std::vector<uint32_t> Portfolio::parse_vdl_clut(uint32_t vdl, uint32_t words) {
     for (uint32_t i = 0; i < 32; ++i) { const uint32_t l = (i << 3) | (i >> 2); cur[i] = (l << 16) | (l << 8) | l; }
     std::vector<uint32_t> t(size_t(kLines) * 32);
     bool custom = false;
+    // Whether bit 15 of a pixel skips the colour table. On (as before) until
+    // a display control word in the list says otherwise: Real Doom's list
+    // turns it off, and the console shows its pixels with bit 15 set through
+    // the colour table; skipping it, distant walls showed bright speckles.
+    // TDORT_OLD_VDL_BYPASS=1: bit 15 always skips the table.
+    static const bool old_bypass = std::getenv("TDORT_OLD_VDL_BYPASS") != nullptr;
+    bool bypass = true;
     int line = 0;
     uint32_t e = vdl;
     const uint32_t end = vdl + std::max<uint32_t>(words, 4) * 4;
@@ -151,8 +158,16 @@ std::vector<uint32_t> Portfolio::parse_vdl_clut(uint32_t vdl, uint32_t words) {
         // word after the header) or for the length field's words.
         uint32_t next_addr = (ctl & 0x40000) ? e + 16 + next : next;
         uint32_t stop = (next_addr > e + 16 && next_addr - e <= 0x400) ? next_addr : e + 16 + ((ctl >> 9) & 0x3F) * 4;
+        bool colors_only = false;
         for (uint32_t a = e + 16; a < stop && guest_range_ok(a, 4); a += 4) {
             const uint32_t w = r32(a);
+            // Display control (top bits 110): bit 25 lets a pixel with bit 15
+            // set skip the colour table; bit 1 makes the entry's later
+            // display controls be ignored.
+            if ((w & 0xE0000000u) == 0xC0000000u && !old_bypass) {
+                if (!colors_only) { bypass = (w >> 25) & 1; colors_only = (w >> 1) & 1; }
+                continue;
+            }
             if (w & 0x80000000u) continue;
             const uint32_t pen = (w >> 24) & 31, sel = (w >> 29) & 3;
             const uint32_t mask = sel == 0 ? 0xFFFFFFu : sel == 1 ? 0xFFu : sel == 2 ? 0xFF00u : 0xFF0000u;
@@ -163,12 +178,19 @@ std::vector<uint32_t> Portfolio::parse_vdl_clut(uint32_t vdl, uint32_t words) {
             for (int sh = 0; sh < 24; sh += 8)
                 if (std::abs(int((cur[i] >> sh) & 0xFF) - lin) > 12) { custom = true; break; }
         }
+        if (!bypass) custom = true;
         if (count == 0) count = 1;
-        for (int k = 0; k < count && line < kLines; ++k, ++line) std::copy(cur, cur + 32, &t[size_t(line) * 32]);
+        for (int k = 0; k < count && line < kLines; ++k, ++line) {
+            std::copy(cur, cur + 32, &t[size_t(line) * 32]);
+            if (!bypass) t[size_t(line) * 32] |= 0x80000000u;   // Gfx: no bypass on this line
+        }
         if (next_addr == 0 || next_addr == e || (words && next_addr >= end + 0x400)) break;
         e = next_addr;
     }
-    for (; line < kLines; ++line) std::copy(cur, cur + 32, &t[size_t(line) * 32]);
+    for (; line < kLines; ++line) {
+        std::copy(cur, cur + 32, &t[size_t(line) * 32]);
+        if (!bypass) t[size_t(line) * 32] |= 0x80000000u;
+    }
     if (!custom) return {};
     if (rt.cfg.trace) rt.log("VDL %08X: custom colour table", vdl);
     return t;

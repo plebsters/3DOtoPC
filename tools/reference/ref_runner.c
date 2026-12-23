@@ -6,13 +6,15 @@
  *   thumbs.bin   40x30 RGB thumbnail of every frame (3600 bytes each)
  *   sound.wav    the sound, 44100 Hz stereo 16-bit
  *   snap_<n>.bmp full pictures of the frames asked for with --snap
+ *   dram.bin, vram.bin  the core's memory after the frame given with --dump N
+ *                (32-bit words in the host's byte order)
  *
  * Buttons are given as for TDORT_PRESS ("1900-1906:P,2100:A"; U D L R A B C P X l r),
  * shifted by --offset frames (the BIOS boot takes a few seconds the converted
  * game doesn't have).
  *
  *   ref_runner <core.so> <disc> <out dir> --system <dir with the BIOS>
- *              [--frames N] [--press SPEC] [--offset N] [--snap 300,600] [--video raw.rgb|-]
+ *              [--frames N] [--press SPEC] [--offset N] [--snap 300,600] [--dump N] [--video raw.rgb|-]
  *
  * Builds on Linux (dlopen, the .so core) and Windows (LoadLibrary, the .dll
  * core RetroArch downloads).
@@ -73,6 +75,7 @@ static struct { long a, b; unsigned mask; } g_press[MAX_PRESS];
 static int g_npress;
 static long g_snap[MAX_SNAP];
 static int g_nsnap;
+static long g_dump = -1;   /* --dump N: write dram.bin and vram.bin after frame N */
 static long g_offset;
 static bool g_control;             /* --control: buttons from stdin */
 static unsigned g_mask;            /* the buttons held, in --control mode */
@@ -303,7 +306,7 @@ int main(int argc, char **argv)
 {
     if (argc < 4) {
         fprintf(stderr, "usage: ref_runner <core.so> <disc> <out dir> --system DIR [--frames N] [--press SPEC]\n"
-                        "                  [--offset N] [--snap 300,600] [--opt key=value] [--control]\n");
+                        "                  [--offset N] [--snap 300,600] [--dump N] [--opt key=value] [--control]\n");
         return 2;
     }
     const char *core_path = argv[1], *disc = argv[2];
@@ -333,6 +336,7 @@ int main(int argc, char **argv)
             }
             ++i;
         }
+        else if (!strcmp(a, "--dump")) { g_dump = strtol(v, NULL, 10); ++i; }
         else if (!strcmp(a, "--control")) { g_control = true; }
         else if (!strcmp(a, "--opt") && g_nopts < MAX_OPTS) {
             char *kv = strdup(v), *eq = strchr(kv, '=');
@@ -366,6 +370,9 @@ int main(int argc, char **argv)
     bool (*p_retro_serialize)(void *, size_t);
     bool (*p_retro_unserialize)(const void *, size_t);
     SYM(retro_serialize_size); SYM(retro_serialize); SYM(retro_unserialize);
+    void *(*p_retro_get_memory_data)(unsigned);
+    size_t (*p_retro_get_memory_size)(unsigned);
+    SYM(retro_get_memory_data); SYM(retro_get_memory_size);
 
     char path[4096];
     snprintf(path, sizeof path, "%s/frames.tsv", g_out); g_frames = fopen(path, "w");
@@ -435,6 +442,16 @@ int main(int argc, char **argv)
     } else {
         for (g_frame = 0; g_frame < frames; ++g_frame) {
             p_retro_run();
+            if (g_frame == g_dump) {   /* raw core memory, in the core's own byte order */
+                static const unsigned ids[2] = {RETRO_MEMORY_SYSTEM_RAM, RETRO_MEMORY_VIDEO_RAM};
+                static const char *names[2] = {"dram.bin", "vram.bin"};
+                for (int k = 0; k < 2; ++k) {
+                    char p[4096]; snprintf(p, sizeof p, "%s/%s", g_out, names[k]);
+                    FILE *f = fopen(p, "wb"); void *m = p_retro_get_memory_data(ids[k]);
+                    if (f && m) fwrite(m, 1, p_retro_get_memory_size(ids[k]), f);
+                    if (f) fclose(f);
+                }
+            }
             if ((g_frame + 1) % 600 == 0) fprintf(stderr, "  frame %ld\n", g_frame + 1);
         }
     }
