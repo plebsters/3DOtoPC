@@ -1087,6 +1087,8 @@ Environment variables:
 | `TDORT_OLD_NO_PATCH=1` | sound: patch instruments (`.pch.ins`, built from the DSP's blocks) stay silent, as before (Shock Wave's engine and weapon sounds) |
 | `TDORT_OLD_PATCH_FILTER=1` | sound: a patch's filter is damped by 1 + Resonance / 4 with the earlier frequency scale, so it doesn't ring (Shock Wave's shot at a lower, duller pitch than on the console) |
 | `TDORT_OLD_CODEC_STEPS=1` | sound: compressed samples (SDX2, ADPCM) played slower than one a frame are held as steps, not interpolated (Shock Wave's film and briefing voices crackled) |
+| `TDORT_OLD_OSC_AMP=1` | sound: a patch's oscillators are scaled by what drives their amplitude (Operation JumpGate's missiles were all but silent) |
+| `TDORT_OLD_DECODER_RATE=1` | sound: the full-rate SDX2/ADPCM decoders (`dcsqxdmono` and the like) take a start rate like a sampler, not a fixed 44.1 kHz (Operation JumpGate's lasers 2.7 times too high) |
 | `TDORT_OLD_VRAM_PAGES=1` | memory: video memory of a page or more packed byte by byte, not in whole 2 KB pages from a page boundary (Real Doom's screen clears wiped its texture records) |
 | `TDORT_OLD_VDL_BANDS=1` | display: a display list shows its first entry's buffer from the top, not the first entry that shows memory from the line it starts on (Real Doom's screen stayed black) |
 | `TDORT_OLD_PIXC_MS2=1` | cel engine: multiplier select 2 divides by the PIXC's divide, as select 3 does, not by the divide coded in the cel colour (Real Doom's floor and ceiling lighting came out tinted) |
@@ -1774,6 +1776,17 @@ Fixes found by running games (each a difference from the real OS):
   8 kHz to within a few percent
   (`TDORT_OLD_CODEC_STEPS=1`: as before). Save states are version 17 (the decoder's previous
   frame).
+* Shock Wave: Operation JumpGate (issue #13): its missiles were almost silent and its lasers
+  too high. The missile plays the cockpit patch, a sawtooth through a filter with its
+  Amplitude wired to both, at about a fifth of full level; the runtime applied the level at the
+  sawtooth and again at the filter, which left it at about 200 in 32767. Oscillators in a patch
+  now play at full level whatever drives their amplitude, as the noise and envelopes already
+  did (`TDORT_OLD_OSC_AMP=1`: scaled); the original Shock Wave's engine hum is unchanged. The
+  lasers are 44.1 kHz SDX2 sounds started through `dcsqxdmono.dsp` with a rate of 44100; that
+  decoder plays at a fixed 44.1 kHz (it has no Frequency knob), but the runtime took the rate
+  as the knob and played them 2.7 times too fast. The full-rate decoders (`dcsqxdmono`,
+  `dcsqxdstereo`, `adpcmmono`, `adpcmstereo`) are now fixed rate (`TDORT_OLD_DECODER_RATE=1`:
+  as before). JumpGate needs a Shock Wave save to start, as on the console.
 * Save states: a disc stream whose file couldn't be opened again when a save was loaded made
   the game's next read crash (Need for Speed's track, from a save made on Windows and loaded in
   the Linux test build). Such a stream now reads nothing instead. The path is also looked up

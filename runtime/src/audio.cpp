@@ -40,6 +40,15 @@ Audio::Kind Audio::classify(const std::string& tmpl, bool* fixed, bool* half, bo
     if (has(n, "sampl") || has(n, "mono") || has(n, "stereo") || has(n, "dcsq") || has(n, "sqxd") ||
         has(n, "sqs2") || has(n, "adpcm") || has(n, "sdx") || has(n, "spool")) {
         if (*half) *fixed = true;     // half-rate players run at a fixed 22050 Hz
+        // The system's full-rate SDX2 and ADPCM decoders (dcsqxdmono,
+        // dcsqxdstereo, adpcmmono, adpcmstereo) play at a fixed 44.1 kHz: they
+        // have no Frequency knob. Operation JumpGate starts its 44.1 kHz laser through
+        // dcsqxdmono with a rate of 44100, read here as the knob (0x4000 = one
+        // sample a frame): the lasers played 2.7 times too fast, far too high.
+        // TDORT_OLD_DECODER_RATE=1: rate as for a sampler.
+        static const bool old_dec_rate = std::getenv("TDORT_OLD_DECODER_RATE") != nullptr;
+        if (!old_dec_rate && (n == "dcsqxdmono" || n == "dcsqxdstereo" || n == "adpcmmono" || n == "adpcmstereo"))
+            *fixed = true;
         return Kind::Sampler;
     }
     // ezflix225.dsp is not a sound player: the EZFlix movie library decodes its
@@ -949,7 +958,13 @@ float Audio::patch_block(Instrument& in, int b, int depth) {
                 : blk.type == Patch::Type::Triangle ? float(ph < 0.5 ? ph * 4 - 1 : 3 - ph * 4)
                 : blk.type == Patch::Type::Square ? (ph < 0.5 ? 1.0f : -1.0f)
                 : float(std::sin(ph * 6.283185307179586));
-        out = v * amp;
+        // Full level whatever drives its amplitude, like the noise and the
+        // envelopes: Operation JumpGate's missile plays the cockpit patch
+        // (a sawtooth through a filter, Amplitude wired to both) at about a
+        // fifth of full level, and with the level applied twice it was all
+        // but silent (about 200 in 32767). TDORT_OLD_OSC_AMP=1: scaled.
+        static const bool old_osc_amp = std::getenv("TDORT_OLD_OSC_AMP") != nullptr;
+        out = old_osc_amp ? v * amp : v;
         break;
     }
     case Patch::Type::Filter: {
