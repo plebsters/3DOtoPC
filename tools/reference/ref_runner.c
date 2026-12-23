@@ -6,6 +6,7 @@
  *   thumbs.bin   40x30 RGB thumbnail of every frame (3600 bytes each)
  *   sound.wav    the sound, 44100 Hz stereo 16-bit
  *   snap_<n>.bmp full pictures of the frames asked for with --snap
+ *   reads.tsv    with --reads: every read of the disc image (frame, byte offset, length)
  *   dram.bin, vram.bin  the core's memory after the frame given with --dump N
  *                (32-bit words in the host's byte order)
  *
@@ -14,7 +15,7 @@
  * game doesn't have).
  *
  *   ref_runner <core.so> <disc> <out dir> --system <dir with the BIOS>
- *              [--frames N] [--press SPEC] [--offset N] [--snap 300,600] [--dump N] [--video raw.rgb|-]
+ *              [--frames N] [--press SPEC] [--offset N] [--snap 300,600] [--dump N] [--reads] [--video raw.rgb|-]
  *
  * Builds on Linux (dlopen, the .so core) and Windows (LoadLibrary, the .dll
  * core RetroArch downloads).
@@ -75,7 +76,8 @@ static struct { long a, b; unsigned mask; } g_press[MAX_PRESS];
 static int g_npress;
 static long g_snap[MAX_SNAP];
 static int g_nsnap;
-static long g_dump = -1;   /* --dump N: write dram.bin and vram.bin after frame N */
+static long g_dump = -1;
+static bool g_want_reads;   /* --reads: log the disc image's reads to reads.tsv */   /* --dump N: write dram.bin and vram.bin after frame N */
 static long g_offset;
 static bool g_control;             /* --control: buttons from stdin */
 static unsigned g_mask;            /* the buttons held, in --control mode */
@@ -152,6 +154,78 @@ static void log_cb(enum retro_log_level level, const char *fmt, ...)
     va_list ap; va_start(ap, fmt); vfprintf(stderr, fmt, ap); va_end(ap);
 }
 
+
+/* --reads: a file interface for the core that logs every read of the disc
+ * image (frame, byte offset, length) to reads.tsv, so the files a game reads
+ * on the console can be listed (tools/reference/disc_reads.py) and compared
+ * with the converted game's own log. */
+static FILE *g_reads;
+#ifndef _WIN32
+#include <dirent.h>
+#include <errno.h>
+#include <strings.h>
+struct retro_vfs_file_handle { FILE *f; char *path; int disc; };
+struct retro_vfs_dir_handle { DIR *d; struct dirent *e; char *dir; };
+static const char *vfs_get_path(struct retro_vfs_file_handle *h) { return h->path; }
+static struct retro_vfs_file_handle *vfs_open(const char *path, unsigned mode, unsigned hints)
+{
+    (void)hints;
+    const char *m = (mode & RETRO_VFS_FILE_ACCESS_WRITE) ? ((mode & RETRO_VFS_FILE_ACCESS_READ) ? ((mode & RETRO_VFS_FILE_ACCESS_UPDATE_EXISTING) ? "r+b" : "w+b") : ((mode & RETRO_VFS_FILE_ACCESS_UPDATE_EXISTING) ? "r+b" : "wb")) : "rb";
+    FILE *f = fopen(path, m);
+    if (!f) return NULL;
+    struct retro_vfs_file_handle *h = calloc(1, sizeof *h);
+    h->f = f; h->path = strdup(path);
+    const char *dot = strrchr(path, '.');
+    h->disc = dot && (!strcasecmp(dot, ".iso") || !strcasecmp(dot, ".bin") || !strcasecmp(dot, ".img"));
+    return h;
+}
+static int vfs_close(struct retro_vfs_file_handle *h) { int r = fclose(h->f); free(h->path); free(h); return r; }
+static int64_t vfs_size(struct retro_vfs_file_handle *h) { long p = ftell(h->f); fseek(h->f, 0, SEEK_END); long n = ftell(h->f); fseek(h->f, p, SEEK_SET); return n; }
+static int64_t vfs_tell(struct retro_vfs_file_handle *h) { return ftello(h->f); }
+static int64_t vfs_seek(struct retro_vfs_file_handle *h, int64_t off, int whence)
+{
+    int w = whence == RETRO_VFS_SEEK_POSITION_CURRENT ? SEEK_CUR : whence == RETRO_VFS_SEEK_POSITION_END ? SEEK_END : SEEK_SET;
+    return fseeko(h->f, off, w) == 0 ? ftello(h->f) : -1;
+}
+static int64_t vfs_read(struct retro_vfs_file_handle *h, void *s, uint64_t len)
+{
+    int64_t at = ftello(h->f);
+    size_t n = fread(s, 1, len, h->f);
+    if (h->disc && g_reads && n) fprintf(g_reads, "%ld\t%lld\t%zu\n", g_frame, (long long)at, n);
+    return (int64_t)n;
+}
+static int64_t vfs_write(struct retro_vfs_file_handle *h, const void *s, uint64_t len) { return (int64_t)fwrite(s, 1, len, h->f); }
+static int vfs_flush(struct retro_vfs_file_handle *h) { return fflush(h->f); }
+static int vfs_remove(const char *p) { return remove(p); }
+static int vfs_rename(const char *a, const char *b) { return rename(a, b); }
+static int64_t vfs_truncate(struct retro_vfs_file_handle *h, int64_t n) { fflush(h->f); return ftruncate(fileno(h->f), n); }
+static int vfs_stat(const char *path, int32_t *size)
+{
+    struct stat st; if (stat(path, &st) != 0) return 0;
+    if (size) *size = (int32_t)st.st_size;
+    return RETRO_VFS_STAT_IS_VALID | (S_ISDIR(st.st_mode) ? RETRO_VFS_STAT_IS_DIRECTORY : 0);
+}
+static int vfs_mkdir(const char *d) { return mkdir(d, 0755) == 0 ? 0 : (errno == EEXIST ? -2 : -1); }
+static struct retro_vfs_dir_handle *vfs_opendir(const char *d, bool hidden)
+{
+    (void)hidden; DIR *dd = opendir(d); if (!dd) return NULL;
+    struct retro_vfs_dir_handle *h = calloc(1, sizeof *h); h->d = dd; h->dir = strdup(d); return h;
+}
+static bool vfs_readdir(struct retro_vfs_dir_handle *h) { return (h->e = readdir(h->d)) != NULL; }
+static const char *vfs_dirent_name(struct retro_vfs_dir_handle *h) { return h->e ? h->e->d_name : NULL; }
+static bool vfs_dirent_is_dir(struct retro_vfs_dir_handle *h)
+{
+    if (!h->e) return false;
+    char p[4096]; snprintf(p, sizeof p, "%s/%s", h->dir, h->e->d_name);
+    struct stat st; return stat(p, &st) == 0 && S_ISDIR(st.st_mode);
+}
+static int vfs_closedir(struct retro_vfs_dir_handle *h) { int r = closedir(h->d); free(h->dir); free(h); return r; }
+static struct retro_vfs_interface g_vfs = {
+    vfs_get_path, vfs_open, vfs_close, vfs_size, vfs_tell, vfs_seek, vfs_read, vfs_write, vfs_flush, vfs_remove, vfs_rename,
+    vfs_truncate, vfs_stat, vfs_mkdir, vfs_opendir, vfs_readdir, vfs_dirent_name, vfs_dirent_is_dir, vfs_closedir,
+};
+#endif
+
 static bool env_cb(unsigned cmd, void *data)
 {
     switch (cmd) {
@@ -178,6 +252,14 @@ static bool env_cb(unsigned cmd, void *data)
     case RETRO_ENVIRONMENT_GET_CAN_DUPE:
         *(bool *)data = true;
         return true;
+#ifndef _WIN32
+    case RETRO_ENVIRONMENT_GET_VFS_INTERFACE: {
+        struct retro_vfs_interface_info *vi = data;
+        if (!g_reads || vi->required_interface_version > 3) return false;
+        vi->required_interface_version = 3; vi->iface = &g_vfs;
+        return true;
+    }
+#endif
     case RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION:
         *(unsigned *)data = 0;     /* we answer GET_VARIABLE only */
         return true;
@@ -306,7 +388,7 @@ int main(int argc, char **argv)
 {
     if (argc < 4) {
         fprintf(stderr, "usage: ref_runner <core.so> <disc> <out dir> --system DIR [--frames N] [--press SPEC]\n"
-                        "                  [--offset N] [--snap 300,600] [--dump N] [--opt key=value] [--control]\n");
+                        "                  [--offset N] [--snap 300,600] [--dump N] [--reads] [--opt key=value] [--control]\n");
         return 2;
     }
     const char *core_path = argv[1], *disc = argv[2];
@@ -337,6 +419,7 @@ int main(int argc, char **argv)
             ++i;
         }
         else if (!strcmp(a, "--dump")) { g_dump = strtol(v, NULL, 10); ++i; }
+        else if (!strcmp(a, "--reads")) { g_want_reads = true; }
         else if (!strcmp(a, "--control")) { g_control = true; }
         else if (!strcmp(a, "--opt") && g_nopts < MAX_OPTS) {
             char *kv = strdup(v), *eq = strchr(kv, '=');
@@ -346,6 +429,7 @@ int main(int argc, char **argv)
         else { fprintf(stderr, "unknown option %s\n", a); return 2; }
     }
     MKDIR(g_out);
+    if (g_want_reads) { char rp[4096]; snprintf(rp, sizeof rp, "%s/reads.tsv", g_out); g_reads = fopen(rp, "w"); }
 
     void *core = dl_open(core_path);
     if (!core) { fprintf(stderr, "%s\n", dl_error()); return 1; }

@@ -39,6 +39,18 @@ existing recordings. A converted game records with `TDORT_RECORD=<dir>` (headles
 `ref_runner` writes the same files: `frames.tsv`, `thumbs.bin` (40x30 RGB per frame),
 `sound.wav`, `info.txt`.
 
+Two more `ref_runner` options help find what a converted game does differently:
+
+- `--reads` writes `reads.tsv`: every read of the disc image (frame, byte offset, length).
+  `disc_reads.py <disc> reads.tsv` lists which disc files were read over which frames, and
+  `disc_reads.py <disc> reads.tsv --tdort tdort.log` compares that with a converted game run
+  with `TDORT_LOG_READS=1`: per file, the frames and kilobytes each side read, and the files
+  only one side read (a film or sound stream the converted game skips shows up there). The
+  converted game doesn't read the OS or program files from the disc, so those show as
+  console-only by design.
+- `--dump N` writes the core's memory after frame N (`dram.bin`, `vram.bin`, 32-bit words in
+  the host's byte order), to compare frame buffers or game state with `TDORT_DUMPMEM`.
+
 ## Reading the report
 
 - The first seconds always differ: the console shows its own 3DO logo while it boots.
