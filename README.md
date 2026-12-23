@@ -1727,7 +1727,9 @@ Fixes found by running games (each a difference from the real OS):
   walls and stray lines elsewhere. A list that turns the bypass off is now obeyed
   (`TDORT_OLD_VDL_BYPASS=1`: bit 15 always bypasses). Measured against the reference emulator's
   memory and picture at the start of E1M1: the frame buffer is identical and the picture within
-  3 levels in 255 on average (the emulator's output has 5-6 bits a channel).
+  3 levels in 255 on average (the emulator's output has 5-6 bits a channel). A save state now keeps where
+  the picture sits (version 16): one loaded while the game was paused showed the view from the
+  top, with the light band back, until the game set its display again.
 * Shock Wave: the engine and weapon sounds were missing (issue #13). They aren't recorded
   sounds but patches: instruments built from the DSP's building blocks with the patch tools
   (`TravelInst.pch.ins`: noise through a filter; `PlayerShot.pch.ins`: noise through a ringing

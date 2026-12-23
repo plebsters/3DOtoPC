@@ -160,6 +160,11 @@ struct StateIO {
     static void io(StateAr& a, Gfx& g) {
         a(g.r_); a(g.display_lines_); a(g.display_addr_); a(g.clut_); a(g.lrform); a(g.cels_drawn); a(g.pixels_written);
         if (a.saving || a.version >= 12) a(g.avg_);   // 12 (an older state keeps what this run of the game set)
+        // 16: where the picture sits. Without it a state loaded while the game
+        // was paused (Real Doom: its list shows the view from line 20) showed
+        // from the top, with the colours 20 lines out, until the game next set
+        // its display. An older state keeps what this run of the game set.
+        if (a.saving || a.version >= 16) { a(g.display_top_); a(g.display_width_); a(g.display_field_); }
         if (!a.saving) g.drop_shadows();   // rebuilt from the loaded bitmaps
     }
     static void io(StateAr& a, Portfolio& p) {
@@ -228,7 +233,7 @@ template <class T> void StateAr::io_struct(T& v) { StateIO::io(*this, v); }
 // File layout: magic, version, the game's LaunchMe hash, the frame, then the data.
 static constexpr char kMagic[8] = {'3', 'D', 'O', 'S', 'T', 'A', 'T', 'E'};
 static constexpr uint32_t kOldestVersion = 10;   // the oldest that still loads
-static constexpr uint32_t kVersion = 15;  // 9: second control pad; 10: tasks' opened items; 11: listeners' settings; 12: display averaging; 13: the 60 fps clock; 14: patch instruments; 15: VDL bands
+static constexpr uint32_t kVersion = 16;  // 9: second control pad; 10: tasks' opened items; 11: listeners' settings; 12: display averaging; 13: the 60 fps clock; 14: patch instruments; 15: VDL bands; 16: display position
 
 static uint64_t checksum(const uint8_t* p, size_t n) {
     uint64_t h = 1469598103934665603ull;
