@@ -135,6 +135,8 @@ struct StateIO {
         a(t.ins); a(t.sample); a(t.envelope); a(t.fifo); a(t.flags); a(t.next); a(t.start_at); a(t.cue); a(t.cue_at);
         a(t.active); a(t.released); a(t.ended_flag); a(t.pos); a(t.dec_frame); a(t.dec_val); a(t.adp_index);
         a(t.duck_left); a(t.duck_skip); a(t.env_ms);
+        if (a.saving || a.version >= 17) a(t.dec_prev);                  // 17
+        else { t.dec_prev[0] = t.dec_val[0]; t.dec_prev[1] = t.dec_val[1]; }
     }
     static void io(StateAr& a, Audio::Instrument& in) {
         a(in.tmpl); a(in.kind); a(in.fixed_rate); a(in.half_rate); a(in.stereo); a(in.silent); a(in.vpp); a(in.vpp_tab);
@@ -233,7 +235,7 @@ template <class T> void StateAr::io_struct(T& v) { StateIO::io(*this, v); }
 // File layout: magic, version, the game's LaunchMe hash, the frame, then the data.
 static constexpr char kMagic[8] = {'3', 'D', 'O', 'S', 'T', 'A', 'T', 'E'};
 static constexpr uint32_t kOldestVersion = 10;   // the oldest that still loads
-static constexpr uint32_t kVersion = 16;  // 9: second control pad; 10: tasks' opened items; 11: listeners' settings; 12: display averaging; 13: the 60 fps clock; 14: patch instruments; 15: VDL bands; 16: display position
+static constexpr uint32_t kVersion = 17;  // 9: second control pad; 10: tasks' opened items; 11: listeners' settings; 12: display averaging; 13: the 60 fps clock; 14: patch instruments; 15: VDL bands; 16: display position; 17: decoder's previous frame
 
 static uint64_t checksum(const uint8_t* p, size_t n) {
     uint64_t h = 1469598103934665603ull;

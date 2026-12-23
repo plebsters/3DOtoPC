@@ -196,6 +196,7 @@ static void reset_play(Audio::Attachment& a) {
     a.pos = a.start_at;
     a.dec_frame = int64_t(a.start_at) - 1;
     a.dec_val[0] = a.dec_val[1] = 0;
+    a.dec_prev[0] = a.dec_prev[1] = 0;
     a.adp_index[0] = a.adp_index[1] = 0;
     a.env_ms = 0;
 }
@@ -314,6 +315,7 @@ int32_t Audio::decode(Attachment& a, const Sample& s, int64_t frame, int ch) {
     if (frame - a.dec_frame > 1 << 20) a.dec_frame = frame - 1;   // never spin on a wild position
     while (a.dec_frame < frame) {
         ++a.dec_frame;
+        a.dec_prev[0] = a.dec_val[0]; a.dec_prev[1] = a.dec_val[1];
         if (s.codec == Codec::Duck) {
             const uint64_t at = s.addr + uint64_t(a.dec_frame);
             const uint8_t b0 = at < kRamEnd ? ram[size_t(at)] : 0, b1 = at + 1 < kRamEnd ? ram[size_t(at + 1)] : 0;
@@ -440,6 +442,7 @@ void Audio::attachment_ended(int32_t id, Attachment& a, Instrument& in) {
         static const bool old_dec = std::getenv("TDORT_OLD_STREAM_DECODE") != nullptr;
         if (!old_dec && n->ins == a.ins) {
             n->dec_val[0] = a.dec_val[0]; n->dec_val[1] = a.dec_val[1];
+            n->dec_prev[0] = a.dec_val[0]; n->dec_prev[1] = a.dec_val[1];
             n->adp_index[0] = a.adp_index[0]; n->adp_index[1] = a.adp_index[1];
         }
     }
@@ -521,12 +524,29 @@ bool Audio::sampler_frame(Instrument& in, Attachment& a, float& l, float& r) {
 
     const int64_t f = int64_t(a.pos);
     const int chs = std::max(1, s->channels);
-    float v0 = decode(a, *s, f, 0) / 32768.0f;
-    float v1 = chs > 1 ? decode(a, *s, f, 1) / 32768.0f : v0;
+    static const bool old_codec_steps = std::getenv("TDORT_OLD_CODEC_STEPS") != nullptr;
+    // (Interpolated compressed samples decode f + 1 only: asking for f after
+    // it would make the decoder start again.)
+    const bool codec_lerp = s->codec != Codec::Pcm && !old_codec_steps && step < 1.0 && f + 1 < int64_t(s->frames);
+    float v0 = codec_lerp ? 0.0f : decode(a, *s, f, 0) / 32768.0f;
+    float v1 = codec_lerp ? 0.0f : chs > 1 ? decode(a, *s, f, 1) / 32768.0f : v0;
     if (s->codec == Codec::Pcm && f + 1 < int64_t(s->frames)) {   // linear interpolation
         const float t = float(a.pos - double(f));
         v0 += (decode(a, *s, f + 1, 0) / 32768.0f - v0) * t;
         if (chs > 1) v1 += (decode(a, *s, f + 1, 1) / 32768.0f - v1) * t; else v1 = v0;
+    } else if (codec_lerp) {
+        // Compressed samples played slower than one a frame (Shock Wave's
+        // 22 kHz voices in its films and briefings, SDX2) are interpolated
+        // too, as the console's sample players do; held as steps, each
+        // sample's edge was heard as crackle and the voices sounded harsh
+        // (2-3 times the console's energy above 8 kHz). The decoder runs
+        // ahead one frame and keeps the one before. TDORT_OLD_CODEC_STEPS=1:
+        // steps, as before.
+        const float t = float(a.pos - double(f));
+        const float n0 = decode(a, *s, f + 1, 0) / 32768.0f, n1 = chs > 1 ? decode(a, *s, f + 1, 1) / 32768.0f : n0;
+        const float p0 = a.dec_prev[0] / 32768.0f, p1 = chs > 1 ? a.dec_prev[1] / 32768.0f : p0;
+        v0 = p0 + (n0 - p0) * t;
+        v1 = chs > 1 ? p1 + (n1 - p1) * t : v0;
     }
     l += v0; r += v1;
 
@@ -880,6 +900,11 @@ void Audio::set_patch(int32_t id, const std::string& text) {
     in->pst.assign(p->blocks.size() * 4, 0.0);
 }
 
+static bool old_patch_filter() {
+    static const bool v = std::getenv("TDORT_OLD_PATCH_FILTER") != nullptr;
+    return v;
+}
+
 float Audio::patch_block(Instrument& in, int b, int depth) {
     const Patch& p = *in.patch;
     if (in.pstamp[size_t(b)] == stamp_ || depth > 16) return in.pval[size_t(b)];
@@ -934,15 +959,29 @@ float Audio::patch_block(Instrument& in, int b, int depth) {
         // coefficient is Frequency f / (1 + 2f) (as given for low settings,
         // toward 0.33 at the top), the damping 1 + Resonance / 4, and the
         // output half the input's level.
-        const double q = std::clamp(1.0 + double(res) * 0.25, 0.05, 2.0);
+        // Fitted again to the shot's spectrum on the console (issue #13: its
+        // pitch was off). Its Resonance of -32000 makes the filter ring at its
+        // frequency, a "zap" that follows the pitch envelope and peaks near
+        // 2.8 kHz: damping 1 + 0.97 x Resonance, coefficient f (1 - 0.62 f),
+        // as given for low settings and 0.38 at the top (see below for its
+        // level). With damping 1 + Resonance / 4 the shot had 4% of its sound
+        // at 2.5-3 kHz (the console 26%) and more below 500 Hz: a lower,
+        // duller shot.
+        // Shock Wave's engine and cockpit hum (Resonance 15396 and 0, low
+        // frequencies) change little. TDORT_OLD_PATCH_FILTER=1: as before.
+        const bool oldf = old_patch_filter();
+        const double q = oldf ? std::clamp(1.0 + double(res) * 0.25, 0.05, 2.0) : std::clamp(1.0 + double(res) * 0.97, 0.02, 2.0);
         const double fx = std::max(0.0, double(freq));
-        const double f = std::min(fx / (1.0 + 2.0 * fx), 1.98 - q);
+        const double f = std::min(oldf ? fx / (1.0 + 2.0 * fx) : std::min(fx, 1.0) * (1.0 - 0.62 * std::min(fx, 1.0)), 1.98 - q);
         double& low = st[0]; double& band = st[1];
         low += f * band;
         const double high = double(input) - low - q * band;
         band += f * high;
         if (!std::isfinite(low) || !std::isfinite(band) || std::fabs(low) > 64 || std::fabs(band) > 64) low = band = 0;
-        out = float(std::clamp(low, -4.0, 4.0)) * amp * 0.5f;
+        // A ringing filter (damping under 1) is turned down by the square
+        // root of its damping, which keeps the shot at the console's level.
+        const double ring = oldf ? 1.0 : std::sqrt(std::min(q, 1.0));
+        out = float(std::clamp(low, -4.0, 4.0) * ring) * amp * 0.5f;
         break;
     }
     case Patch::Type::Envelope: {

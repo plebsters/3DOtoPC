@@ -1085,6 +1085,8 @@ Environment variables:
 | `TDORT_OLD_DUMP_WAIT=1` | HD textures: one PNG writer, the game waits for it when 512 are queued, `.plut`/`.rows` written on the game's thread |
 | `TDORT_OLD_STATE_PATHS=1` | save states: an open file is reopened only by the path exactly as saved (a Windows save loaded on Linux left Need for Speed's track closed) |
 | `TDORT_OLD_NO_PATCH=1` | sound: patch instruments (`.pch.ins`, built from the DSP's blocks) stay silent, as before (Shock Wave's engine and weapon sounds) |
+| `TDORT_OLD_PATCH_FILTER=1` | sound: a patch's filter is damped by 1 + Resonance / 4 with the earlier frequency scale, so it doesn't ring (Shock Wave's shot at a lower, duller pitch than on the console) |
+| `TDORT_OLD_CODEC_STEPS=1` | sound: compressed samples (SDX2, ADPCM) played slower than one a frame are held as steps, not interpolated (Shock Wave's film and briefing voices crackled) |
 | `TDORT_OLD_VRAM_PAGES=1` | memory: video memory of a page or more packed byte by byte, not in whole 2 KB pages from a page boundary (Real Doom's screen clears wiped its texture records) |
 | `TDORT_OLD_VDL_BANDS=1` | display: a display list shows its first entry's buffer from the top, not the first entry that shows memory from the line it starts on (Real Doom's screen stayed black) |
 | `TDORT_OLD_PIXC_MS2=1` | cel engine: multiplier select 2 divides by the PIXC's divide, as select 3 does, not by the divide coded in the cel colour (Real Doom's floor and ceiling lighting came out tinted) |
@@ -1751,6 +1753,21 @@ Fixes found by running games (each a difference from the real OS):
   scales and the blocks' levels were fitted to recordings of the console (the Opera emulator)
   flying and firing in the first mission: the engine comes out within about 1.3 times the
   console's level with the same balance of low and high, the gunfire within about 4 dB.
+  After that fix the reporter heard the shot at a different pitch from the console, and the
+  voices in the films and briefings crackle. The shot's filter rings: its Resonance of -32000
+  makes it sing at its frequency, a zap that follows the pitch envelope and peaks near 2.8 kHz.
+  Damped as before, it was a lower, duller noise (4% of its sound at 2.5-3 kHz; 26% on the
+  console). The filter's damping and frequency scales were fitted again to the console's shot,
+  and a ringing filter is turned down by the square root of its damping to keep the shot's
+  level; the engine hum comes out a little quieter, closer to the console
+  (`TDORT_OLD_PATCH_FILTER=1`: as before). The voices are 22 kHz compressed (SDX2) samples
+  played at half speed, and only uncompressed samples were interpolated: each sample was held
+  for two frames, a step heard as crackle, with 2-3 times the console's sound above 8 kHz.
+  Compressed samples played slower than one a frame are now interpolated too; the intro
+  film's sound then matches the console's in level, sample-to-sample steps and sound above
+  8 kHz to within a few percent
+  (`TDORT_OLD_CODEC_STEPS=1`: as before). Save states are version 17 (the decoder's previous
+  frame).
 * Save states: a disc stream whose file couldn't be opened again when a save was loaded made
   the game's next read crash (Need for Speed's track, from a save made on Windows and loaded in
   the Linux test build). Such a stream now reads nothing instead. The path is also looked up

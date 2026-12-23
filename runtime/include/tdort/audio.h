@@ -62,6 +62,7 @@ public:
         double   pos = 0;
         int64_t  dec_frame = -1;            // codec: last decoded frame
         int32_t  dec_val[2] = {0, 0};
+        int32_t  dec_prev[2] = {0, 0};      // codec: the frame before dec_frame (interpolation)
         int      adp_index[2] = {0, 0};
         int      duck_left = 0;             // Duck: data bytes left in the current block (0 = find a header)
         int      duck_skip = 0;             // Duck: header bytes still to pass
