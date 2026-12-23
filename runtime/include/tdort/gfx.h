@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <memory>
 #include <unordered_map>
+#include <array>
 #include <vector>
 #include "memory.h"
 
@@ -50,7 +51,11 @@ public:
     // field: the lines of the whole picture (288 for a PAL game's field).
     void set_display_buffer(uint32_t addr, int lines = kHeight, int width = kWidth, int top = 0, int field = kHeight) {
         display_addr_ = addr; display_lines_ = lines; display_width_ = width; display_top_ = top; display_field_ = field;
+        strips_.clear();
     }
+    // Lines of the picture shown from other memory, after set_display_buffer
+    // (a display list with more entries): (first line, lines, buffer) each.
+    void set_display_strips(const std::vector<std::array<uint32_t, 3>>& s) { strips_ = s; }
     int display_lines() const { return display_lines_; }
     int display_width() const { return display_width_; }
     uint32_t display_buffer() const { return display_addr_; }
@@ -153,6 +158,7 @@ private:
     std::vector<uint32_t> wide_;          // scan_out_resized: the screen at its own size
     int      display_lines_ = kHeight;
     int      display_top_ = 0;
+    std::vector<std::array<uint32_t, 3>> strips_;
     int      display_field_ = kHeight;
     int      display_width_ = kWidth;
     uint32_t display_addr_ = 0;

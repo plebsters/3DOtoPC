@@ -197,6 +197,30 @@ const uint32_t* Gfx::scan_out() {
             std::fill(hi_frame_.begin(), hi_frame_.begin() + long(off), 0u);
         }
     }
+    // Lines shown from other memory (see set_display_strips): Real Doom's
+    // episode film shows its last 40 lines from a strip of their own. Drawn
+    // at 1x, and in blocks into the finer picture.
+    for (const auto& st : strips_) {
+        const int y0 = int(st[0]), n = int(st[1]);
+        const uint32_t base = st[2];
+        for (int k = 0; k < n; ++k) {
+            const int y = y0 + k;
+            if (y < 0 || y >= int(kHeight)) continue;
+            const uint32_t at = base + uint32_t(k >> 1) * kWidth * 4 + ((k & 1) ? 2 : 0);
+            if (base == 0 || at >= kRamEnd || at + (kWidth - 1) * 4 + 2 > kRamEnd) continue;
+            for (int x = 0; x < kWidth; ++x) {
+                const uint8_t* p = &mem_.ram[at + uint32_t(x) * 4];
+                frame_[size_t(y) * kWidth + size_t(x)] = display_pixel(uint32_t(p[0]) << 8 | p[1], y, clut_, bg_);
+            }
+            if (scale_ > 1 && !hi_frame_.empty()) {
+                const int s = scale_; const size_t W = size_t(kWidth) * s;
+                for (int dy = 0; dy < s; ++dy) {
+                    uint32_t* d = &hi_frame_[(size_t(y) * s + dy) * W];
+                    for (int x = 0; x < kWidth; ++x) for (int dx = 0; dx < s; ++dx) d[size_t(x) * s + dx] = frame_[size_t(y) * kWidth + size_t(x)];
+                }
+            }
+        }
+    }
     return frame_.data();
 }
 

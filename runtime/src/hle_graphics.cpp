@@ -306,6 +306,8 @@ int32_t Portfolio::display_screen(int32_t s0, int32_t s1) {
                 lines = std::min(band->second.second, max_lines - top);
             }
         rt.gfx->set_display_buffer(v->second, lines, w, top);
+        if (auto sv = screen_vdl_.find(s0); sv != screen_vdl_.end())
+            if (auto m = vdl_more_.find(sv->second); m != vdl_more_.end()) rt.gfx->set_display_strips(m->second);
     } else if (HleItem* bm = item(scr->children[0])) {
         // A screen shows as many lines as its bitmap has; a 200-line screen
         // (Doom) leaves the bottom 40 lines black instead of showing the start
@@ -591,6 +593,35 @@ void Portfolio::install_graphics() {
         // its screen stayed black. TDORT_OLD_VDL_BANDS=1: the first entry's
         // buffer, from the top.
         static const bool old_bands = std::getenv("TDORT_OLD_VDL_BANDS") != nullptr;
+        // Entries further down that show other memory are shown too. Real
+        // Doom plays its episode film through a list of 200 lines from the
+        // screen and 40 from a strip elsewhere; shown as 240 lines of the
+        // screen, the bottom of each frame was the top of the next screen.
+        // TDORT_OLD_VDL_STRIPS=1: only the first entry's memory.
+        static const bool old_strips = std::getenv("TDORT_OLD_VDL_STRIPS") != nullptr;
+        if (!old_bands && !old_strips && arg(0) && vdl_buffer_[it.num] != 0) {
+            std::vector<std::array<uint32_t, 3>> more;
+            uint32_t e = arg(0), next_at = 0;
+            int32_t line = 0, first_lines = 0;
+            for (int n = 0; n < 64 && guest_range_ok(e, 16); ++n) {
+                const uint32_t ctrl = r32(e), cur = r32(e + 4), link = r32(e + 12);
+                const int32_t count = int32_t(ctrl & 0x1FF);
+                if (n == 0) { first_lines = count; next_at = cur + uint32_t(count) * 640; }
+                else if (cur && count && cur == next_at && more.empty()) { first_lines += count; next_at += uint32_t(count) * 640; }
+                else if (cur && count && !more.empty() && cur == more.back()[2] + more.back()[1] * 640) more.back()[1] += uint32_t(count);
+                else if (cur && count) more.push_back({uint32_t(line), uint32_t(count), cur});
+                line += count;
+                if (!link || line >= 288) break;
+                const uint32_t ne = (ctrl & 0x40000) ? e + 16 + link : link;   // relative or absolute link
+                if (ne == e || !guest_range_ok(ne, 16)) break;
+                e = ne;
+            }
+            if (!more.empty() && first_lines > 0) {
+                vdl_band_[it.num] = {0, first_lines};
+                vdl_more_[it.num] = std::move(more);
+                if (rt.cfg.trace) rt.log("SubmitVDL: shows %08X for %d lines, then %zu more strip(s)", vdl_buffer_[it.num], first_lines, vdl_more_[it.num].size());
+            }
+        }
         if (!old_bands && arg(0) && vdl_buffer_[it.num] == 0) {
             uint32_t e = arg(0), buf = 0, next_at = 0;
             int32_t line = 0, top = 0, lines = 0;

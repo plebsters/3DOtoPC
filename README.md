@@ -1094,6 +1094,7 @@ Environment variables:
 | `TDORT_OLD_VDL_BYPASS=1` | display: a pixel with bit 15 set always skips the colour table, even when the display list turns that off (Real Doom showed bright speckles on distant walls) |
 | `TDORT_OLD_HALF_LINES=1` | 2x-4x: a cel of two-line rows (LRFORM) half a pixel apart draws every line in the finer picture, not only those that drew at 1x (Real Doom's monsters had black stripes) |
 | `TDORT_OLD_READ_OTHER_SYNC=1` | 2x-4x: cels drawn at 1x against another buffer (SetReadAddress) update the finer picture only where a pixel's value changed (Real Doom's floors and ceilings kept thin lines of the last frame) |
+| `TDORT_OLD_VDL_STRIPS=1` | display: a display list whose later entries show other memory is shown from its first entry's memory alone (Real Doom's episode film had the next screen's top in its bottom 40 lines) |
 | `TDORT_SMOOTH=0` / `=1` | the pause menu's Smoothing off / on, whatever the window says (comparison videos set it to 0) |
 | `TDORT_HD=0` / `=1` | the pause menu's HD textures off / on (comparison videos: 0 unless HD textures is ticked) |
 | `TDORT_SCALE=1..4` | internal resolution, overriding the F12 setting (headless snapshots are taken at that size too) |
@@ -1742,7 +1743,12 @@ Fixes found by running games (each a difference from the real OS):
   ceilings: those are lit at 1x from another buffer, and the finer picture took only the pixels
   whose value changed, so where a lit pixel came out the same as last frame the previous
   frame's finer detail (a fireball's edge) stayed. Every pixel those cels write now replaces the
-  finer picture's (`TDORT_OLD_READ_OTHER_SYNC=1`: only changed values).
+  finer picture's (`TDORT_OLD_READ_OTHER_SYNC=1`: only changed values). The episode film after choosing a level
+  showed the wrong picture in its bottom 40 lines: its display list shows 200 lines from the
+  screen and the last 40 from a strip elsewhere in memory, and the runtime showed all 240 from
+  the screen, so the bottom was the top of the next screen. Entries that show other memory are
+  now shown too (`TDORT_OLD_VDL_STRIPS=1`: only the first entry's memory; save states are
+  version 18).
 * Shock Wave: the engine and weapon sounds were missing (issue #13). They aren't recorded
   sounds but patches: instruments built from the DSP's building blocks with the patch tools
   (`TravelInst.pch.ins`: noise through a filter; `PlayerShot.pch.ins`: noise through a ringing
