@@ -1087,6 +1087,7 @@ Environment variables:
 | `TDORT_OLD_NO_PATCH=1` | sound: patch instruments (`.pch.ins`, built from the DSP's blocks) stay silent, as before (Shock Wave's engine and weapon sounds) |
 | `TDORT_OLD_VRAM_PAGES=1` | memory: video memory of a page or more packed byte by byte, not in whole 2 KB pages from a page boundary (Real Doom's screen clears wiped its texture records) |
 | `TDORT_OLD_VDL_BANDS=1` | display: a display list shows its first entry's buffer from the top, not the first entry that shows memory from the line it starts on (Real Doom's screen stayed black) |
+| `TDORT_OLD_PIXC_MS2=1` | cel engine: multiplier select 2 divides by the PIXC's divide, as select 3 does, not by the divide coded in the cel colour (Real Doom's floor and ceiling lighting came out tinted) |
 | `TDORT_SMOOTH=0` / `=1` | the pause menu's Smoothing off / on, whatever the window says (comparison videos set it to 0) |
 | `TDORT_HD=0` / `=1` | the pause menu's HD textures off / on (comparison videos: 0 unless HD textures is ticked) |
 | `TDORT_SCALE=1..4` | internal resolution, overriding the F12 setting (headless snapshots are taken at that size too) |
@@ -1709,8 +1710,13 @@ Fixes found by running games (each a difference from the real OS):
   packed). Its display lists start with 20 blank lines, then the view and status bar from one
   buffer; the runtime showed the first entry's buffer (none), so the screen stayed black. The
   first entry that shows memory is now shown from the line it starts on, and a list set on the
-  screen already showing takes effect at once (`TDORT_OLD_VDL_BANDS=1`: as before). Floors and
-  ceilings are still drawn untextured.
+  screen already showing takes effect at once (`TDORT_OLD_VDL_BANDS=1`: as before). It lights its
+  floors and ceilings by copying them from a textured buffer through cels whose colour is the
+  light (pixel processor multiplier select 2). That select takes each channel's divide from the
+  colour's own low 2 bits, as the console's cel engine does; the runtime used the PIXC's divide,
+  so the light colours (2A61, 6D53, ...) tinted floors green and purple
+  (`TDORT_OLD_PIXC_MS2=1`: as before). The top 18 lines of the view are still lighter than on the
+  console.
 * Shock Wave: the engine and weapon sounds were missing (issue #13). They aren't recorded
   sounds but patches: instruments built from the DSP's building blocks with the patch tools
   (`TravelInst.pch.ins`: noise through a filter; `PlayerShot.pch.ins`: noise through a ringing

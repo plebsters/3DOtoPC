@@ -1501,7 +1501,15 @@ static uint8_t blend_channel(uint32_t ctl, bool pxor, int32_t pc, int32_t fc, ui
     if (ms == 0) mult = int32_t(mf);
     else if (ms == 1) mult = amv ? int32_t(amv) : int32_t(mf);
     else mult = (pc >> 2) + 1;
-    const int32_t a = prim * mult / int32_t(div);
+    // Multiplier select 2 takes the divide from the cel colour as well (its
+    // channel's low 2 bits, coded as the PIXC divide), 3 from the PIXC. Real
+    // Doom lights its floors and ceilings through a table of such colours
+    // (2A61, 6D53, ...); divided by the PIXC's 16 for every channel they came
+    // out tinted green and purple. TDORT_OLD_PIXC_MS2=1: as 3.
+    static const bool old_ms2 = std::getenv("TDORT_OLD_PIXC_MS2") != nullptr;
+    uint32_t dv = div;
+    if (ms == 2 && !old_ms2) { const uint32_t code = uint32_t(pc) & 3; dv = code == 0 ? 16 : (1u << code); }
+    const int32_t a = prim * mult / int32_t(dv);
     int32_t sec = 0;
     if (s2 == 1) sec = int32_t(av);
     else if (s2 == 2) sec = fc / int32_t(sdv);
@@ -1569,7 +1577,10 @@ uint16_t Gfx::process_with(const Pixel& p, uint16_t fb, uint32_t pixc, uint32_t 
             if (ms == 0) mult = int32_t(mf);
             else if (ms == 1) mult = amv[ch] ? amv[ch] : int32_t(mf);
             else mult = (pc >> 2) + 1;
-            const int32_t a = prim * mult / int32_t(div);
+            static const bool old_ms2 = std::getenv("TDORT_OLD_PIXC_MS2") != nullptr;
+            uint32_t dv = div;
+            if (ms == 2 && !old_ms2) { const uint32_t code = uint32_t(pc) & 3; dv = code == 0 ? 16 : (1u << code); }
+            const int32_t a = prim * mult / int32_t(dv);
             int32_t sec = 0;
             if (s2 == 1) sec = int32_t(av);
             else if (s2 == 2) sec = fc / int32_t(sdv);
