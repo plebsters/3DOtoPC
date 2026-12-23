@@ -165,3 +165,32 @@ On Linux the same thing is `compare.py video --game … --disc … --press @file
 For 3DO to PC on its own use `--layout pc-1x`, `pc-4x` or `pc-both` (`--disc` is then
 optional). The video starts 2 s before your first press unless you give `--clip`, has only
 the converted game's sound, and is named `<game> - 3DO to PC 1x.mp4` (or `4x`, `1x and 4x`).
+
+## Measuring the DSP's sound blocks (`dspprobe`)
+
+`dspprobe/` holds small programs for the 3DO itself that play the console's sound building
+blocks at known settings, so a recording on the reference emulator shows exactly how each
+setting sounds. They only use the audio folio, as a game does (black-box measurement).
+
+* `probe.c`: noise, sawtooth and svfilter (`noise.dsp`, `sawtooth.dsp`, `svfilter.dsp`) over a
+  grid of Frequency, Resonance and Amplitude, a sawtooth through a filter, and plain noise.
+* `patchprobe.c`: a game's own patch instruments (Shock Wave's `Cockpit.pch`, `TravelInst.pch`,
+  `PlayerShot.pch`) at the settings the game uses. It is built with the patch files taken from
+  your own disc and must not be committed or shared.
+
+Build (needs clang and lld): `dspprobe/build.sh OUTDIR` (or `--patches DIR`) gives
+`OUTDIR/LaunchMe`, a position-independent program. The reference BIOS doesn't run a changed
+`LaunchMe`, so copy a disc you own and write the program over the blocks of a program its
+`LaunchMe` starts (Shock Wave's `La_FrontEnd`; `disc_reads.py`'s `Disc` class gives the
+blocks), then run that copy with `ref_runner … --opt opera_dsp_threaded=disabled`. The same
+`LaunchMe` runs in a converted game (put it in the game's `data` folder).
+
+`dspprobe/analyze.py sound.wav --table` reads a probe recording: it finds the sync markers,
+gives each filter setting's response (relative to the plain noise), the sawtooth's pitch and
+level, the filter's Amplitude, and the noise's spectrum and autocorrelation.
+`dspprobe/noise_psd.py` prints the noise spectrum table the runtime uses.
+
+What it found is written up at `old_dsp_blocks()` in `runtime/src/audio.cpp`. Two things to
+know when writing probes: the reference BIOS has no `GetAudioFrameCount` or `SampleSystemTime`
+(calling them ends the task), so time is a counted loop and the analysis measures it from the
+markers; and stopping and starting an instrument doesn't clear its DSP state.

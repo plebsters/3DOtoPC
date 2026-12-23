@@ -1090,6 +1090,7 @@ Environment variables:
 | `TDORT_OLD_OSC_AMP=1` | sound: a patch's oscillators are scaled by what drives their amplitude (Operation JumpGate's missiles were all but silent) |
 | `TDORT_OLD_DECODER_RATE=1` | sound: the full-rate SDX2/ADPCM decoders (`dcsqxdmono` and the like) take a start rate like a sampler, not a fixed 44.1 kHz (Operation JumpGate's lasers 2.7 times too high) |
 | `TDORT_OLD_SAMPLER_RATE=1` | sound: `sampler.dsp`'s Frequency knob and start rate on the 0x4000 scale, not 0x8000 (Shock Wave's and JumpGate's cockpit sounds and effects twice too fast, thin) |
+| `TDORT_OLD_DSP_BLOCKS=1` | sound: the DSP blocks as before they were measured on the console: a patch's filter fitted (never rings), white noise, oscillators and envelopes at full level whatever drives their amplitude, a patch's state cleared at each start (Shock Wave's cockpit beep at the wrong pitch, its shots a quarter as loud) |
 | `TDORT_OLD_VRAM_PAGES=1` | memory: video memory of a page or more packed byte by byte, not in whole 2 KB pages from a page boundary (Real Doom's screen clears wiped its texture records) |
 | `TDORT_OLD_VDL_BANDS=1` | display: a display list shows its first entry's buffer from the top, not the first entry that shows memory from the line it starts on (Real Doom's screen stayed black) |
 | `TDORT_OLD_PIXC_MS2=1` | cel engine: multiplier select 2 divides by the PIXC's divide, as select 3 does, not by the divide coded in the cel colour (Real Doom's floor and ceiling lighting came out tinted) |
@@ -1795,6 +1796,23 @@ Fixes found by running games (each a difference from the real OS):
   and the flight sound's balance of low and high is within a few dB of the console's below 6 kHz
   (`TDORT_OLD_SAMPLER_RATE=1`: 0x4000, as before). Real Pinball also uses `sampler.dsp`: if its
   effects now sound too low, that switch brings back the old speed.
+* Shock Wave, Operation JumpGate, Shock Wave 2: the sounds built from the DSP's blocks (the
+  engines, the cockpit hum and beeps, the shots, the missiles) were fitted by ear and by
+  recordings of play. They are now measured: a small program for the 3DO itself
+  (`tools/reference/dspprobe`) plays the console's noise, sawtooth and filter, and the games'
+  own patch instruments, at known settings on the reference emulator, and `analyze.py` reads the
+  recording. What it showed: the filter is a state-variable filter whose Frequency knob is its
+  coefficient (knob / 32768) and Resonance its damping, so at Resonance 0 it rings at its own
+  frequency and keeps ringing, and in a patch negative Resonance makes the ring grow to full
+  level; starting an instrument doesn't clear the ring; noise is not white (little below 250 Hz,
+  neighbouring samples anti-correlated) and Amplitude scales it, the sawtooth and the envelopes.
+  The cockpit beep (Shock Wave and JumpGate) is a sawtooth at 8.8 kHz with the filter ringing at
+  7.35 kHz: it now plays as on the console (it was 5.5 kHz and 3.5 kHz, a quarter as loud). In
+  JumpGate's flight every band from 0 to 16 kHz is within 3 dB of the console's (the beep's band
+  was 20 dB down). Shock Wave's shots ring up over a burst to the console's level (they were a
+  quarter as loud; 1.6 thousand rms in a burst, the console 1.7), and its flight sound's high end
+  is close to the console's (it was 10 dB short above 3 kHz); its engine is still a few dB louder
+  around 100 Hz (`TDORT_OLD_DSP_BLOCKS=1`: as before).
 * Save states: a disc stream whose file couldn't be opened again when a save was loaded made
   the game's next read crash (Need for Speed's track, from a save made on Windows and loaded in
   the Linux test build). Such a stream now reads nothing instead. The path is also looked up

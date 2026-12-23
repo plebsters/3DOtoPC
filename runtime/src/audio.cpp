@@ -4,11 +4,16 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <complex>
 #include <memory>
 #include <cstdio>
 #include <cstdlib>
 
 namespace tdort {
+
+static bool old_dsp_blocks();                         // measured DSP blocks (below)
+static float console_noise(uint32_t seed, uint32_t n);
+static const std::vector<float>& console_noise_table();
 
 // ---------------------------------------------------------------------------
 // instruments by name
@@ -95,6 +100,7 @@ void Audio::add_instrument(int32_t item, const std::string& tmpl_name) {
     Instrument in;
     in.tmpl = base_name(tmpl_name);
     in.kind = classify(tmpl_name, &in.fixed_rate, &in.half_rate, &in.stereo, &in.inputs);
+    if (in.kind == Kind::Osc && has(in.tmpl, "noise") && !old_dsp_blocks()) console_noise_table();   // made now, not mid-sound
     if (in.kind == Kind::Math)
         in.op = in.tmpl == "timesplus" ? Instrument::Op::TimesPlus : in.tmpl == "subtract" ? Instrument::Op::Sub
               : in.tmpl == "add" ? Instrument::Op::Add : Instrument::Op::Mul;
@@ -224,7 +230,17 @@ void Audio::start(int32_t id, int32_t amplitude, int32_t rate, int32_t pitch, in
     in->st = Instrument::St::Started;
     in->paused = false;
     in->phase = 0;
-    if (in->kind == Kind::Patch) std::fill(in->pst.begin(), in->pst.end(), 0.0);   // envelopes from the start
+    if (in->kind == Kind::Patch && in->patch && !old_dsp_blocks()) {
+        // Starting an instrument does not clear the DSP's working memory: on
+        // the console a filter that is still ringing keeps ringing (the probe
+        // stops and starts its filter and the ring carries on). Shock Wave
+        // fires every shot through the same PlayerShot instrument, so its
+        // undamped filter rings up over the shots to nearly full level; with
+        // the state cleared on each start the shots were a quarter as loud.
+        // Envelopes do start again from their first point.
+        for (size_t b = 0; b < in->patch->blocks.size() && b * 4 + 3 < in->pst.size(); ++b)
+            if (in->patch->blocks[b].type == Patch::Type::Envelope) in->pst[b * 4 + 1] = 0.0;
+    } else if (in->kind == Kind::Patch) std::fill(in->pst.begin(), in->pst.end(), 0.0);   // envelopes from the start
     knobs_changed(*in);
     if (amplitude >= 0) in->knobs["Amplitude"] = amplitude;
     else if (velocity >= 0) in->knobs["Amplitude"] = std::min(0x7FFF, velocity * 0x7FFF / 127);
@@ -707,7 +723,9 @@ void Audio::eval(int32_t id, Instrument& in) {
         break;
     case Kind::Osc:
         if (running) {
-            const double hz = std::max(0, knob(in, "Frequency", 0x0800)) * double(kRate) / 65536.0;
+            int fk = std::max(0, knob(in, "Frequency", 0x0800));
+            if (in.tmpl == "sawtooth" && !old_dsp_blocks()) fk = std::min(fk, 0x2000);   // its top (see old_dsp_blocks)
+            const double hz = fk * double(kRate) / 65536.0;
             in.phase += hz / kRate;
             in.phase -= std::floor(in.phase);
             float v;
@@ -715,7 +733,8 @@ void Audio::eval(int32_t id, Instrument& in) {
                 const std::string& n = in.tmpl;
                 in.wave = has(n, "noise") ? 1 : has(n, "tri") ? 2 : (has(n, "pulse") || has(n, "square")) ? 3 : has(n, "sine") ? 4 : 0;
             }
-            if (in.wave == 1) { in.noise = in.noise * 1664525u + 1013904223u; v = int32_t(in.noise) / 2147483648.0f; }
+            if (in.wave == 1 && !old_dsp_blocks()) v = console_noise(0x12345678u, in.noise++);   // in.noise: sample count
+            else if (in.wave == 1) { in.noise = in.noise * 1664525u + 1013904223u; v = int32_t(in.noise) / 2147483648.0f; }
             else if (in.wave == 2) v = float(in.phase < 0.5 ? in.phase * 4 - 1 : 3 - in.phase * 4);
             else if (in.wave == 3) v = in.phase < 0.5 ? 1.0f : -1.0f;
             else if (in.wave == 4) v = float(std::sin(in.phase * 6.283185307179586));
@@ -914,12 +933,145 @@ void Audio::set_patch(int32_t id, const std::string& text) {
     in->kind = Kind::Patch;
     in->patch_src = text;
     in->patch = p;
+    if (!old_dsp_blocks())
+        for (const Patch::Block& b : p->blocks)
+            if (b.type == Patch::Type::Noise) { console_noise_table(); break; }   // made now, not mid-sound
     in->pst.assign(p->blocks.size() * 4, 0.0);
 }
 
 static bool old_patch_filter() {
     static const bool v = std::getenv("TDORT_OLD_PATCH_FILTER") != nullptr;
     return v;
+}
+
+// The DSP's building blocks as measured on the console: a probe program
+// (tools/reference/dspprobe) plays noise.dsp, sawtooth.dsp and svfilter.dsp
+// at known settings on the reference emulator, and analyze.py reads the
+// recording. What it showed, and what follows here:
+//  - svfilter is a state-variable filter with coefficient Frequency (knob /
+//    32768) and damping Resonance (knob / 32768). Its states saturate at
+//    full scale. Output is LowPass x Amplitude. With no damping it rings at
+//    its own frequency, and keeps ringing, even with a quiet input. The
+//    standalone svfilter.dsp goes no higher than 0.5 and takes Resonance
+//    below 0 as 0; the filter block in a patch (patchprobe.c plays Shock
+//    Wave's own patches) goes up to 1.0 (7350 Hz: Shock Wave's and
+//    JumpGate's cockpit beep) and takes negative Resonance as negative
+//    damping, a ring that grows to full scale (the shot's -32000; the
+//    engine's -32768 at idle). The patch filter fitted before (damping
+//    1 + Resonance) never rang: the cockpit patch (Resonance 0) hums at the
+//    filter's own 643 Hz on the console.
+//  - noise is full-scale but not white: neighbouring samples are
+//    anti-correlated (-0.47), the spectrum is lumpy with little below 250 Hz
+//    (kNoisePsdDb), and it nearly repeats every 926 samples. Amplitude
+//    scales it. White noise had 10 dB too much in the band Shock Wave's
+//    engine filter picks out (100 Hz).
+//  - sawtooth: Amplitude scales it (0x1B77 gives 21%). sawtooth.dsp stops
+//    at 0x2000 (5512 Hz); the block in a patch does not (the beep's 13111
+//    plays at 8823 Hz).
+// TDORT_OLD_DSP_BLOCKS=1: the blocks as before (filter fit, white noise and
+// oscillators at full level whatever drives their amplitude).
+static bool old_dsp_blocks() {
+    static const bool v = std::getenv("TDORT_OLD_DSP_BLOCKS") != nullptr;
+    return v;
+}
+
+// From noise_psd.py on the probe's recordings of the console.
+// 34 windows of 8192 samples; bin i covers 20 x 2^(i/24) Hz upward
+static const float kNoisePsdDb[242] = {
+    -14.2f, -14.2f, -14.2f, -14.2f, -14.2f, -14.2f, -14.2f, -11.8f, -11.8f, -11.8f, -11.8f, -11.8f,
+    -11.8f, -11.8f, -16.8f, -16.8f, -16.8f, -16.8f, -16.8f, -14.2f, -14.2f, -14.2f, -14.2f, -14.2f,
+    -15.6f, -15.6f, -15.6f, -15.6f, -15.6f, -18.1f, -18.1f, -18.1f, -18.1f, -16.6f, -16.6f, -16.6f,
+    -21.6f, -21.6f, -21.6f, -19.4f, -19.4f, -19.4f, -20.8f, -20.8f, -20.8f, -21.0f, -21.0f, -19.6f,
+    -19.6f, -19.5f, -19.5f, -19.5f, -13.8f, -13.8f, -13.7f, -13.7f, -16.9f, -12.2f, -12.2f, -10.8f,
+    -10.8f, -12.4f, -16.1f, -16.1f, -14.3f, -5.5f, -5.5f, -8.2f, -12.1f, -14.6f, -14.6f, -21.3f,
+    -19.7f, -19.4f, -22.4f, -21.5f, -17.5f, -17.8f, -19.2f, -18.9f, -22.2f, -21.3f, -18.0f, -16.8f,
+    -8.4f, -6.9f, -14.0f, -14.3f, -16.9f, -12.3f, -4.4f, -5.0f, 7.1f, -8.0f, -21.2f, -11.6f,
+    -15.7f, -19.8f, -14.4f, -19.5f, -17.3f, 1.3f, 7.3f, -12.6f, -19.9f, -19.3f, -17.7f, -22.9f,
+    -20.7f, -14.3f, -18.5f, -19.5f, -6.2f, -13.0f, -11.5f, -11.0f, -1.4f, -11.7f, -3.8f, -14.0f,
+    -15.1f, -7.9f, -17.1f, -22.2f, -20.8f, -6.4f, -1.3f, -17.3f, -15.7f, -2.5f, -5.5f, -7.9f,
+    -12.6f, -17.1f, -20.7f, -17.3f, -9.2f, -15.8f, -17.2f, -13.3f, -6.2f, 2.5f, -12.2f, -17.5f,
+    -9.8f, -15.7f, -20.6f, 7.1f, -6.4f, -11.6f, -8.0f, -15.1f, -18.8f, -8.0f, -13.7f, -7.4f,
+    -15.4f, -18.8f, -11.4f, -6.8f, -5.6f, -9.3f, -1.8f, -18.2f, -9.3f, -4.5f, -11.6f, -19.8f,
+    -10.5f, -8.6f, -13.3f, -1.9f, 0.1f, -12.1f, -11.7f, -16.0f, 12.8f, -13.2f, -12.3f, -9.5f,
+    -5.8f, -12.2f, -1.0f, -5.8f, -8.5f, -12.5f, -4.7f, -5.5f, -12.9f, -8.1f, -13.4f, 10.7f,
+    -14.6f, -4.6f, -12.8f, -7.3f, -5.7f, -10.7f, -7.0f, -14.8f, 3.8f, -10.4f, 0.0f, -1.4f,
+    -10.1f, -9.6f, -7.0f, -1.4f, -10.8f, -6.9f, -4.3f, -8.3f, -9.5f, -5.5f, -7.6f, 2.0f,
+    -4.8f, -9.3f, -10.2f, -0.2f, -1.6f, -0.6f, -7.2f, -7.7f, -3.0f, -1.7f, -6.0f, -3.4f,
+    -8.8f, -6.5f, 2.6f, -4.8f, 2.4f, -2.4f, -1.0f, -5.1f, 1.7f, -6.5f, 10.8f, 10.8f,
+    -3.6f, 1.5f,
+};
+
+// In-place radix-2 FFT (n a power of two); inverse without the 1/n.
+static void fft(std::vector<std::complex<double>>& a, bool inverse) {
+    const size_t n = a.size();
+    for (size_t i = 1, j = 0; i < n; ++i) {
+        size_t bit = n >> 1;
+        for (; j & bit; bit >>= 1) j ^= bit;
+        j ^= bit;
+        if (i < j) std::swap(a[i], a[j]);
+    }
+    for (size_t len = 2; len <= n; len <<= 1) {
+        const double ang = 6.283185307179586 / double(len) * (inverse ? 1 : -1);
+        const std::complex<double> wl(std::cos(ang), std::sin(ang));
+        for (size_t i = 0; i < n; i += len) {
+            std::complex<double> w(1);
+            for (size_t k = 0; k < len / 2; ++k, w *= wl) {
+                const std::complex<double> u = a[i + k], v = a[i + k + len / 2] * w;
+                a[i + k] = u + v; a[i + k + len / 2] = u - v;
+            }
+        }
+    }
+}
+
+// 65536 samples (1.5 s, looped) of noise with the console's spectrum and,
+// like the console's, evenly spread values over the full range: white noise
+// shaped by kNoisePsdDb, then a few rounds of putting the values back on an
+// even spread and the spectrum back to the measured one. Made once (about
+// a fifth of a second), when the first instrument with noise is loaded.
+static const std::vector<float>& console_noise_table() {
+    static const std::vector<float> table = [] {
+        constexpr size_t N = 65536;
+        std::vector<double> mag(N / 2 + 1);
+        for (size_t i = 0; i <= N / 2; ++i) {
+            const double hz = double(i) * 44100.0 / double(N);
+            double db = kNoisePsdDb[0];
+            if (hz > 20) {
+                const double pos = std::log2(hz / 20.0) * 24.0;
+                const int k = std::min(int(pos), int(sizeof kNoisePsdDb / sizeof kNoisePsdDb[0]) - 1);
+                db = kNoisePsdDb[k];
+            }
+            mag[i] = i == 0 ? 0.0 : std::pow(10.0, db / 20.0);
+        }
+        std::vector<double> sorted(N);
+        for (size_t i = 0; i < N; ++i) sorted[i] = (double(i) + 0.5) / double(N) * 2.0 - 1.0;   // the even spread
+        std::vector<double> x(N);
+        uint32_t r = 0x2545F491u;
+        for (double& v : x) { r = r * 1664525u + 1013904223u; v = double(int32_t(r)) / 2147483648.0; }
+        std::vector<std::complex<double>> a(N);
+        std::vector<size_t> order(N);
+        for (int round = 0; round < 8; ++round) {
+            for (size_t i = 0; i < N; ++i) a[i] = x[i];
+            fft(a, false);
+            for (size_t i = 0; i <= N / 2; ++i) {
+                const double m = std::abs(a[i]);
+                a[i] = m > 0 ? a[i] * (mag[i] / m) : std::complex<double>(mag[i], 0);
+                if (i > 0 && i < N / 2) a[N - i] = std::conj(a[i]);
+            }
+            fft(a, true);
+            for (size_t i = 0; i < N; ++i) order[i] = i;
+            std::sort(order.begin(), order.end(), [&](size_t p, size_t q) { return a[p].real() < a[q].real(); });
+            for (size_t i = 0; i < N; ++i) x[order[i]] = sorted[i];
+        }
+        return std::vector<float>(x.begin(), x.end());
+    }();
+    return table;
+}
+
+// Sample n of the console-like noise; the seed picks where in the loop it
+// starts, so voices differ.
+static float console_noise(uint32_t seed, uint32_t n) {
+    const std::vector<float>& t = console_noise_table();
+    return t[(n + seed * 2654435761u) & (t.size() - 1)];
 }
 
 float Audio::patch_block(Instrument& in, int b, int depth) {
@@ -951,6 +1103,12 @@ float Audio::patch_block(Instrument& in, int b, int depth) {
     float out = 0;
     switch (blk.type) {
     case Patch::Type::Noise:
+        if (!old_dsp_blocks()) {
+            const uint32_t n = uint32_t(st[0]);
+            st[0] = double(uint32_t(n + 1));
+            out = console_noise(in.noise ^ uint32_t(b * 0x51ED27u), n) * amp;
+            break;
+        }
         in.noise = in.noise * 1664525u + 1013904223u;
         // Full level whatever drives its amplitude: Shock Wave's shot gives
         // its noise 500 and still fires as loud as on the console.
@@ -972,7 +1130,7 @@ float Audio::patch_block(Instrument& in, int b, int depth) {
         // fifth of full level, and with the level applied twice it was all
         // but silent (about 200 in 32767). TDORT_OLD_OSC_AMP=1: scaled.
         static const bool old_osc_amp = std::getenv("TDORT_OLD_OSC_AMP") != nullptr;
-        out = old_osc_amp ? v * amp : v;
+        out = old_osc_amp || !old_dsp_blocks() ? v * amp : v;
         break;
     }
     case Patch::Type::Filter: {
@@ -992,6 +1150,17 @@ float Audio::patch_block(Instrument& in, int b, int depth) {
         // duller shot.
         // Shock Wave's engine and cockpit hum (Resonance 15396 and 0, low
         // frequencies) change little. TDORT_OLD_PATCH_FILTER=1: as before.
+        if (!old_dsp_blocks()) {
+            // As measured (see old_dsp_blocks): states saturate at full scale.
+            const double q = std::max(-1.0, double(res));
+            const double f = std::clamp(double(freq), 0.0, 1.0);
+            double& low = st[0]; double& band = st[1];
+            const double high = std::clamp(double(input) - low - q * band, -1.0, 1.0);
+            band = std::clamp(band + f * high, -1.0, 1.0);
+            low = std::clamp(low + f * band, -1.0, 1.0);
+            out = float(low) * amp;
+            break;
+        }
         const bool oldf = old_patch_filter();
         const double q = oldf ? std::clamp(1.0 + double(res) * 0.25, 0.05, 2.0) : std::clamp(1.0 + double(res) * 0.97, 0.02, 2.0);
         const double fx = std::max(0.0, double(freq));
@@ -1034,9 +1203,10 @@ float Audio::patch_block(Instrument& in, int b, int depth) {
             else cur += target > cur ? step : -step;
             level = cur;
         }
-        // Full level whatever drives its amplitude, as on the console (the
-        // shot's volume envelope is given 4095 and plays at full level).
-        out = float(level);
+        // Full level whatever drives its amplitude (the shot's volume
+        // envelope is given 4095 and played at full level) when its filter
+        // never rang; Amplitude scales it as measured (see old_dsp_blocks).
+        out = old_dsp_blocks() ? float(level) : float(level) * amp;
         break;
     }
     case Patch::Type::Pass:
