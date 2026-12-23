@@ -1089,6 +1089,7 @@ Environment variables:
 | `TDORT_OLD_CODEC_STEPS=1` | sound: compressed samples (SDX2, ADPCM) played slower than one a frame are held as steps, not interpolated (Shock Wave's film and briefing voices crackled) |
 | `TDORT_OLD_OSC_AMP=1` | sound: a patch's oscillators are scaled by what drives their amplitude (Operation JumpGate's missiles were all but silent) |
 | `TDORT_OLD_DECODER_RATE=1` | sound: the full-rate SDX2/ADPCM decoders (`dcsqxdmono` and the like) take a start rate like a sampler, not a fixed 44.1 kHz (Operation JumpGate's lasers 2.7 times too high) |
+| `TDORT_OLD_SAMPLER_RATE=1` | sound: `sampler.dsp`'s Frequency knob and start rate on the 0x4000 scale, not 0x8000 (Shock Wave's and JumpGate's cockpit sounds and effects twice too fast, thin) |
 | `TDORT_OLD_VRAM_PAGES=1` | memory: video memory of a page or more packed byte by byte, not in whole 2 KB pages from a page boundary (Real Doom's screen clears wiped its texture records) |
 | `TDORT_OLD_VDL_BANDS=1` | display: a display list shows its first entry's buffer from the top, not the first entry that shows memory from the line it starts on (Real Doom's screen stayed black) |
 | `TDORT_OLD_PIXC_MS2=1` | cel engine: multiplier select 2 divides by the PIXC's divide, as select 3 does, not by the divide coded in the cel colour (Real Doom's floor and ceiling lighting came out tinted) |
@@ -1787,6 +1788,13 @@ Fixes found by running games (each a difference from the real OS):
   as the knob and played them 2.7 times too fast. The full-rate decoders (`dcsqxdmono`,
   `dcsqxdstereo`, `adpcmmono`, `adpcmstereo`) are now fixed rate (`TDORT_OLD_DECODER_RATE=1`:
   as before). JumpGate needs a Shock Wave save to start, as on the console.
+  The voices and effects in both games still sounded thin. Their cockpit and effect sounds are
+  5.5-11 kHz samples played through `sampler.dsp`, whose Frequency knob (default 0x8000) gives
+  the recorded speed at 0x8000; the runtime used 0x4000, so they played twice too fast. In Shock
+  Wave's flight the cockpit hum peaked near 470 Hz (55-170 Hz on the console); now 55-120 Hz,
+  and the flight sound's balance of low and high is within a few dB of the console's below 6 kHz
+  (`TDORT_OLD_SAMPLER_RATE=1`: 0x4000, as before). Real Pinball also uses `sampler.dsp`: if its
+  effects now sound too low, that switch brings back the old speed.
 * Save states: a disc stream whose file couldn't be opened again when a save was loaded made
   the game's next read crash (Need for Speed's track, from a save made on Windows and loaded in
   the Linux test build). Such a stream now reads nothing instead. The path is also looked up

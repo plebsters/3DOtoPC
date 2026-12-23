@@ -123,6 +123,14 @@ void Audio::add_instrument(int32_t item, const std::string& tmpl_name) {
         // is the recorded speed. Slam 'n Jam starts its 22 kHz commentary at
         // 0x44D8; read on the 0x4000 scale it played twice too fast.
         if (has(n, "var")) in.freq_unit = 0x8000;
+        // sampler.dsp (and samplerenv, sampler3d) too: its Frequency knob's
+        // default, 0x8000, is the recorded speed. Shock Wave and Operation
+        // JumpGate set it (and AF_TAG_RATE) to 1624-7074 for their 5.5-11 kHz
+        // cockpit and effect sounds; on the 0x4000 scale they played twice
+        // too fast, thin and high (Shock Wave's cockpit hum peaked near 470 Hz;
+        // 55-170 Hz on the console, 55-120 Hz now). TDORT_OLD_SAMPLER_RATE=1:
+        // 0x4000, as before.
+        else if (n.rfind("sampler", 0) == 0 && !std::getenv("TDORT_OLD_SAMPLER_RATE")) in.freq_unit = 0x8000;
         else if (n.size() >= 2 && n.compare(n.size() - 2, 2, "16") == 0) in.data_bits = 16;
         else if (!n.empty() && n.back() == '8') in.data_bits = 8;
         // fixedstereosample, fixedmonosample...: the 16-bit players, named
@@ -515,8 +523,8 @@ bool Audio::sampler_frame(Instrument& in, Attachment& a, float& l, float& r) {
     if (in.fixed_rate) step = in.half_rate ? 0.5 : 1.0;
     else if (in.pitch_step >= 0) step = in.pitch_step;
     else {
-        // Frequency knob: 0x4000 = 1.0 (one sample per 44.1 kHz frame). Real
-        // Pinball plays its 22 kHz effects with 0x2000.
+        // Frequency knob: freq_unit (0x4000, or 0x8000 for sampler.dsp and
+        // the variable-rate players) = one sample per 44.1 kHz frame.
         if (in.c_freq_ver != in.kver) { in.c_freq = knob(in, "Frequency", knob(in, "Rate", in.freq_unit)); in.c_freq_ver = in.kver; }
         step = std::max(0, in.c_freq) / double(in.freq_unit);
     }

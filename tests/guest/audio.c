@@ -86,7 +86,7 @@ int main(void) {
 
     u32 before = GetAudioFrameCount();
     StartInstrument(mix, 0);
-    TagArg rate[2] = {{11 /*RATE*/, 0x4000}, {0, 0}};   /* 1.0: one sample per output frame */
+    TagArg rate[2] = {{11 /*RATE*/, 0x8000}, {0, 0}};   /* sampler.dsp: 0x8000 = one sample per output frame */
     StartInstrument(ins, rate);
     u32 got = WaitSignal(sig);
     u32 mid = GetAudioFrameCount();
