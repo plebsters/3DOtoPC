@@ -1103,6 +1103,7 @@ Environment variables:
 | `TDORT_OLD_DUCK_CONTROL=1` | sound: a duck movie player plays whatever its `PlayControl` knob says, not only at 1 (Gex played the end of its first film again while loading the next film's player) |
 | `TDORT_OLD_SCREEN_BYPASS=1` | display: pixels with bit 15 skip colours set with `SetScreenColor(s)` (Gex's title stayed half lit in black and pale blue when it faded to black) |
 | `TDORT_OLD_MARIA=1` | cel engine: a cel with the MARIA flag (CCB bit 12) fills each source pixel's whole area when scaled up, not only its first pixel (Alone in the Dark's credits swelled into brown blocks instead of dissolving into dots) |
+| `TDORT_OLD_OPERAMATH=1` | maths: Operamath's 16.16 multiplies round down instead of toward zero, a signed divide that overflows gives the limit of its sign, and AbsVec3_F16 is exact (PO'ed's recorded demo left its path sooner) |
 | `TDORT_OLD_VRAM_PAGES=1` | memory: video memory of a page or more packed byte by byte, not in whole 2 KB pages from a page boundary (Real Doom's screen clears wiped its texture records) |
 | `TDORT_OLD_VDL_BANDS=1` | display: a display list shows its first entry's buffer from the top, not the first entry that shows memory from the line it starts on (Real Doom's screen stayed black) |
 | `TDORT_OLD_PIXC_MS2=1` | cel engine: multiplier select 2 divides by the PIXC's divide, as select 3 does, not by the divide coded in the cel colour (Real Doom's floor and ceiling lighting came out tinted) |
@@ -1894,6 +1895,17 @@ Fixes found by running games (each a difference from the real OS):
   pixels written. Pictures matching the emulator went from 94.4% to 99.4%; the sound matches in
   every band to 0.1 dB. Crash 'n Burn, Doom, Shock Wave, Gex, Theo, Real Doom, Blade Force and
   Need for Speed draw the same frames as before (`TDORT_OLD_MARIA=1`: as before).
+* Operamath, measured: `tools/reference/dspprobe/mathprobe.c` calls the folio's routines and
+  SWIs with 100 sets of inputs on the reference emulator (its BIOS's own code), and
+  `mathcheck.py` reads the results from a memory dump. MulUF16, the divides, the reciprocals,
+  Dot3_F16, MulVec3Mat33_F16 and Cross3_F16 matched the runtime in every case. MulSF16,
+  MulScalarF16 and MulManyF16 round toward zero (ours rounded down: every negative product was
+  1 lower), a signed divide that overflows gives 0x7FFFFFFF whatever its sign, and AbsVec3_F16
+  takes the root of 32 bits of the 16.16 sum of squares, so long vectors wrap. The runtime now
+  does the same (`TDORT_OLD_OPERAMATH=1`: as before). PO'ed calls MulSF16 about 100,000 times a
+  minute; its recorded attract-mode demo now stays on the console's path to about 84 s instead of
+  74 s (later the two drift by a frame or two at a time). Gex's no-buttons comparison matches 95.9%
+  of pictures and Alone in the Dark's 99.4%, as before or better.
 * Save states: a disc stream whose file couldn't be opened again when a save was loaded made
   the game's next read crash (Need for Speed's track, from a save made on Windows and loaded in
   the Linux test build). Such a stream now reads nothing instead. The path is also looked up

@@ -12,6 +12,14 @@
 
 namespace tdort {
 
+// A 16.16 product (a 32.32 value) back to 16.16 as the console's Operamath
+// does: toward zero (see sdiv in the Operamath set-up for the measurement).
+static int32_t mul_f16(int64_t p) {
+    static const bool old = std::getenv("TDORT_OLD_OPERAMATH") != nullptr;
+    if (old || p >= 0) return int32_t(p >> 16);
+    return int32_t(-((-p) >> 16));
+}
+
 using namespace abi;
 
 int32_t Portfolio::create_screen_group(uint32_t screen_items_out, uint32_t tags) {
@@ -1151,15 +1159,25 @@ void Portfolio::install_other_folios() {
         const uint64_t q = n / b;
         return q > 0xFFFFFFFFull ? 0xFFFFFFFFu : uint32_t(q);
     };
+    // Operamath as measured on the console (tools/reference/dspprobe/
+    // mathprobe.c: 100 cases of each routine run by the reference emulator's
+    // BIOS). Its 16.16 multiplies round toward zero (a negative product came
+    // out 1 lower here in half the cases; see mul_f16), a signed divide that
+    // overflows gives 0x7FFFFFFF whatever its sign, and AbsVec3_F16 keeps 32
+    // bits of the sum of squares (wrapping for long vectors) before its root.
+    // PO'ed calls MulSF16 100,000 times a minute; with results 1 off its
+    // recorded demo walked off its path. TDORT_OLD_OPERAMATH=1: as before.
+    static const bool old_math = std::getenv("TDORT_OLD_OPERAMATH") != nullptr;
     auto sdiv = [](int32_t a, int32_t b, int32_t* rem) -> int32_t {
         if (!b) { if (rem) *rem = 0; return a < 0 ? INT32_MIN : INT32_MAX; }
         const int64_t n = int64_t(a) * 65536;
         if (rem) *rem = int32_t(n % b);
         const int64_t q = n / b;
+        if (!old_math && (q > INT32_MAX || q < INT32_MIN)) return INT32_MAX;
         return int32_t(std::clamp<int64_t>(q, INT32_MIN, INT32_MAX));
     };
     mv[-1] = [this](Cpu*) { c.r[0] = uint32_t((uint64_t(arg(0)) * arg(1)) >> 16); };                        // MulUF16
-    mv[-2] = [this](Cpu*) { c.r[0] = uint32_t((int64_t(int32_t(arg(0))) * int32_t(arg(1))) >> 16); };       // MulSF16
+    mv[-2] = [this](Cpu*) { c.r[0] = uint32_t(mul_f16(int64_t(int32_t(arg(0))) * int32_t(arg(1)))); };       // MulSF16
     mv[-3] = [this, udiv](Cpu*) { c.r[0] = udiv(arg(0), arg(1), nullptr); };                                 // DivUF16(d1, d2)
     // The remainder pointer is read before r0 takes the quotient: reading it
     // afterwards stored the remainder at the quotient's address, which in
@@ -1318,13 +1336,13 @@ void Portfolio::install_math_swis() {
     // 30 clocks an element; dot and cross products a few of those.
     M(5, "MulManyF16", [this, rd, wr, charge](Cpu*) {
         for (uint32_t k = 0, n = arg(3); k < n && k < 1000000; ++k)
-            wr(arg(0) + 4 * k, (int64_t(rd(arg(1) + 4 * k)) * rd(arg(2) + 4 * k)) >> 16);
+            wr(arg(0) + 4 * k, mul_f16(int64_t(rd(arg(1) + 4 * k)) * rd(arg(2) + 4 * k)));
         charge(40, 30, std::min<uint32_t>(arg(3), 1000000));
     });
     M(6, "MulScalarF16", [this, rd, wr, charge](Cpu*) {
         const int64_t sc = int32_t(arg(2));
         charge(40, 30, std::min<uint32_t>(arg(3), 1000000));
-        for (uint32_t k = 0, n = arg(3); k < n && k < 1000000; ++k) wr(arg(0) + 4 * k, (int64_t(rd(arg(1) + 4 * k)) * sc) >> 16);
+        for (uint32_t k = 0, n = arg(3); k < n && k < 1000000; ++k) wr(arg(0) + 4 * k, mul_f16(int64_t(rd(arg(1) + 4 * k)) * sc));
     });
     M(7, "MulVec4Mat44_F16", [this, vecmat, charge](Cpu*) { vecmat(arg(0), arg(1), arg(2), 4); charge(300, 56, 1); });
     M(8, "MulMat44Mat44_F16", [this, matmat, charge](Cpu*) { matmat(arg(0), arg(1), arg(2), 4); charge(300, 56, 4); });
@@ -1354,7 +1372,20 @@ void Portfolio::install_math_swis() {
         double s = 0; for (int j = 0; j < n; ++j) { const double x = rd(v + 4u * j) / 65536.0; s += x * x; }
         return uint32_t(std::min(sqrt(s) * 65536.0, 4294967295.0));
     };
-    M(15, "AbsVec3_F16", [this, absvec, charge](Cpu*) { c.r[0] = absvec(arg(0), 3); charge(300, 30, 3); });   // and a square root
+    M(15, "AbsVec3_F16", [this, absvec, rd, charge](Cpu*) {   // and a square root
+        static const bool old_abs = std::getenv("TDORT_OLD_OPERAMATH") != nullptr;
+        if (old_abs) c.r[0] = absvec(arg(0), 3);
+        else {      // as measured: 32 bits of the 16.16 sum of squares, then its root
+            int64_t sq = 0;
+            for (int j = 0; j < 3; ++j) { const int64_t x = rd(arg(0) + 4u * j); sq += x * x; }
+            const uint64_t v = uint64_t(uint32_t(uint64_t(sq) >> 16)) << 16;
+            uint64_t r = uint64_t(std::sqrt(double(v)));
+            while (r * r > v) --r;
+            while ((r + 1) * (r + 1) <= v) ++r;
+            c.r[0] = uint32_t(r);
+        }
+        charge(300, 30, 3);
+    });
     M(16, "AbsVec4_F16", [this, absvec, charge](Cpu*) { c.r[0] = absvec(arg(0), 4); charge(300, 30, 4); });
     M(17, "MulVec3Mat33DivZ_F16", [this, divz, charge](Cpu*) { divz(arg(0), arg(1), arg(2), int32_t(arg(3))); charge(250, 48, 1); });
     M(18, "MulManyVec3Mat33DivZ_F16", [this, divz, charge](Cpu*) {    // (mmv3m33d*): dest, src, mat, n, count
