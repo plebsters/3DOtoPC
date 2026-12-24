@@ -6,6 +6,7 @@
 #include <cmath>
 #include <complex>
 #include <memory>
+#include <set>
 #include <cstdio>
 #include <cstdlib>
 
@@ -13,6 +14,7 @@ namespace tdort {
 
 static bool old_dsp_blocks();                         // measured DSP blocks (below)
 static bool old_patch_links();
+static bool old_patch_sampler();
 static float console_noise(uint32_t seed, uint32_t n);
 static const std::vector<float>& console_noise_table();
 
@@ -101,6 +103,13 @@ void Audio::add_instrument(int32_t item, const std::string& tmpl_name) {
     Instrument in;
     in.tmpl = base_name(tmpl_name);
     in.kind = classify(tmpl_name, &in.fixed_rate, &in.half_rate, &in.stereo, &in.inputs);
+    // TDORT_AUDIO_LIST=1: name each kind of instrument the game creates and
+    // how it is played, once, on stderr (an "effect" is passed through as is).
+    if (std::getenv("TDORT_AUDIO_LIST")) {
+        static std::set<std::string> listed;
+        static const char* kinds[] = {"sample player", "mixer", "output", "oscillator", "envelope", "effect (passed through)", "math", "patch"};
+        if (listed.insert(in.tmpl).second) std::fprintf(stderr, "[tdort] audio instrument %s: %s\n", in.tmpl.c_str(), kinds[int(in.kind)]);
+    }
     if (in.kind == Kind::Osc && has(in.tmpl, "noise") && !old_dsp_blocks()) console_noise_table();   // made now, not mid-sound
     if (in.kind == Kind::Math)
         in.op = in.tmpl == "timesplus" ? Instrument::Op::TimesPlus : in.tmpl == "subtract" ? Instrument::Op::Sub
@@ -874,15 +883,25 @@ std::shared_ptr<const Audio::Patch> Audio::Patch::parse(const std::string& text)
             const std::string t = lower(w[i + 3]);
             b.type = has(t, "noise") ? Type::Noise : has(t, "saw") ? Type::Saw : has(t, "tri") ? Type::Triangle
                    : (has(t, "square") || has(t, "pulse")) ? Type::Square : has(t, "sine") ? Type::Sine
-                   : has(t, "filter") ? Type::Filter : has(t, "envelope") ? Type::Envelope : Type::Pass;
+                   : has(t, "filter") ? Type::Filter : has(t, "envelope") ? Type::Envelope
+                   : (has(t, "sampl") && !old_patch_sampler()) ? Type::Sampler : Type::Pass;
             p->blocks.push_back(b);
             i += 3;
         } else if (w[i] == "knob" && i + 1 < w.size()) {
             Knob k; k.name = w[i + 1];
             k.dotted = k.name;
             if (size_t u = k.dotted.rfind('_'); u != std::string::npos) k.dotted[u] = '.';   // "PitchEnv_incr" is the knob "PitchEnv.incr"
-            for (size_t j = i + 2; j + 1 < w.size() && j < i + 6; ++j)
+            for (size_t j = i + 2; j + 1 < w.size() && j < i + 6; ++j) {
                 if (w[j] == "default") { k.def = int32_t(std::strtol(w[j + 1].c_str(), nullptr, 10)); break; }
+                if (w[j] == "range") {          // "[-2147483648,2147483647]": wider than 16 bits
+                    const std::string& rg = w[j + 1];
+                    const size_t comma = rg.find(',');
+                    if (rg.size() > 2 && comma != std::string::npos) {
+                        const long long lo = std::strtoll(rg.c_str() + 1, nullptr, 10), hi = std::strtoll(rg.c_str() + comma + 1, nullptr, 10);
+                        k.wide = lo < -32768 || hi > 65535;
+                    }
+                }
+            }
             p->knobs.push_back(k);
         } else if (w[i] == "connect" && i + 3 < w.size()) {
             Link l;
@@ -942,6 +961,8 @@ void Audio::set_patch(int32_t id, const std::string& text) {
     if (!old_dsp_blocks())
         for (const Patch::Block& b : p->blocks)
             if (b.type == Patch::Type::Noise) { console_noise_table(); break; }   // made now, not mid-sound
+    for (const Patch::Block& b : p->blocks)
+        if (b.type == Patch::Type::Sampler) { in->freq_unit = 0x8000; in->c_freq_ver = ~0ull; break; }   // as sampler.dsp
     in->pst.assign(p->blocks.size() * 4, 0.0);
 }
 
@@ -986,6 +1007,15 @@ static bool old_patch_filter() {
 // TDORT_OLD_PATCH_LINKS=1: as before.
 static bool old_patch_links() {
     static const bool v = std::getenv("TDORT_OLD_PATCH_LINKS") != nullptr;
+    return v;
+}
+
+// Road Rash plays the guitar and bass of its race music through patches with
+// a sample player in them (Grng2_GtrBass_NoSamp.pch: the game attaches each
+// note's sample to the instrument). Patches had no sample player, so those
+// notes made no sound. TDORT_OLD_PATCH_SAMPLER=1: silent, as before.
+static bool old_patch_sampler() {
+    static const bool v = std::getenv("TDORT_OLD_PATCH_SAMPLER") != nullptr;
     return v;
 }
 
@@ -1110,7 +1140,9 @@ float Audio::patch_block(Instrument& in, int b, int depth) {
             // The DSP takes a knob's value as 16 bits: on the console 65535
             // is -1 (Shockwave 2's knobs have the range 0-65535; the probe
             // sets FilterAmp 65535 and hears nothing).
-            v = float(old_patch_links() ? raw : int16_t(uint16_t(raw))) / 32768.0f;
+            // A knob with a wider range (Road Rash's sample Frequency, range
+            // 32 bits, default 33000) keeps its value.
+            v = float(old_patch_links() || k.wide ? raw : int16_t(uint16_t(raw))) / 32768.0f;
         } else v = patch_block(in, l.src, depth + 1);
         const std::string& port = l.port;
         if (port == "amplitude") { amp += v; has_amp = true; }
@@ -1239,6 +1271,21 @@ float Audio::patch_block(Instrument& in, int b, int depth) {
     case Patch::Type::Pass:
         out = input * amp;
         break;
+    case Patch::Type::Sampler: {
+        // A sample player in the patch plays the samples attached to the
+        // instrument, as sampler.dsp does (Frequency 0x8000 = the recorded
+        // speed; see set_patch), times its amplitude.
+        if (freq != 0) { in.c_freq = int32_t(double(freq) * 32768.0); in.c_freq_ver = in.kver; }
+        float l = 0, r = 0;
+        for (size_t k = 0; k < in.atts.size(); ++k) {
+            const int32_t aid = in.atts[k];
+            Attachment& a = atts_[aid];
+            if (!a.active || a.envelope) continue;
+            if (!sampler_frame(in, a, l, r) && a.ended_flag) { a.ended_flag = false; attachment_ended(aid, a, in); }
+        }
+        out = (l + r) * 0.5f * amp;
+        break;
+    }
     }
     in.pval[size_t(b)] = out;
     return out;

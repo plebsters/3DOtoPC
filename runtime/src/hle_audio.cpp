@@ -199,6 +199,33 @@ void Portfolio::ins_load_wait() {
 // Audio::Patch). Shock Wave's engine, weapon and cockpit sounds are patches;
 // they were silent instruments ("weapon and engine sounds missing", issue
 // #13). TDORT_OLD_NO_PATCH=1: patches stay silent.
+// An instrument made from an image in memory with no name given (Road Rash
+// makes its race music's sampler.dsp and mixer8x2.dsp, and its guitar and
+// bass patch, this way) was called "custom" and passed its input through, so
+// the music's mixer never reached the output: the race music was silent. Its
+// name is now taken from the image. TDORT_OLD_TEMPLATE_NAME=1: "custom".
+static bool old_template_name() {
+    static const bool v = std::getenv("TDORT_OLD_TEMPLATE_NAME") != nullptr;
+    return v;
+}
+
+// The name an instrument image carries in its NAME chunk ("sampler.dsp",
+// "mixer8x2.dsp", "Grng2_GtrBass_NoSamp.pch"), or "" if none.
+static std::string image_name(const uint8_t* d, size_t n) {
+    if (n < 12 || std::memcmp(d, "FORM", 4) != 0 || std::memcmp(d + 8, "3INS", 4) != 0) return "";
+    for (size_t o = 12; o + 8 <= n;) {
+        const uint32_t sz = be32(d + o + 4);
+        if (sz > n - o - 8) break;
+        if (std::memcmp(d + o, "NAME", 4) == 0) {
+            std::string s(reinterpret_cast<const char*>(d + o + 8), sz);
+            s.erase(std::find(s.begin(), s.end(), '\0'), s.end());
+            return s;
+        }
+        o += 8 + sz + (sz & 1);
+    }
+    return "";
+}
+
 void Portfolio::note_patch(int32_t tmpl, const uint8_t* d, size_t n) {
     static const bool old = std::getenv("TDORT_OLD_NO_PATCH") != nullptr;
     if (old || tmpl <= 0 || n < 12 || std::memcmp(d, "FORM", 4) != 0 || std::memcmp(d + 8, "3INS", 4) != 0) return;
@@ -210,7 +237,8 @@ void Portfolio::note_patch(int32_t tmpl, const uint8_t* d, size_t n) {
         const size_t at = text.find_first_not_of("\r\n\t ");
         if (std::memcmp(d + o, "CRDC", 4) == 0 && at != std::string::npos && text.compare(at, 6, "patch ") == 0) {
             template_patch_[tmpl] = text;
-            rt.log("instrument template %d is a patch (%s)", tmpl, templates_[tmpl].c_str());
+            const size_t ne = text.find_first_of("\r\n\t #", at + 6);
+            rt.log("instrument template %d is a patch (%s): %s", tmpl, templates_[tmpl].c_str(), text.substr(at + 6, ne == std::string::npos ? 40 : ne - at - 6).c_str());
             return;
         }
         o += 8 + sz + (sz & 1);
@@ -527,24 +555,29 @@ void Portfolio::install_audio(std::map<int32_t, HleFn>& av) {
     };
     av[-26] = [this](Cpu*) {                                                                // DefineInsTemplate(def, len, device, name)
         const uint32_t ia = arg(0), il = arg(1);
-        c.r[0] = uint32_t(audio_template(arg(3) ? rstr(arg(3)) : "custom"));
+        std::vector<uint8_t> img;
         if (ia && il && il < (1u << 20) && guest_range_ok(ia, il)) {
-            std::vector<uint8_t> img(il);
+            img.resize(il);
             for (uint32_t i = 0; i < il; ++i) img[i] = r8(ia + i);
-            note_patch(int32_t(c.r[0]), img.data(), img.size());
         }
+        std::string n = arg(3) ? rstr(arg(3)) : "";
+        if (n.empty() && !old_template_name()) n = image_name(img.data(), img.size());
+        c.r[0] = uint32_t(audio_template(n.empty() ? "custom" : n));
+        if (!img.empty()) note_patch(int32_t(c.r[0]), img.data(), img.size());
     };
     av[-45] = [this](Cpu*) {                                                                // CreateInsTemplate(tags)
         const uint32_t tags = arg(0);
-        uint32_t a = 0; std::string n = "custom";
+        uint32_t a = 0; std::string n;
         if (tag_value(tags, kAfName, a) || tag_value(tags, kTagItemName, a)) n = rstr(a);
-        c.r[0] = uint32_t(audio_template(n));
         uint32_t ia = 0, il = 0;
+        std::vector<uint8_t> img;
         if (tag_value(tags, kAfImageAddress, ia) && tag_value(tags, kAfImageLength, il) && il && il < (1u << 20) && guest_range_ok(ia, il)) {
-            std::vector<uint8_t> img(il);
+            img.resize(il);
             for (uint32_t i = 0; i < il; ++i) img[i] = r8(ia + i);
-            note_patch(int32_t(c.r[0]), img.data(), img.size());
         }
+        if (n.empty() && !old_template_name()) n = image_name(img.data(), img.size());
+        c.r[0] = uint32_t(audio_template(n.empty() ? "custom" : n));
+        if (!img.empty()) note_patch(int32_t(c.r[0]), img.data(), img.size());
     };
     av[-28] = [this](Cpu*) { c.r[0] = 1; };                                                 // GetNumInstruments
     av[-47] = [this](Cpu*) { c.r[0] = uint32_t(audio_instrument(int32_t(arg(0)))); };       // CreateInstrument(template, tags)

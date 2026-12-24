@@ -944,6 +944,7 @@ Environment variables:
 | `TDORT_RECORD_INPUT=file` | write the buttons held on each frame to that file in the `TDORT_PRESS` format, to replay later (the Compare tab uses it); loading a save state ends the recording |
 | `TDORT_WAV=file.wav` | headless: record the sound |
 | `TDORT_RECORD=dir` | headless: record a hash and thumbnail of every frame, the sound and the `TDORT_SNAP` pictures into that folder, for `tools/reference/compare.py` |
+| `TDORT_AUDIO_LIST=1` | name each kind of sound instrument the game creates, and how it is played, on the console window (an "effect" is passed through as is) |
 | `TDORT_RECORD_VIDEO=file` | headless: write every frame as raw 24-bit RGB (a named pipe into ffmpeg makes a video) |
 | `TDORT_TRACE_ALL=1` | with `--trace`: also log repeated identical calls |
 | `TDORT_TRACE_READS=1` | log every file read |
@@ -1092,6 +1093,8 @@ Environment variables:
 | `TDORT_OLD_SAMPLER_RATE=1` | sound: `sampler.dsp`'s Frequency knob and start rate on the 0x4000 scale, not 0x8000 (Shock Wave's and JumpGate's cockpit sounds and effects twice too fast, thin) |
 | `TDORT_OLD_DSP_BLOCKS=1` | sound: the DSP blocks as before they were measured on the console: a patch's filter fitted (never rings), white noise, oscillators and envelopes at full level whatever drives their amplitude, a patch's state cleared at each start (Shock Wave's cockpit beep at the wrong pitch, its shots a quarter as loud) |
 | `TDORT_OLD_PATCH_LINKS=1` | sound: a patch's links that name the block's output (`connect Filter output to Output`), an add block's inputs and knob values above 32767 are read as before (Shockwave 2's cockpit start-up sweep and its A and C button sounds were silent) |
+| `TDORT_OLD_TEMPLATE_NAME=1` | sound: an instrument made from an image in memory without a name is "custom" and passes its input through, instead of taking the name stored in the image (Road Rash's race music was silent) |
+| `TDORT_OLD_PATCH_SAMPLER=1` | sound: a sample player inside a patch makes no sound, as before (Road Rash's guitar and bass notes) |
 | `TDORT_OLD_VRAM_PAGES=1` | memory: video memory of a page or more packed byte by byte, not in whole 2 KB pages from a page boundary (Real Doom's screen clears wiped its texture records) |
 | `TDORT_OLD_VDL_BANDS=1` | display: a display list shows its first entry's buffer from the top, not the first entry that shows memory from the line it starts on (Real Doom's screen stayed black) |
 | `TDORT_OLD_PIXC_MS2=1` | cel engine: multiplier select 2 divides by the PIXC's divide, as select 3 does, not by the divide coded in the cel colour (Real Doom's floor and ceiling lighting came out tinted) |
@@ -1823,6 +1826,16 @@ Fixes found by running games (each a difference from the real OS):
   patch on the reference emulator: its sawtooth and filter settings match to within 1 dB, and
   in play the start-up sweeps and the A and C sounds match the emulator's level and timing; the
   tail of the A sound, which is noise, is 2-3 dB quieter (`TDORT_OLD_PATCH_LINKS=1`: as before).
+* Road Rash: the music during a race was silent. The game builds its race music's instruments
+  (`sampler.dsp` players, a `mixer8x2.dsp` and a guitar and bass patch) from images in memory
+  without giving them a name; the runtime called them "custom" and passed their input through, so
+  the music's mixer never reached the output. The name stored in each image is used now
+  (`TDORT_OLD_TEMPLATE_NAME=1`: "custom"). The guitar and bass patch plays each note's sample
+  through a sample player inside the patch, which patches didn't have; it plays the samples
+  attached to the instrument like `sampler.dsp` (`TDORT_OLD_PATCH_SAMPLER=1`: silent). A knob
+  whose range is wider than 16 bits (the patch's Frequency, default 33000) keeps its value. Found
+  by an audit that lists every instrument each game creates (`TDORT_AUDIO_LIST=1`); in the other
+  13 games tested every instrument is one the runtime plays.
 * Save states: a disc stream whose file couldn't be opened again when a save was loaded made
   the game's next read crash (Need for Speed's track, from a save made on Windows and loaded in
   the Linux test build). Such a stream now reads nothing instead. The path is also looked up
