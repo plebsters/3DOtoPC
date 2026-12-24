@@ -508,6 +508,18 @@ void Audio::attachment_ended(int32_t id, Attachment& a, Instrument& in) {
     (void)id; (void)in;
 }
 
+// adpcmst2.dsp and adpcmstereo.dsp decode two mono ADPCM streams, one per
+// side: InFIFO0 feeds the left output and InFIFO1 the right, each with its own
+// decoder state (the files name InFIFO0/InFIFO1 and keep L and R state apart).
+// Real Doom plays its level music through adpcmst2 as two chains of buffers,
+// one per FIFO. Read as one mono player, both streams were added and sent to
+// both speakers: the music was dead centre and 3 dB louder than on the
+// console. TDORT_OLD_ADPCM_FIFOS=1: one player, as before.
+static bool two_fifo_player(const Audio::Instrument& in) {
+    static const bool old = std::getenv("TDORT_OLD_ADPCM_FIFOS") != nullptr;
+    return !old && in.data_adp4 && (in.tmpl == "adpcmst2" || in.tmpl == "adpcmstereo");
+}
+
 // One output frame from one attachment. Returns false when nothing played.
 bool Audio::sampler_frame(Instrument& in, Attachment& a, float& l, float& r) {
     const Sample* orig = sample(a.sample);
@@ -525,7 +537,8 @@ bool Audio::sampler_frame(Instrument& in, Attachment& a, float& l, float& r) {
         else if (in.data_sdx2) eff.codec = Codec::Sdx2;
         else if (in.data_adp4) eff.codec = Codec::Adp4;
         else { eff.codec = Codec::Pcm; eff.bits = in.data_bits; }
-        if (in.stereo || (in.data_adp4 && std::getenv("TDORT_ADP_STEREO"))) eff.channels = 2;
+        if (two_fifo_player(in)) eff.channels = 1;   // one side per FIFO
+        else if (in.stereo || (in.data_adp4 && std::getenv("TDORT_ADP_STEREO"))) eff.channels = 2;
         // A mono player reads one channel, whatever the sample says: Alone in
         // the Dark streams its narration into buffers it declares stereo and
         // plays them with dcsqxdmono; read as stereo, two bytes went by per
@@ -606,7 +619,8 @@ bool Audio::sampler_frame(Instrument& in, Attachment& a, float& l, float& r) {
         v0 = p0 + (n0 - p0) * t;
         v1 = chs > 1 ? p1 + (n1 - p1) * t : v0;
     }
-    l += v0; r += v1;
+    if (two_fifo_player(in)) { if (a.fifo == "InFIFO1") r += v0; else l += v0; }
+    else { l += v0; r += v1; }
 
     const double old = a.pos;
     a.pos += step;
@@ -1367,7 +1381,8 @@ double Audio::attachment_bytes_per_frame(int32_t att) {
     if (!s || !s->frames) return 1.0;
     const Instrument* in = instrument(a->ins);
     if (in && (in->data_bits || in->data_sdx2 || in->data_adp4 || in->data_duck)) {
-        const int ch = (in->stereo || (in->data_adp4 && std::getenv("TDORT_ADP_STEREO"))) ? 2 : std::max(1, s->channels);
+        const int ch = two_fifo_player(*in) ? 1
+                     : (in->stereo || (in->data_adp4 && std::getenv("TDORT_ADP_STEREO"))) ? 2 : std::max(1, s->channels);
         if (in->data_duck) return 1.0;
         if (in->data_sdx2) return double(ch);
         if (in->data_adp4) return 0.5 * ch;

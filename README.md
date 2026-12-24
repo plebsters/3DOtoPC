@@ -1096,6 +1096,7 @@ Environment variables:
 | `TDORT_OLD_TEMPLATE_NAME=1` | sound: an instrument made from an image in memory without a name is "custom" and passes its input through, instead of taking the name stored in the image (Road Rash's race music was silent) |
 | `TDORT_OLD_PATCH_SAMPLER=1` | sound: a sample player inside a patch makes no sound, as before (Road Rash's guitar and bass notes) |
 | `TDORT_OLD_FREQUENCY_UNITS=1` | sound: `AF_TAG_FREQUENCY` is put in a sample player's Frequency knob as it is, not converted from its documented units (Real Pinball's effects an octave low) |
+| `TDORT_OLD_ADPCM_FIFOS=1` | sound: `adpcmst2` and `adpcmstereo` play their two streams as one, both on both speakers, not stream 0 on the left and stream 1 on the right (Real Doom's level music dead centre and 3 dB too loud) |
 | `TDORT_OLD_VRAM_PAGES=1` | memory: video memory of a page or more packed byte by byte, not in whole 2 KB pages from a page boundary (Real Doom's screen clears wiped its texture records) |
 | `TDORT_OLD_VDL_BANDS=1` | display: a display list shows its first entry's buffer from the top, not the first entry that shows memory from the line it starts on (Real Doom's screen stayed black) |
 | `TDORT_OLD_PIXC_MS2=1` | cel engine: multiplier select 2 divides by the PIXC's divide, as select 3 does, not by the divide coded in the cel colour (Real Doom's floor and ceiling lighting came out tinted) |
@@ -1845,6 +1846,13 @@ Fixes found by running games (each a difference from the real OS):
   converted now; the effects' balance of low and high matches the console's to 1 dB
   (`TDORT_OLD_FREQUENCY_UNITS=1`: as before). Found by comparing eight games against the
   emulator over a few minutes of play each; the others are unchanged by it.
+* Real Doom: its level music was dead centre and 3 dB louder than on the console. It plays it
+  through `adpcmst2.dsp`, which decodes two ADPCM streams, `InFIFO0` for the left speaker and
+  `InFIFO1` for the right, and the game feeds it two chains of buffers, one per stream. The
+  runtime played it as one mono player, so the two sides were added and sent to both speakers.
+  Each stream now goes to its own side (`adpcmstereo.dsp` is built the same way and is treated
+  the same; none of the tested games starts it). The music's level and left/right balance match
+  the emulator's to 0.1 dB (`TDORT_OLD_ADPCM_FIFOS=1`: as before).
 * Save states: a disc stream whose file couldn't be opened again when a save was loaded made
   the game's next read crash (Need for Speed's track, from a save made on Windows and loaded in
   the Linux test build). Such a stream now reads nothing instead. The path is also looked up
