@@ -15,6 +15,7 @@ namespace tdort {
 static bool old_dsp_blocks();                         // measured DSP blocks (below)
 static bool old_patch_links();
 static bool old_patch_sampler();
+static bool old_patch_blocks();
 static float console_noise(uint32_t seed, uint32_t n);
 static const std::vector<float>& console_noise_table();
 
@@ -914,6 +915,16 @@ std::shared_ptr<const Audio::Patch> Audio::Patch::parse(const std::string& text)
                    : (has(t, "square") || has(t, "pulse")) ? Type::Square : has(t, "sine") ? Type::Sine
                    : has(t, "filter") ? Type::Filter : has(t, "envelope") ? Type::Envelope
                    : (has(t, "sampl") && !old_patch_sampler()) ? Type::Sampler : Type::Pass;
+            // Blade Force's helicopter (Copter.dsp) is red noise through a
+            // filter whose frequency a pulse LFO swings by way of a timesplus
+            // block. TDORT_OLD_PATCH_BLOCKS=1: the three read as plain noise,
+            // a full-speed square wave and a pass-through, as before.
+            if (!old_patch_blocks()) {
+                if (has(t, "timesplus")) b.type = Type::TimesPlus;
+                else if (has(t, "rednoise")) b.type = Type::RedNoise;
+                b.lfo = has(t, "lfo");
+                b.pulse = has(t, "pulse");
+            }
             p->blocks.push_back(b);
             i += 3;
         } else if (w[i] == "knob" && i + 1 < w.size()) {
@@ -989,7 +1000,7 @@ void Audio::set_patch(int32_t id, const std::string& text) {
     in->patch = p;
     if (!old_dsp_blocks())
         for (const Patch::Block& b : p->blocks)
-            if (b.type == Patch::Type::Noise) { console_noise_table(); break; }   // made now, not mid-sound
+            if (b.type == Patch::Type::Noise || b.type == Patch::Type::RedNoise) { console_noise_table(); break; }   // made now, not mid-sound
     for (const Patch::Block& b : p->blocks)
         if (b.type == Patch::Type::Sampler) { in->freq_unit = 0x8000; in->c_freq_ver = ~0ull; break; }   // as sampler.dsp
     in->pst.assign(p->blocks.size() * 4, 0.0);
@@ -1043,6 +1054,11 @@ static bool old_patch_links() {
 // a sample player in them (Grng2_GtrBass_NoSamp.pch: the game attaches each
 // note's sample to the instrument). Patches had no sample player, so those
 // notes made no sound. TDORT_OLD_PATCH_SAMPLER=1: silent, as before.
+static bool old_patch_blocks() {
+    static const bool v = std::getenv("TDORT_OLD_PATCH_BLOCKS") != nullptr;
+    return v;
+}
+
 static bool old_patch_sampler() {
     static const bool v = std::getenv("TDORT_OLD_PATCH_SAMPLER") != nullptr;
     return v;
@@ -1158,7 +1174,7 @@ float Audio::patch_block(Instrument& in, int b, int depth) {
     in.pstamp[size_t(b)] = stamp_;
     // Each port is the sum of what is connected to it, on the DSP's scale
     // (a knob's value / 32768); amplitude is 1 when nothing drives it.
-    float amp = 0, freq = 0, input = 0, res = 0, req = 0, incr = 0;
+    float amp = 0, freq = 0, input = 0, res = 0, req = 0, incr = 0, pw = 0, abc[3] = {0, 0, 0};
     bool has_amp = false, has_req = false;
     for (const Patch::Link& l : p.links) {
         if (l.dst != b) continue;
@@ -1184,6 +1200,10 @@ float Audio::patch_block(Instrument& in, int b, int depth) {
         else if (port == "resonance") res += v;
         else if (port == "request") { req += v; has_req = true; }
         else if (port == "increment") incr += v;
+        else if (port == "pulsewidth") pw += v;
+        else if (port == "inputa") abc[0] += v;
+        else if (port == "inputb") abc[1] += v;
+        else if (port == "inputc") abc[2] += v;
     }
     if (!has_amp) amp = 1.0f;
     double* st = &in.pst[size_t(b) * 4];
@@ -1205,12 +1225,15 @@ float Audio::patch_block(Instrument& in, int b, int depth) {
     case Patch::Type::Saw: case Patch::Type::Triangle: case Patch::Type::Square: case Patch::Type::Sine: {
         // Frequency on the oscillators' scale: the phase moves by the knob
         // value / 65536 of a cycle each output frame.
-        st[0] += double(freq) * 0.5;
+        // An _lfo oscillator (pulse_lfo, triangle_lfo: a 32-bit phase,
+        // PhaseHigh/PhaseLow) runs 256 times slower: Blade Force's rotor
+        // pulse at Speed 3000 beats about 8 times a second.
+        st[0] += double(freq) * (blk.lfo ? 0.5 / 256.0 : 0.5);
         st[0] -= std::floor(st[0]);
         const double ph = st[0];
         float v = blk.type == Patch::Type::Saw ? float(ph * 2 - 1)
                 : blk.type == Patch::Type::Triangle ? float(ph < 0.5 ? ph * 4 - 1 : 3 - ph * 4)
-                : blk.type == Patch::Type::Square ? (ph < 0.5 ? 1.0f : -1.0f)
+                : blk.type == Patch::Type::Square ? (blk.pulse ? (ph * 2 - 1 < pw ? 1.0f : -1.0f) : (ph < 0.5 ? 1.0f : -1.0f))
                 : float(std::sin(ph * 6.283185307179586));
         // Full level whatever drives its amplitude, like the noise and the
         // envelopes: Operation JumpGate's missile plays the cockpit patch
@@ -1300,6 +1323,27 @@ float Audio::patch_block(Instrument& in, int b, int depth) {
     case Patch::Type::Pass:
         out = input * amp;
         break;
+    case Patch::Type::TimesPlus:
+        // A x B + C, saturated, as timesplus.dsp (Blade Force's helicopter
+        // sets its filter's frequency with one).
+        out = std::clamp(abc[0] * abc[1] + abc[2], -1.0f, 1.0f);
+        break;
+    case Patch::Type::RedNoise: {
+        // rednoise.dsp (NoisePhase, OldNoise, NewNoise, Fraction): a new
+        // random value each time the phase wraps (Frequency / 65536 of a
+        // wrap a frame), joined to the last by a straight line. Blade
+        // Force's helicopter gives it about 750: a low rumble, not hiss.
+        double& ph = st[0]; double& oldn = st[1]; double& newn = st[2]; double& n = st[3];
+        ph += double(freq) * 0.5;
+        while (ph >= 1.0) {
+            ph -= 1.0;
+            oldn = newn;
+            newn = console_noise(in.noise ^ uint32_t(b * 0x51ED27u), uint32_t(n));
+            n = double(uint32_t(n + 1));
+        }
+        out = float(oldn + (newn - oldn) * ph) * amp;
+        break;
+    }
     case Patch::Type::Sampler: {
         // A sample player in the patch plays the samples attached to the
         // instrument, as sampler.dsp does (Frequency 0x8000 = the recorded

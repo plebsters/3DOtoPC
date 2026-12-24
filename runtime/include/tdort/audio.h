@@ -126,8 +126,8 @@ public:
     // the envelope points. They are played from that description: noise,
     // oscillators, a state-variable filter and envelopes.
     struct Patch {
-        enum class Type { Noise, Saw, Triangle, Square, Sine, Filter, Envelope, Pass, Sampler };
-        struct Block { std::string name; Type type = Type::Pass; std::vector<std::pair<int32_t, int32_t>> env; };  // env: (ms, value)
+        enum class Type { Noise, Saw, Triangle, Square, Sine, Filter, Envelope, Pass, Sampler, TimesPlus, RedNoise };
+        struct Block { std::string name; Type type = Type::Pass; bool lfo = false, pulse = false; std::vector<std::pair<int32_t, int32_t>> env; };  // env: (ms, value); lfo: a _lfo oscillator; pulse: has a PulseWidth
         struct Knob  { std::string name, dotted; int32_t def = 0; bool wide = false; };   // wide: a range beyond 16 bits
         struct Link  { bool from_knob = false; int src = -1; int dst = -1; std::string port; };   // dst -1: the patch's Output
         std::vector<Block> blocks;

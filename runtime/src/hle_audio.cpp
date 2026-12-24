@@ -246,7 +246,20 @@ void Portfolio::note_patch(int32_t tmpl, const uint8_t* d, size_t n) {
 }
 
 void Portfolio::note_patch_file(int32_t tmpl, const std::string& path) {
-    if (tmpl <= 0 || path.find(".pch") == std::string::npos) return;
+    // A patch is known by its CRDC text, not its name: Blade Force's
+    // helicopter is a patch saved as BladeData/Sounds/Copter.dsp, and read as
+    // an unknown instrument it was silent. The system's own .dsp files carry
+    // no patch text and are left as they are. TDORT_OLD_PATCH_FILES=1: only
+    // ".pch" files are looked at, as before.
+    static const bool old_files = std::getenv("TDORT_OLD_PATCH_FILES") != nullptr;
+    if (tmpl <= 0) return;
+    if (path.find(".pch") == std::string::npos) {
+        if (old_files) return;
+        std::string lp = path;
+        for (char& ch : lp) ch = char(std::tolower(uint8_t(ch)));
+        if (lp.size() < 4 || lp.compare(lp.size() - 4, 4, ".dsp") != 0) return;
+        if (lp.find("system/audio") != std::string::npos) return;   // the system's own blocks
+    }
     std::string host, norm; bool dir = false;
     if (!resolve(path, host, norm, dir) || dir) return;
     std::ifstream f(host, std::ios::binary);
