@@ -150,6 +150,15 @@ void Audio::add_instrument(int32_t item, const std::string& tmpl_name) {
         else if (n.rfind("sampler", 0) == 0 && !std::getenv("TDORT_OLD_SAMPLER_RATE")) in.freq_unit = 0x8000;
         else if (n.size() >= 2 && n.compare(n.size() - 2, 2, "16") == 0) in.data_bits = 16;
         else if (!n.empty() && n.back() == '8') in.data_bits = 8;
+        // sampler.dsp reads 16-bit samples, whatever width the sample was
+        // given (varmono8 is the 8-bit player: it keeps a SampleHold and a
+        // Toggle to take two samples from each word; sampler.dsp has neither).
+        // Bust-A-Move makes its bubble sounds from memory with AF_TAG_WIDTH 1
+        // over 16-bit data; read as 8-bit they played as harsh noise, twice
+        // as long (6-10 dB too much above 3 kHz in its demo).
+        // TDORT_OLD_SAMPLER_WIDTH=1: the sample's own width, as before.
+        static const bool old_sampler_width = std::getenv("TDORT_OLD_SAMPLER_WIDTH") != nullptr;
+        if (n.rfind("sampler", 0) == 0 && !old_sampler_width) in.data_bits = 16;
         // fixedstereosample, fixedmonosample...: the 16-bit players, named
         // without the width. The instrument reads the data in its own format
         // (stereo for fixedstereosample), whatever the sample says. Slayer
