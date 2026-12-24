@@ -216,6 +216,20 @@ int32_t Audio::knob(const Instrument& in, const char* name, int32_t def) const {
     return it == in.knobs.end() ? def : it->second;
 }
 
+// A Frequency given by AF_TAG_FREQUENCY, in the documented units (0x4000 =
+// one sample per 44.1 kHz frame), as the player's raw knob value.
+// sampler.dsp and the variable-rate players take 0x8000 for that raw (their
+// knob's default; Shock Wave sets it raw, with TweakRawKnob and AF_TAG_RATE,
+// and matches the console that way), so the tag's value is doubled for them.
+// Real Pinball starts its 22 kHz effects with AF_TAG_FREQUENCY 8192: taken
+// raw they played an octave low and 5 dB too loud; now their balance of low
+// and high matches the console's to 1 dB. TDORT_OLD_FREQUENCY_UNITS=1: raw.
+int32_t Audio::documented_frequency(const Instrument& in, int32_t v) {
+    static const bool old = std::getenv("TDORT_OLD_FREQUENCY_UNITS") != nullptr;
+    if (old || in.kind != Kind::Sampler || in.freq_unit != 0x8000) return v;
+    return int32_t(std::min<int64_t>(int64_t(v) * 2, 0x7FFFFFFF));
+}
+
 void Audio::set_knob(int32_t ins, const std::string& k, int32_t value) {
     if (Instrument* in = instrument(ins)) {
         in->knobs[k] = value;
@@ -254,10 +268,11 @@ void Audio::start(int32_t id, int32_t amplitude, int32_t rate, int32_t pitch, in
     knobs_changed(*in);
     if (amplitude >= 0) in->knobs["Amplitude"] = amplitude;
     else if (velocity >= 0) in->knobs["Amplitude"] = std::min(0x7FFF, velocity * 0x7FFF / 127);
-    // AF_TAG_RATE and AF_TAG_FREQUENCY both set the player's Frequency knob
-    // (instrument units: 0x4000 = one sample per 44.1 kHz output frame).
+    // AF_TAG_RATE sets the player's Frequency knob as it is; AF_TAG_FREQUENCY
+    // gives it in the documented units, 0x4000 = one sample per 44.1 kHz
+    // output frame, converted to the player's own (see documented_frequency).
     if (rate >= 0) { in->knobs["Frequency"] = rate; in->pitch_step = -1; }
-    else if (freq16) { in->knobs["Frequency"] = int32_t(freq16); in->pitch_step = -1; freq16 = 0; }
+    else if (freq16) { in->knobs["Frequency"] = documented_frequency(*in, int32_t(freq16)); in->pitch_step = -1; freq16 = 0; }
 
     // Auto-start attachments: per FIFO, the first one not marked NOAUTOSTART.
     std::map<std::string, bool> fifo_started;

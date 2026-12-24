@@ -167,6 +167,7 @@ public:
 
     // ---- operations ----
     void set_knob(int32_t ins, const std::string& knob, int32_t value);
+    static int32_t documented_frequency(const Instrument& in, int32_t value);   // AF_TAG_FREQUENCY units -> raw
     void start(int32_t ins, int32_t amplitude, int32_t rate, int32_t pitch, int32_t velocity, uint32_t freq16);
     void release(int32_t ins);
     void stop(int32_t ins);

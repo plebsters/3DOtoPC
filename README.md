@@ -1095,6 +1095,7 @@ Environment variables:
 | `TDORT_OLD_PATCH_LINKS=1` | sound: a patch's links that name the block's output (`connect Filter output to Output`), an add block's inputs and knob values above 32767 are read as before (Shockwave 2's cockpit start-up sweep and its A and C button sounds were silent) |
 | `TDORT_OLD_TEMPLATE_NAME=1` | sound: an instrument made from an image in memory without a name is "custom" and passes its input through, instead of taking the name stored in the image (Road Rash's race music was silent) |
 | `TDORT_OLD_PATCH_SAMPLER=1` | sound: a sample player inside a patch makes no sound, as before (Road Rash's guitar and bass notes) |
+| `TDORT_OLD_FREQUENCY_UNITS=1` | sound: `AF_TAG_FREQUENCY` is put in a sample player's Frequency knob as it is, not converted from its documented units (Real Pinball's effects an octave low) |
 | `TDORT_OLD_VRAM_PAGES=1` | memory: video memory of a page or more packed byte by byte, not in whole 2 KB pages from a page boundary (Real Doom's screen clears wiped its texture records) |
 | `TDORT_OLD_VDL_BANDS=1` | display: a display list shows its first entry's buffer from the top, not the first entry that shows memory from the line it starts on (Real Doom's screen stayed black) |
 | `TDORT_OLD_PIXC_MS2=1` | cel engine: multiplier select 2 divides by the PIXC's divide, as select 3 does, not by the divide coded in the cel colour (Real Doom's floor and ceiling lighting came out tinted) |
@@ -1836,6 +1837,14 @@ Fixes found by running games (each a difference from the real OS):
   whose range is wider than 16 bits (the patch's Frequency, default 33000) keeps its value. Found
   by an audit that lists every instrument each game creates (`TDORT_AUDIO_LIST=1`); in the other
   13 games tested every instrument is one the runtime plays.
+* Real Pinball: its effects played an octave low and 5 dB too loud. It starts them with
+  `AF_TAG_FREQUENCY` 8192, a value in the documented units (0x4000 = one sample per output
+  frame): its 22 kHz effects at their own speed. The runtime put it in the Frequency knob as it
+  is, and `sampler.dsp` takes 0x8000 there for that speed (its knob's default; Shock Wave sets
+  the knob raw and matches the console that way), so they played at half speed. The tag is
+  converted now; the effects' balance of low and high matches the console's to 1 dB
+  (`TDORT_OLD_FREQUENCY_UNITS=1`: as before). Found by comparing eight games against the
+  emulator over a few minutes of play each; the others are unchanged by it.
 * Save states: a disc stream whose file couldn't be opened again when a save was loaded made
   the game's next read crash (Need for Speed's track, from a save made on Windows and loaded in
   the Linux test build). Such a stream now reads nothing instead. The path is also looked up
