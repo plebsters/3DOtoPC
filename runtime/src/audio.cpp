@@ -12,6 +12,7 @@
 namespace tdort {
 
 static bool old_dsp_blocks();                         // measured DSP blocks (below)
+static bool old_patch_links();
 static float console_noise(uint32_t seed, uint32_t n);
 static const std::vector<float>& console_noise_table();
 
@@ -888,6 +889,11 @@ std::shared_ptr<const Audio::Patch> Audio::Patch::parse(const std::string& text)
             size_t j = i + 2;
             const std::string& src = w[i + 1];
             if (w[j] == "dest" || w[j] == "result") ++j;
+            // Any other output named before "to" ("connect SynthWave2 output
+            // to Summer beta", "connect Filter output to Output": Shockwave
+            // 2's patch). Such links were dropped, so the patch made no
+            // sound. TDORT_OLD_PATCH_LINKS=1: dropped, as before.
+            else if (j + 1 < w.size() && w[j + 1] == "to" && !old_patch_links()) ++j;
             if (j >= w.size() || w[j] != "to") continue;
             const int kb = block_of(src), kk = knob_of(src);
             if (kb >= 0) l.src = kb;
@@ -970,6 +976,19 @@ static bool old_patch_filter() {
 //    plays at 8823 Hz).
 // TDORT_OLD_DSP_BLOCKS=1: the blocks as before (filter fit, white noise and
 // oscillators at full level whatever drives their amplitude).
+// Shockwave 2's patch (PXSW2MondoPatch: noise and a sawtooth through an add
+// block into a filter) made no sound: the cockpit's start-up sweep and the
+// sounds of the A and C buttons were silent. Its links name the block's
+// output ("connect Filter output to Output"), which the reader skipped, the
+// add block's inputs (alpha, beta) were dropped, and knobs above 32767 were
+// not wrapped to 16 bits. mondoprobe.c plays the patch on the console: the
+// sawtooth and filter settings now match it to within 1 dB.
+// TDORT_OLD_PATCH_LINKS=1: as before.
+static bool old_patch_links() {
+    static const bool v = std::getenv("TDORT_OLD_PATCH_LINKS") != nullptr;
+    return v;
+}
+
 static bool old_dsp_blocks() {
     static const bool v = std::getenv("TDORT_OLD_DSP_BLOCKS") != nullptr;
     return v;
@@ -1087,12 +1106,20 @@ float Audio::patch_block(Instrument& in, int b, int depth) {
         float v;
         if (l.from_knob) {
             const Patch::Knob& k = p.knobs[size_t(l.src)];
-            v = float(knob(in, k.dotted.c_str(), knob(in, k.name.c_str(), k.def))) / 32768.0f;
+            const int32_t raw = knob(in, k.dotted.c_str(), knob(in, k.name.c_str(), k.def));
+            // The DSP takes a knob's value as 16 bits: on the console 65535
+            // is -1 (Shockwave 2's knobs have the range 0-65535; the probe
+            // sets FilterAmp 65535 and hears nothing).
+            v = float(old_patch_links() ? raw : int16_t(uint16_t(raw))) / 32768.0f;
         } else v = patch_block(in, l.src, depth + 1);
         const std::string& port = l.port;
         if (port == "amplitude") { amp += v; has_amp = true; }
         else if (port == "frequency") freq += v;
         else if (port == "input") input += v;
+        // An add block's two inputs (Shockwave 2's patch mixes its noise and
+        // sawtooth with one before the filter). TDORT_OLD_PATCH_LINKS=1:
+        // dropped, as before.
+        else if ((port == "alpha" || port == "beta") && !old_patch_links()) input += v;
         else if (port == "resonance") res += v;
         else if (port == "request") { req += v; has_req = true; }
         else if (port == "increment") incr += v;

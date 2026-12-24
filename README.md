@@ -1091,6 +1091,7 @@ Environment variables:
 | `TDORT_OLD_DECODER_RATE=1` | sound: the full-rate SDX2/ADPCM decoders (`dcsqxdmono` and the like) take a start rate like a sampler, not a fixed 44.1 kHz (Operation JumpGate's lasers 2.7 times too high) |
 | `TDORT_OLD_SAMPLER_RATE=1` | sound: `sampler.dsp`'s Frequency knob and start rate on the 0x4000 scale, not 0x8000 (Shock Wave's and JumpGate's cockpit sounds and effects twice too fast, thin) |
 | `TDORT_OLD_DSP_BLOCKS=1` | sound: the DSP blocks as before they were measured on the console: a patch's filter fitted (never rings), white noise, oscillators and envelopes at full level whatever drives their amplitude, a patch's state cleared at each start (Shock Wave's cockpit beep at the wrong pitch, its shots a quarter as loud) |
+| `TDORT_OLD_PATCH_LINKS=1` | sound: a patch's links that name the block's output (`connect Filter output to Output`), an add block's inputs and knob values above 32767 are read as before (Shockwave 2's cockpit start-up sweep and its A and C button sounds were silent) |
 | `TDORT_OLD_VRAM_PAGES=1` | memory: video memory of a page or more packed byte by byte, not in whole 2 KB pages from a page boundary (Real Doom's screen clears wiped its texture records) |
 | `TDORT_OLD_VDL_BANDS=1` | display: a display list shows its first entry's buffer from the top, not the first entry that shows memory from the line it starts on (Real Doom's screen stayed black) |
 | `TDORT_OLD_PIXC_MS2=1` | cel engine: multiplier select 2 divides by the PIXC's divide, as select 3 does, not by the divide coded in the cel colour (Real Doom's floor and ceiling lighting came out tinted) |
@@ -1813,6 +1814,15 @@ Fixes found by running games (each a difference from the real OS):
   quarter as loud; 1.6 thousand rms in a burst, the console 1.7), and its flight sound's high end
   is close to the console's (it was 10 dB short above 3 kHz); its engine is still a few dB louder
   around 100 Hz (`TDORT_OLD_DSP_BLOCKS=1`: as before).
+* Shockwave 2: the sweep heard as the cockpit starts up and the sounds of the A and C buttons
+  were silent. They come from the game's one patch instrument (noise and a sawtooth, mixed by
+  an add block, into a filter). Its links name the output they come from ("connect Filter output
+  to Output"), and the runtime skipped such links, so nothing reached the output; the add
+  block's two inputs were dropped too. Both are read now, and knob values above 32767 wrap to
+  16 bits as on the console (the knobs' range is 0-65535). `dspprobe/mondoprobe.c` plays the
+  patch on the reference emulator: its sawtooth and filter settings match to within 1 dB, and
+  in play the start-up sweeps and the A and C sounds match the emulator's level and timing; the
+  tail of the A sound, which is noise, is 2-3 dB quieter (`TDORT_OLD_PATCH_LINKS=1`: as before).
 * Save states: a disc stream whose file couldn't be opened again when a save was loaded made
   the game's next read crash (Need for Speed's track, from a save made on Windows and loaded in
   the Linux test build). Such a stream now reads nothing instead. The path is also looked up

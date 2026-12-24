@@ -177,6 +177,8 @@ setting sounds. They only use the audio folio, as a game does (black-box measure
 * `patchprobe.c`: a game's own patch instruments (Shock Wave's `Cockpit.pch`, `TravelInst.pch`,
   `PlayerShot.pch`) at the settings the game uses. It is built with the patch files taken from
   your own disc and must not be committed or shared.
+* `mondoprobe.c`: Shockwave 2's patch (`PXSW2MondoPatch`) over a set of its knob settings, set
+  with `TweakKnob` as the game does (`build.sh OUTDIR --mondo FILE`; the same rule applies).
 
 Build (needs clang and lld): `dspprobe/build.sh OUTDIR` (or `--patches DIR`) gives
 `OUTDIR/LaunchMe`, a position-independent program. The reference BIOS doesn't run a changed

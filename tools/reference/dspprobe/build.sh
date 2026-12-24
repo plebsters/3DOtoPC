@@ -5,6 +5,8 @@
 #   build.sh OUTDIR --patches DIR        patchprobe.c with DIR/cockpit.ins,
 #                                        travelinst.ins, playershot.ins (from
 #                                        the user's own disc; never commit)
+#   build.sh OUTDIR --mondo FILE         mondoprobe.c with Shockwave 2's patch
+#                                        (from the user's own disc; never commit)
 set -e
 here=$(cd "$(dirname "$0")" && pwd); out=${1:-.}
 G="--target=armeb-none-eabi -march=armv4 -marm -mfloat-abi=soft -ffreestanding -fno-builtin -nostdlib -O2 -mno-unaligned-access -fno-exceptions -fropi -fno-jump-tables"
@@ -26,6 +28,12 @@ shot_ins_end:
 S
     clang $G -c "$out/patches.S" -o "$out/patches.o"
     clang $G -Wno-incompatible-library-redeclaration -c "$here/patchprobe.c" -o "$out/probe.o"
+    extra="$out/patches.o"
+elif [ "$2" = "--mondo" ]; then
+    f=$(cd "$(dirname "$3")" && pwd)/$(basename "$3")
+    printf '    .section .rodata\n    .global mondo_ins, mondo_ins_end\n    .balign 4\nmondo_ins: .incbin "%s"\nmondo_ins_end:\n' "$f" > "$out/patches.S"
+    clang $G -c "$out/patches.S" -o "$out/patches.o"
+    clang $G -Wno-incompatible-library-redeclaration -c "$here/mondoprobe.c" -o "$out/probe.o"
     extra="$out/patches.o"
 else
     clang $G -Wno-incompatible-library-redeclaration -c "$here/probe.c" -o "$out/probe.o"
