@@ -87,7 +87,7 @@ enum : uint32_t {
     kLdSize = 0x04000000, kLdPrs = 0x02000000, kLdPpmp = 0x01000000, kLdPlut = 0x00800000, kCcbPre = 0x00400000,
     kYoxy = 0x00200000,
     kAcw = 0x00040000, kAccw = 0x00020000, kPxor = 0x00000800, kPacked = 0x00000200, kPlutPos = 0x00000040,
-    kBgnd = 0x00000020, kNoBlk = 0x00000010,
+    kBgnd = 0x00000020, kNoBlk = 0x00000010, kMaria = 0x00001000,
 };
 // Preamble bits
 enum : uint32_t { kPre0Bgnd = 0x40000000, kPre0Uncoded = 0x00000010, kPre0Rep8 = 0x00000008, kPre1LrForm = 0x00000800 };
@@ -1023,6 +1023,27 @@ static void hi_raster_row(const HiRow& r, const HiPix* pix, uint16_t* hi, int W,
         // fill_quad's face culling
         const int64_t area1 = int64_t(qx[1] - qx[0]) * (qy[2] - qy[0]) - int64_t(qy[1] - qy[0]) * (qx[2] - qx[0]);
         if (area1 == 0 || (area1 > 0 && !acw) || (area1 < 0 && !accw)) continue;
+        // MARIA (see fill_quad): the one pixel the 1x picture gets, the first
+        // whose centre the texel covers, drawn as that pixel's block here.
+        static const bool old_maria = std::getenv("TDORT_OLD_MARIA") != nullptr;
+        if ((r.flags & 0x00001000u) && !old_maria) {
+            const int32_t xa = std::min({qx[0], qx[1], qx[2], qx[3]}), xb = std::max({qx[0], qx[1], qx[2], qx[3]});
+            const int32_t ya = std::min({qy[0], qy[1], qy[2], qy[3]}), yb = std::max({qy[0], qy[1], qy[2], qy[3]});
+            const int p0 = int((int64_t(xa) + 0x7FFF) >> 16), p1 = int((int64_t(xb) + 0x7FFF) >> 16);
+            const int q0 = int((int64_t(ya) + 0x7FFF) >> 16), q1 = int((int64_t(yb) + 0x7FFF) >> 16);
+            if (p0 >= p1 || q0 >= q1) continue;
+            const int m = p.bits & 1;
+            Gfx::PixelState ps{p.color, uint8_t(m), p.amv_r, p.amv_g, p.amv_b, (p.bits & 2) != 0, uint8_t((p.bits >> 2) & 3)};
+            const uint16_t flat = needs_fb[m] ? 0 : row_blend(rb[m], ps, 0, r.pixc, r.flags);
+            for (int yy = std::max(q0 * s, cy0); yy < std::min((q0 + 1) * s, cy1); ++yy) {
+                if (T > 1 && owner[size_t(yy)] != w) continue;
+                for (int xx = std::max(p0 * s, cx0); xx < std::min((p0 + 1) * s, cx1); ++xx) {
+                    uint16_t& d = hi[size_t(yy) * W + size_t(xx)];
+                    d = needs_fb[m] ? row_blend(rb[m], ps, d, r.pixc, r.flags) : flat;
+                }
+            }
+            continue;
+        }
         for (int k = 0; k < 4; ++k) X[k] = int64_t(qx[k]) * s;
         const int64_t minx = min4(X), maxx = max4(X);
         // Entirely outside the clip window: nothing to draw (the bounds below would be empty).
@@ -1730,7 +1751,16 @@ void Gfx::fill_quad(const CelTarget& t, const Pixel& px, const int32_t (&x)[4], 
     // pixel written, not for every quad.
     uint16_t flat = 0;
     bool have_flat = false;
+    // MARIA (CCB bit 12): a source pixel drawn larger than a screen pixel
+    // writes only the first pixel of its area, not all of it. Alone in the
+    // Dark's credits dissolve this way, letters scaled up into scattered
+    // dots; filled, they swelled into brown blocks that covered the screen.
+    // TDORT_OLD_MARIA=1: filled, as before.
+    static const bool old_maria = std::getenv("TDORT_OLD_MARIA") != nullptr;
+    const bool maria = (r_.flags & kMaria) && !old_maria;
+    bool maria_done = false;
     auto put = [&](int xx, int yy) {
+        if (maria) { if (maria_done) return; maria_done = true; }
         if (needs_fb) fb_write(t, xx, yy, process(px, fb_read(t, xx, yy)));
         else {
             if (!have_flat) { flat = process(px, 0); have_flat = true; }

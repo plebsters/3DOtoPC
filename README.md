@@ -1102,6 +1102,7 @@ Environment variables:
 | `TDORT_OLD_DUCK_LEVEL=1` | sound: movie sound played by the duck players (`adpcmduck22S.dsp`) at full level, not half (Gex's opening films 6 dB too loud) |
 | `TDORT_OLD_DUCK_CONTROL=1` | sound: a duck movie player plays whatever its `PlayControl` knob says, not only at 1 (Gex played the end of its first film again while loading the next film's player) |
 | `TDORT_OLD_SCREEN_BYPASS=1` | display: pixels with bit 15 skip colours set with `SetScreenColor(s)` (Gex's title stayed half lit in black and pale blue when it faded to black) |
+| `TDORT_OLD_MARIA=1` | cel engine: a cel with the MARIA flag (CCB bit 12) fills each source pixel's whole area when scaled up, not only its first pixel (Alone in the Dark's credits swelled into brown blocks instead of dissolving into dots) |
 | `TDORT_OLD_VRAM_PAGES=1` | memory: video memory of a page or more packed byte by byte, not in whole 2 KB pages from a page boundary (Real Doom's screen clears wiped its texture records) |
 | `TDORT_OLD_VDL_BANDS=1` | display: a display list shows its first entry's buffer from the top, not the first entry that shows memory from the line it starts on (Real Doom's screen stayed black) |
 | `TDORT_OLD_PIXC_MS2=1` | cel engine: multiplier select 2 divides by the PIXC's divide, as select 3 does, not by the divide coded in the cel colour (Real Doom's floor and ceiling lighting came out tinted) |
@@ -1884,6 +1885,15 @@ Fixes found by running games (each a difference from the real OS):
   Crash 'n Burn, which sets its colours this way often, is unchanged). The first film starts about
   half a second later than on the console, picture and sound together, and the gap before the
   second film is that much shorter.
+* Alone in the Dark: compared with the reference emulator with no buttons pressed (the opening,
+  the credits and the menu). The credits dissolve by drawing their letters 2.5 times larger with
+  the cel flag MARIA (CCB bit 12) set, which makes each source pixel write only the first screen
+  pixel of its area: scattered dots. The flag was ignored, so the letters swelled into brown blocks
+  that covered the screen for about 9 s. It is now obeyed, at 1x and at 2x-4x (where that pixel is
+  drawn as its block), and the menu also comes up on time, since the cel engine's time counts the
+  pixels written. Pictures matching the emulator went from 94.4% to 99.4%; the sound matches in
+  every band to 0.1 dB. Crash 'n Burn, Doom, Shock Wave, Gex, Theo, Real Doom, Blade Force and
+  Need for Speed draw the same frames as before (`TDORT_OLD_MARIA=1`: as before).
 * Save states: a disc stream whose file couldn't be opened again when a save was loaded made
   the game's next read crash (Need for Speed's track, from a save made on Windows and loaded in
   the Linux test build). Such a stream now reads nothing instead. The path is also looked up
