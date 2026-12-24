@@ -1104,6 +1104,7 @@ Environment variables:
 | `TDORT_OLD_SCREEN_BYPASS=1` | display: pixels with bit 15 skip colours set with `SetScreenColor(s)` (Gex's title stayed half lit in black and pale blue when it faded to black) |
 | `TDORT_OLD_MARIA=1` | cel engine: a cel with the MARIA flag (CCB bit 12) fills each source pixel's whole area when scaled up, not only its first pixel (Alone in the Dark's credits swelled into brown blocks instead of dissolving into dots) |
 | `TDORT_OLD_OPERAMATH=1` | maths: Operamath's 16.16 multiplies round down instead of toward zero, a signed divide that overflows gives the limit of its sign, and AbsVec3_F16 is exact (PO'ed's recorded demo left its path sooner) |
+| `TDORT_OLD_VBL_DELAY=1` | timer: a vertical-blank delay of n fields waits (n + 1) / 2 frames, not n (Flashback's title menu ran at 30 frames a second instead of 20) |
 | `TDORT_OLD_VRAM_PAGES=1` | memory: video memory of a page or more packed byte by byte, not in whole 2 KB pages from a page boundary (Real Doom's screen clears wiped its texture records) |
 | `TDORT_OLD_VDL_BANDS=1` | display: a display list shows its first entry's buffer from the top, not the first entry that shows memory from the line it starts on (Real Doom's screen stayed black) |
 | `TDORT_OLD_PIXC_MS2=1` | cel engine: multiplier select 2 divides by the PIXC's divide, as select 3 does, not by the divide coded in the cel colour (Real Doom's floor and ceiling lighting came out tinted) |
@@ -1906,6 +1907,16 @@ Fixes found by running games (each a difference from the real OS):
   minute; its recorded attract-mode demo now stays on the console's path to about 84 s instead of
   74 s (later the two drift by a frame or two at a time). Gex's no-buttons comparison matches 95.9%
   of pictures and Alone in the Dark's 99.4%, as before or better.
+* Vertical-blank delays: a timer request on the vertical-blank unit (WaitVBL and the like) for n
+  fields now waits n of our frames (60 a second, 50 on PAL); it waited (n + 1) / 2. Flashback's
+  title menu asks for 3 fields a frame and ran at 30 frames a second where the console runs at
+  20, so it started its demo after 68 s instead of 102: its no-buttons comparison went from 85.3%
+  to 100% of pictures matching. Gex's one-second waits (60 fields) between its opening films took
+  half a second (its first film now starts within 0.01 s of the console's), Doom's, Real Doom's,
+  Alone in the Dark's and Wolfenstein's 3-second waits took 1.5 s, and Need for Speed's attract
+  sequence fell out of step for 40 s. Wolfenstein went from 90.6% to 96.9%; Need for Speed's
+  pictures from 30 s to 70 s now match (a mean difference of 3, was about 50); Road Rash and Doom
+  are as before (`TDORT_OLD_VBL_DELAY=1`: as before).
 * Save states: a disc stream whose file couldn't be opened again when a save was loaded made
   the game's next read crash (Need for Speed's track, from a save made on Windows and loaded in
   the Linux test build). Such a stream now reads nothing instead. The path is also looked up

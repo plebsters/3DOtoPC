@@ -169,7 +169,10 @@ struct NullPlatform : Platform {
         }
         return out;
     }
-    // TDORT_TEST_INPUT=1: hold A on frames 10-19 (used by the tests).
+    // TDORT_TEST_INPUT=1: hold A on frames 60-89 (used by the tests). The
+    // features test sets up its listener after its timer and thread checks,
+    // past frame 10 since a 2-field wait takes 2 frames; a press already held
+    // then sends no "pressed" event.
     // TDORT_PRESS2: the same for a second control pad (player 2), which is
     // plugged in whenever TDORT_PRESS2 is set.
     std::vector<Press> presses2 = parse_presses("TDORT_PRESS2");
@@ -192,7 +195,7 @@ struct NullPlatform : Platform {
     }
     bool rewinding() override { return keeps_rewind() && frame >= rw_from && frame <= rw_to; }
     uint32_t pad() override {
-        uint32_t b = (scripted && frame >= 10 && frame < 20) ? PadA : 0;
+        uint32_t b = (scripted && frame >= 60 && frame < 90) ? PadA : 0;
         for (auto& p : presses) if (frame >= p.from && frame <= p.to) b |= p.bits;
         return b;
     }

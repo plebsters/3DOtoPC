@@ -2253,7 +2253,14 @@ void Portfolio::timer_io(HleItem& ior, uint32_t info) {
     if ((cmd == kTimerCmdDelay || cmd == kTimerCmdDelayUntil) && unit == kTimerUnitVblank) {
         // WaitVBL and friends: this task sleeps until the next frame(s).
         uint32_t fields = r32(info + ioinfo::Offset);
-        uint32_t frames = cmd == kTimerCmdDelay ? std::max<uint32_t>(1, (fields + 1) / 2) : 1;
+        // A field is one of our frames (60 a second, 50 on PAL). Halved
+        // ((fields + 1) / 2), Flashback's title menu, which waits 3 fields a
+        // frame, ran at 30 frames a second where the console runs at 20 and
+        // started its demo after 68 s instead of 102; Gex's one-second waits
+        // (60 fields) between its opening films took half a second.
+        // TDORT_OLD_VBL_DELAY=1: halved, as before.
+        static const bool old_vbl = std::getenv("TDORT_OLD_VBL_DELAY") != nullptr;
+        uint32_t frames = cmd == kTimerCmdDelay ? std::max<uint32_t>(1, old_vbl ? (fields + 1) / 2 : fields) : 1;
         if (!io_quick_ && multitasking() && !old_io()) { defer_io(ior, frames); return; }   // SendIO: the caller carries on
         complete_io(ior, 0, 0);
         if (multitasking()) sleep_until(frame_no_ + frames);
