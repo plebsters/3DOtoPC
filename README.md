@@ -1099,6 +1099,9 @@ Environment variables:
 | `TDORT_OLD_ADPCM_FIFOS=1` | sound: `adpcmst2` and `adpcmstereo` play their two streams as one, both on both speakers, not stream 0 on the left and stream 1 on the right (Real Doom's level music dead centre and 3 dB too loud) |
 | `TDORT_OLD_PATCH_FILES=1` | sound: only `.pch` files are read as patches, not a game's own `.dsp` files that carry a patch description (Blade Force's helicopter silent) |
 | `TDORT_OLD_PATCH_BLOCKS=1` | sound: a patch's `timesplus` block passes its input through, `rednoise` plays plain noise and `_lfo` oscillators run at full speed without a pulse width (Blade Force's helicopter silent) |
+| `TDORT_OLD_DUCK_LEVEL=1` | sound: movie sound played by the duck players (`adpcmduck22S.dsp`) at full level, not half (Gex's opening films 6 dB too loud) |
+| `TDORT_OLD_DUCK_CONTROL=1` | sound: a duck movie player plays whatever its `PlayControl` knob says, not only at 1 (Gex played the end of its first film again while loading the next film's player) |
+| `TDORT_OLD_SCREEN_BYPASS=1` | display: pixels with bit 15 skip colours set with `SetScreenColor(s)` (Gex's title stayed half lit in black and pale blue when it faded to black) |
 | `TDORT_OLD_VRAM_PAGES=1` | memory: video memory of a page or more packed byte by byte, not in whole 2 KB pages from a page boundary (Real Doom's screen clears wiped its texture records) |
 | `TDORT_OLD_VDL_BANDS=1` | display: a display list shows its first entry's buffer from the top, not the first entry that shows memory from the line it starts on (Real Doom's screen stayed black) |
 | `TDORT_OLD_PIXC_MS2=1` | cel engine: multiplier select 2 divides by the PIXC's divide, as select 3 does, not by the divide coded in the cel colour (Real Doom's floor and ceiling lighting came out tinted) |
@@ -1867,6 +1870,20 @@ Fixes found by running games (each a difference from the real OS):
   pulse width. The mission's level and every band from 40 Hz to 2 kHz match the emulator's to
   about 1 dB, and the rotor beats about 8 times a second on both (`TDORT_OLD_PATCH_FILES=1`,
   `TDORT_OLD_PATCH_BLOCKS=1`: as before).
+* Gex: compared with the reference emulator with no buttons pressed (the opening films, the
+  title and the demo). The films' sound was a steady 6.0 dB too loud in every band: the duck movie
+  players now play at half level, and the films match the emulator's level to 0.1 dB
+  (`TDORT_OLD_DUCK_LEVEL=1`: as before). Between the first two films the next film's player is
+  loaded through its knobs while it runs (`PlayControl` 0x8000 + n writes `InitValue` into its
+  table n), over the last film's buffer; the console is silent meanwhile, and ours played 1.1 s of
+  the old film again. A duck player now plays only while `PlayControl` is 1, or if it was never
+  given one (`TDORT_OLD_DUCK_CONTROL=1`: as before). When the title fades to black (all its
+  colours set to 0 with `SetScreenColors`), the half of its pixels with bit 15 set stayed lit:
+  colours set on a screen now apply to every pixel, as the emulator's even fade shows, and the
+  screen is black for those 4 s as on the console (`TDORT_OLD_SCREEN_BYPASS=1`: as before;
+  Crash 'n Burn, which sets its colours this way often, is unchanged). The first film starts about
+  half a second later than on the console, picture and sound together, and the gap before the
+  second film is that much shorter.
 * Save states: a disc stream whose file couldn't be opened again when a save was loaded made
   the game's next read crash (Need for Speed's track, from a save made on Windows and loaded in
   the Linux test build). Such a stream now reads nothing instead. The path is also looked up

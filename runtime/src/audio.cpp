@@ -715,9 +715,19 @@ void Audio::eval(int32_t id, Instrument& in) {
         if (m == in.mod.end()) { in.mod.emplace(c.dst_port, v); knobs_changed(in); }
         else if (m->second != v) { m->second = v; knobs_changed(in); }
     }
+    // A duck movie player (adpcmduck22S.dsp) is loaded through its knobs
+    // while it runs: PlayControl 0x8000 + n writes InitValue into its table n,
+    // and only PlayControl 1 plays. Gex loads the next film's player that way
+    // over the last film's buffer; played meanwhile, the end of the Crystal
+    // Dynamics film went on after its picture for 2.5 s where the console is
+    // silent. A player never given PlayControl plays as before.
+    // TDORT_OLD_DUCK_CONTROL=1: played whatever PlayControl says.
+    static const bool old_duck_control = std::getenv("TDORT_OLD_DUCK_CONTROL") != nullptr;
+    const bool duck_held = in.data_duck && !old_duck_control && in.knobs.count("PlayControl") &&
+                           knob(in, "PlayControl", 1) != 1;
     switch (in.kind) {
     case Kind::Sampler:
-        if (running) {
+        if (running && !duck_held) {
             // A buffer that ends hands over to the one linked after it within
             // the same output frame, as the DSP does. Leaving that frame empty
             // put one silent sample at every buffer change of a stream (a
@@ -747,6 +757,12 @@ void Audio::eval(int32_t id, Instrument& in) {
             const float amp = in.silent ? 0.0f : std::clamp(in.c_amp, 0, 0x7FFF) / 32767.0f * envelope_gain(in);
             l *= amp; r *= amp;
             if (in.data_duck) {
+                // Half level: Gex's opening films (adpcmduck22S.dsp) played a
+                // steady 6.0 dB above the console in every band from 40 Hz to
+                // 6 kHz, with the pictures in step. TDORT_OLD_DUCK_LEVEL=1:
+                // full level, as before.
+                static const bool old_duck_level = std::getenv("TDORT_OLD_DUCK_LEVEL") != nullptr;
+                if (!old_duck_level) { l *= 0.5f; r *= 0.5f; }
                 // Movie sound never resets its sample values, so any seam in the
                 // streamed data (playback briefly out of step with the movie
                 // player) leaves a lasting offset. A one-pole high-pass (about

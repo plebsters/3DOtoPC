@@ -245,7 +245,17 @@ int32_t Portfolio::set_screen_colors(int32_t screen, const std::vector<uint32_t>
     else {
         std::vector<uint32_t>& t = screen_clut_[screen];
         t.resize(size_t(Gfx::kHeight) * 32);
-        for (int y = 0; y < Gfx::kHeight; ++y) std::copy(pal->second.begin(), pal->second.end(), &t[size_t(y) * 32]);
+        // A screen's own display list does not let pixels with bit 15 skip
+        // its colours: Gex fades its title to black this way, and on the
+        // console the whole picture fades; skipping the table, the half of
+        // its pixels with bit 15 stayed lit (a black and pale blue title for
+        // 4 s where the console is black). TDORT_OLD_SCREEN_BYPASS=1: they
+        // skip it, as before.
+        static const bool old_bypass = std::getenv("TDORT_OLD_SCREEN_BYPASS") != nullptr;
+        for (int y = 0; y < Gfx::kHeight; ++y) {
+            std::copy(pal->second.begin(), pal->second.end(), &t[size_t(y) * 32]);
+            if (!old_bypass) t[size_t(y) * 32] |= 0x80000000u;   // Gfx: no bypass on this line
+        }
     }
     if (screen == shown_screen_) apply_display_clut();
     return err;
