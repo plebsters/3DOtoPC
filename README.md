@@ -1113,6 +1113,8 @@ Environment variables:
 | `TDORT_OLD_SAMPLER_WIDTH=1` | sound: `sampler.dsp` plays a sample at its declared width, not always as 16-bit (Bust-A-Move's bubble sounds, declared 8-bit over 16-bit data, played as harsh noise) |
 | `TDORT_OLD_ENV_REQUEST=1` | sound: an `envelope.dsp` with an envelope attached plays the envelope's level even after the game sets `Env.request` itself (Lucienne's Quest's music, held at its fade-in envelope's 16384, played 3.5 dB quiet) |
 | `TDORT_OLD_OS_COST=1` | timing: every OS call costs 200 clocks, not what the console's OS spends on it (Wolfenstein, Doom and Theme Park ran ahead of the console) |
+| `TDORT_FRAME_CLOCKS=5000` | timing: CPU clocks the console's OS uses each frame for interrupts and upkeep (0 = none, as before) |
+| `TDORT_OLD_TIMER_WAKE=1` | timer: a task wakes from a microsecond delay at once, not 2,000 clocks later (Doom's demos ran ahead of the console) |
 | `TDORT_OLD_STREAM_COST=1` | timing: reading from a disk stream costs 200 clocks, not the copy and refill work (Theme Park's intro film) |
 | `TDORT_OLD_STREAM_AHEAD=1` | disc: a disk stream reads nothing ahead, so each read waits for all its bytes (Theme Park's intro film loaded each picture in 33 ms, the console in 12 to 18) |
 | `TDORT_OLD_TIMER_ROUND=1` | timer: a microsecond delay is rounded to whole frames, not ended at its exact time (Theme Park's intro film ran slow in some scenes and fast in others) |
@@ -1978,6 +1980,13 @@ Fixes found by running games (each a difference from the real OS):
   Syndicate from 96.0% to 93.9%; Doom,
   Wolfenstein 3D, Lucienne's Quest and Putt-Putt Joins the Parade moved by 0.4 points or less
   (`TDORT_OLD_OS_COST=1`: one cost for every call, kernel calls too).
+* Games that ran slightly ahead of the console: two small costs were missing. The console's OS
+  uses at least 5,000 clocks a frame for interrupts and upkeep (`TDORT_FRAME_CLOCKS=0`: none, as
+  before), and a task waiting on a microsecond delay wakes about 2,000 clocks after it ends
+  (`TDORT_OLD_TIMER_WAKE=1`: at once, as before). Over 140 s Doom's demos now gain 2.0 s on the
+  console instead of 3.3 s, and Syndicate's intro 1.2 s instead of 2.4 s; Bust-A-Move's demo gains 1.3 s
+  in its first minute instead of 2.4 s. Across
+  20 games the share of pictures in step with the console changed by 0.3 points or less.
 * Comparing with the console: the emulator seeds its random numbers from the clock, so a game
   that uses them scored differently on each run (Mazer by 6 points). `compare.py` now gives it a
   fixed seed (`COMPARE_SEED=random`: as before).

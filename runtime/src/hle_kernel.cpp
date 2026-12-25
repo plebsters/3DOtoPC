@@ -2317,7 +2317,13 @@ void Portfolio::timer_io(HleItem& ior, uint32_t info) {
         // TDORT_OLD_TIMER_ROUND=1: delays end at a frame's start.
         static const bool old_round = std::getenv("TDORT_OLD_TIMER_ROUND") != nullptr;
         if (!old_round && multitasking() && us > 0) {
-            const uint64_t cyc = uint64_t(double(us) * rt.cfg.cpu_hz / 1e6 * rt.boost);   // the 60 fps switch: boost x the clocks a real second
+            // The timer interrupt, the signal and the switch to the task take
+            // about 2,000 clocks more than here: Doom's 60 Hz thread, which
+            // waits 16667 us at a time, goes round in 211,900 clocks on the
+            // reference emulator and did in 209,900 here, so its demos ran
+            // ahead. TDORT_OLD_TIMER_WAKE=1: no such time.
+            static const uint64_t wake = std::getenv("TDORT_OLD_TIMER_WAKE") ? 0 : 2000;
+            const uint64_t cyc = wake + uint64_t(double(us) * rt.cfg.cpu_hz / 1e6 * rt.boost);   // the 60 fps switch: boost x the clocks a real second
             sleep_until_cycle(c.cycles + std::max<uint64_t>(1, cyc));
             return;
         }

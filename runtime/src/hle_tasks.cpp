@@ -281,6 +281,16 @@ void Portfolio::delete_task_items(const HleTask& t) {
 }
 
 void Portfolio::wake_tasks() {
+    // The console's own work each field: the vertical blank and timer
+    // interrupts, the controller poll and the audio folio's upkeep take about
+    // 5,000 clocks at the least (timed on the reference emulator in four
+    // games). Free here, Bust-A-Move's demo gained 2.4 s on the console in a
+    // minute. TDORT_FRAME_CLOCKS=<clocks>; none with TDORT_OLD_OS_COST=1.
+    static const uint32_t housekeeping = [] {
+        if (const char* e = std::getenv("TDORT_FRAME_CLOCKS")) return uint32_t(std::min(100000ul, std::strtoul(e, nullptr, 10)));
+        return std::getenv("TDORT_OLD_OS_COST") ? 0u : 5000u;
+    }();
+    if (c.real_timing) c.cycles += housekeeping;
     if (!vbl_io_.empty()) {
         std::vector<VblIo> done, later;
         for (const VblIo& v : vbl_io_) (int32_t(frame_no_ - v.due_frame) >= 0 ? done : later).push_back(v);
