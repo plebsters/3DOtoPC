@@ -45,6 +45,10 @@ bands more than 2 dB off and 4 s windows more than 3 dB off. Then dig with:
 - Before committing a change that every game sees, re-run a handful of compared games and
   check their scores did not move.
 
+- Scores are repeatable since `compare.py` gives the emulator a fixed random seed. Without it
+  Mazer moved by 6 points from run to run.
+- Measured but not used: interrupts and OS upkeep take the console at least 5,000 clocks a frame.
+  Charging them gave Doom 1 point and nothing to five other games.
 - To time OS calls on the console, patch a **copy** of the Opera sources (never the reference's
   own): note the cycle count at each user-mode SWI and again when the PC is back at its return
   address with the same stack pointer. That is where the table in `runtime.cpp` comes from.
@@ -71,32 +75,24 @@ Corrected reference:
 |---|---|---|
 | Real Pinball | 98.6% | Was 54.9% on the old reference: its menu's 60 s wait ran 73 s there |
 | Slayer | 98.4% | Solved by the reference: the attract demo's music matches |
-| Wolfenstein 3D | 96.6% | Was 70.7% before the timing changes |
-| Mazer | 96.8% | Was 90.4% |
-| Doom | 87.0% | Was 74.7%; the demos still drift by up to 5 s |
+| Wolfenstein 3D | 96.2% | Was 70.7% before the timing changes |
+| Mazer | 93.8% | 96.8% before the library call costs |
+| Doom | 86.7% | Was 74.7%; the demos still drift by up to 5 s |
 | Lucienne's Quest | 99.0% | |
-| Putt-Putt Joins the Parade | 99.2% | |
+| Putt-Putt Joins the Parade | 99.4% | |
+| Flashback, Trip'd, Icebreaker, Shanghai, Shootout at Old Tucson | 100% | Shanghai: see "8-bit uncoded" below |
+| Foes of Ali 99.8%, Putt-Putt Goes to the Moon 99.7%, Out of This World 99.7%, Cannon Fodder 98.7% | | Clean |
+| Bust-A-Move | 92.5% | Was 76.6%: MapCel's cost |
+| CyberDillo | 88.7% | Drifts by 1-2 s between 20 s and 75 s (open) |
 | Fatty Bear's Birthday Surprise | 99.7% | Before the timing changes |
-| Slam 'n Jam '95 | 94.3% | Attract game's sound 2-5 dB quiet (open) |
-| Quarantine | 93.4% | Intro film sound 6 dB loud (open) |
+| Slam 'n Jam '95 | 92.7% | Attract game's sound 2-5 dB quiet (open) |
+| Quarantine | 93.0% | Fixed: its own build of the duck player (`TDORT_OLD_DUCK_BUILD`) |
 | Theme Park | drift | Film a steady 5-9% fast (open); no single offset fits, use `track.py` |
-| Syndicate | drift | Before the timing changes: in step to 120 s, last seconds of the film cut (open) |
+| Syndicate | 93.9% | 96.0% before the library call costs. Only the film's last seconds are cut (open) |
 | Orbatak | n/a | Attract mode picks a random table; timing and both tables look right |
 | BioFury, Icebreaker II, OnSide Soccer | 100% | Only a still first screen without buttons. With presses all three reach play and draw correctly, but the presses land at different moments, so no score |
 
-Old ref (not re-run):
-
-| Game | Pictures | Notes |
-|---|---|---|
-| Mazer | (above) | Fixed: GetAudioTime moves within a frame (`TDORT_OLD_AUDIO_TIME`) |
-| Lucienne's Quest | 99.1% | Fixed: the game's Env.request beats an attached envelope (`TDORT_OLD_ENV_REQUEST`) |
-| Bust-A-Move | | Fixed: sampler.dsp always 16-bit (`TDORT_OLD_SAMPLER_WIDTH`) |
-| Flashback, Wolfenstein 3D, Doom, NFS, Gex | | Fixed: VBL delays of n fields wait n frames (`TDORT_OLD_VBL_DELAY`) |
-| Icebreaker, Cannon Fodder, CyberDillo, Foes of Ali, Trip'd | 98.7-100% | Clean |
-| Out of This World | 99.5% | Clean; the console waits ~7 s more before the logo film (open) |
-| Shanghai: Triple-Threat | 99.2% | Clean; see "8-bit uncoded" below |
-| Putt-Putt Goes to the Moon | 99.8% | Idle sounds after 112 s differ: likely random idle clips |
-| SSF2T | | Fight sound differences come from fight drift |
+Old ref (not re-run): Need for Speed, Gex, Super Street Fighter II Turbo, PO'ed, JumpGate.
 
 ## Open leads
 
@@ -112,16 +108,6 @@ Old ref (not re-run):
   nearly agree (load 18 ms on both; drawing 9-12 ms here, 10-12 there; setting up the delay
   0.6 ms here, 1.4 there), but the film is still 5-9% fast. CreateItem costs the console up to
   10,000 clocks in this game (3,400 charged).
-- **Quarantine:** the intro film's sound (adpcmduck22s.dsp, block headers F7 7F, 4-byte header
-  in memory, 1512 bytes a block) plays at twice the console's level in every band below 6 kHz,
-  even with the half level Gex needed (`TDORT_OLD_DUCK_LEVEL`). Both games load the same step
-  table through PlayControl and use the same player. The stream's left and right codes are the
-  same code one sample apart (mono made stereo). Waveforms line up (correlation 0.93 in
-  60-2000 Hz) at a clean -6.0 dB. The emulator also has strong 11-20 kHz images (no
-  interpolation of the 22 kHz stream) that ours lacks.
-- **Out of This World:** after the boot logo the console shows black ~7 s before the logo
-  film (it reads Logo.Cine throughout); ours shows the film ~1 s after its first read.
-  Everything after lines up.
 - **8-bit uncoded cels:** we fill the low bits only when the cel sets PRE0's REP8, as the
   hardware documentation says; Opera always replicates. Shanghai's photos come out a little
   darker here. Left as documented unless real hardware shows otherwise.
@@ -134,6 +120,6 @@ Old ref (not re-run):
 
 ## Not yet surveyed (small US discs in the batch folder)
 
-Shootout at Old Tucson, and most of the larger discs (Total Eclipse, Killing Time, Star Control II, Return Fire, Samurai Shodown,
+Most of the larger discs (Total Eclipse, Killing Time, Star Control II, Return Fire, Samurai Shodown,
 Space Hulk, Lemmings, Twisted, Pebble Beach Golf Links, FIFA, Immercenary, Burning Soldier,
 Captain Quazar, Wing Commander III...).

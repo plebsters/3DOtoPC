@@ -1627,6 +1627,11 @@ def choose_bios(a, pal):
 
 def emu_opts(a):
     opts = font_opts(a)
+    # Opera seeds the console's random numbers from the clock, so two runs of a
+    # game that uses them differ (Mazer's score moved by 6 points from run to
+    # run). A fixed seed makes a comparison repeatable. COMPARE_SEED=<number>,
+    # or random for the clock.
+    opts += ["--opt", "opera_random_seed=" + (os.environ.get("COMPARE_SEED") or "1")]
     if CONV_FPS == 50.0:
         # 50 fields a second, as a PAL console: the 384-wide mode (pal2) for a
         # game that showed 384-wide screens (Powers Kingdom's, torn stripes in
