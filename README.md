@@ -1029,6 +1029,8 @@ Environment variables:
 | `TDORT_OLD_TURNED_FILL=1` | each texel of a cel turned a quarter is drawn row by row with both ends of each span, as before, instead of as an upright rectangle |
 | `TDORT_OLD_OPEN_BLOCK=1` | opening a file returns at once, as before, instead of waiting for disc reads already queued on the drive |
 | `TDORT_OLD_INS_LOAD=1` | loading an instrument (LoadInstrument, LoadInsTemplate) costs no disc time, as before |
+| `TDORT_OLD_VBL_COUNT=1` | timing: the timer device's vertical blank count is worked out from the clock, not moved on by the blank itself (Slam 'n Jam '95's demo 4% fast) |
+| `TDORT_OLD_EVENT_COST=1` | timing: the event broker's messages to the game take no time (Slam 'n Jam '95's demo game a little fast) |
 | `TDORT_OLD_LOST_EVENTS=1` | a listener whose queue was full is told the buttons' state at the pad's next change, not as soon as it has room, and the last event of that message has no pad number (Wolfenstein 3D saw a button as held and skipped a menu) |
 | `TDORT_OLD_FIRST_UPDATE=1` | a new event listener gets a "control button update" at once, as before, instead of at the pad's first change |
 | `TDORT_OLD_QUICK_SENDIO=1` | SendIO with IO_QUICK on a disc read makes the sender sleep until the read ends, as before, instead of letting it run in the background |
@@ -1862,6 +1864,12 @@ Fixes found by running games (each a difference from the real OS):
   whose range is wider than 16 bits (the patch's Frequency, default 33000) keeps its value. Found
   by an audit that lists every instrument each game creates (`TDORT_AUDIO_LIST=1`); in the other
   13 games tested every instrument is one the runtime plays.
+* Slam 'n Jam '95's demo ran up to 4% fast. It waits until the timer device's vertical blank count
+  has gone up by 4 since a picture began, and the runtime worked that count out from the clock,
+  so it stepped part way through a field and one picture in five was a field short. The vertical
+  blank moves the count on now (`TDORT_OLD_VBL_COUNT=1`: as before). And the event broker takes
+  time: on the console each message to a game costs 10,208 clocks with the switch there and
+  back, and this game gets one every field (`TDORT_OLD_EVENT_COST=1`: none).
 * Slam 'n Jam '95's crowd and court sounds and Real Pinball's effects played an octave high and
   thin. Both games start them through `sampler.dsp` with `AF_TAG_FREQUENCY` (0x4000, 0x2000 and
   so on; 8192). The runtime doubled that value for players whose recorded speed is 0x8000, a rule

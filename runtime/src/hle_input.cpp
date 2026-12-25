@@ -293,6 +293,15 @@ void Portfolio::broker_post(Listener& l, uint32_t pad, uint32_t pad2) {
         broker_buf_[m] = rt.hle_alloc(4 + evframe::PadFrameSize * 12);  // up to 11 events (two pads) and the end frame
     } else { l.lost = true; return; }   // game is not consuming events: drop (queue overflow)
 
+    // The broker is a task of its own: sending the message, the switch to the
+    // game and back for its reply and collecting that take 10,208 clocks on
+    // the reference emulator, about 7,000 more than the game's own part here.
+    // Slam 'n Jam '95 asks for an event every field, and its demo game's
+    // pictures were done early: the console takes 3 fields, not 2, for the
+    // busiest ones. TDORT_OLD_EVENT_COST=1: no such time.
+    static const bool old_event_cost = std::getenv("TDORT_OLD_EVENT_COST") != nullptr;
+    if (c.real_timing && !old_event_cost) c.cycles += 7000;
+
     const uint32_t buf = broker_buf_[m];
     if (rt.cfg.trace) {
         std::string ev_list;

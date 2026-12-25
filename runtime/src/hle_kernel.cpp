@@ -2273,7 +2273,15 @@ void Portfolio::timer_io(HleItem& ior, uint32_t info) {
         if (unit == kTimerUnitVblank) {
             // VBlankTimeVal: a 64-bit count, high word first. Jurassic Park's
             // terminal busy-waits on the low word (it was always 0 here).
-            const uint64_t vbl = us / field_us();
+            // The vertical blank itself moves it on. Worked out from the
+            // clock (at 16667 us a field, where a field is 16683), it stepped
+            // at a time that slid through the field, so a count read just
+            // after a blank could be one behind: Slam 'n Jam '95, which waits
+            // until 4 have passed since a picture began, then waited a field
+            // less for about one picture in five and its demo ran 4% fast.
+            // TDORT_OLD_VBL_COUNT=1: worked out from the clock.
+            static const bool old_count = std::getenv("TDORT_OLD_VBL_COUNT") != nullptr;
+            const uint64_t vbl = old_count ? us / field_us() : frame_no_;
             if (len >= 8) { w32(buf, uint32_t(vbl >> 32)); w32(buf + 4, uint32_t(vbl)); }
             else if (len >= 4) w32(buf, uint32_t(vbl));
         }

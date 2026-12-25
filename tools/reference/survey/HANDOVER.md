@@ -78,7 +78,7 @@ Corrected reference:
 |---|---|---|
 | Real Pinball | 98.6% | Was 54.9% on the old reference: its menu's 60 s wait ran 73 s there |
 | Slayer | 98.4% | Solved by the reference: the attract demo's music matches |
-| Wolfenstein 3D | 96.2% | Was 70.7% before the timing changes |
+| Wolfenstein 3D | 96.2% | Was 70.7% before the timing changes. With presses 41.9%, then 91.9%: a button stuck after an event queue overflow (`TDORT_OLD_LOST_EVENTS`) |
 | Mazer | 93.8% | 96.8% before the library call costs |
 | Doom | 86.7% | Was 74.7%; the demos still drift by up to 5 s |
 | Lucienne's Quest | 99.0% | |
@@ -88,7 +88,7 @@ Corrected reference:
 | Bust-A-Move | 92.5% | Was 76.6%: MapCel's cost |
 | CyberDillo | 88.7% | Drifts by 1-2 s between 20 s and 75 s (open) |
 | Fatty Bear's Birthday Surprise | 99.7% | Before the timing changes |
-| Slam 'n Jam '95 | 92.7% | Attract game's sound 2-5 dB quiet (open) |
+| Slam 'n Jam '95 | 92.7% | Before the fixes below; with the batch tester's presses 92.2% then, 97.9% now |
 | Quarantine | 93.0% | Fixed: its own build of the duck player (`TDORT_OLD_DUCK_BUILD`) |
 | Theme Park | drift | Film a steady 5-9% fast (open); no single offset fits, use `track.py` |
 | Syndicate | 93.9% | 96.0% before the library call costs. Only the film's last seconds are cut (open) |
@@ -103,7 +103,8 @@ With `insync.py` (pictures in step when the offset may follow the game):
 | Syndicate, Doom, Out of This World, Foes of Ali | 99.9% | Doom's demos gain 2.0 s in 140 s (open) |
 | Cannon Fodder 99.8%, Super Street Fighter II Turbo 99.7%, Lucienne's Quest 99.7% | | |
 | Gex 99.6%, Wolfenstein 3D 99.4%, PO'ed 98.3%, Mazer 98.1% | | PO'ed's old drift after 84 s is gone |
-| Slam 'n Jam '95 | 96.4% | Demo gains 2 s on the console between 57 s and 107 s (open) |
+| Slam 'n Jam '95 | 97.6% | Fixed: its sounds an octave high (`TDORT_OLD_FREQUENCY_DOUBLED`) and the vertical blank count (`TDORT_OLD_VBL_COUNT`, `TDORT_OLD_EVENT_COST`). Gains about 1 s in 90 s still |
+| Real Pinball, Demonstration (menu: `D`, `D`, `A` once it is up, frame 1950 on) | 100% | Its effects play alike on both sides: use it to check `sampler.dsp` |
 | Need for Speed | n/a | Plays random car clips; logos, titles and timing line up |
 
 ## Open leads
