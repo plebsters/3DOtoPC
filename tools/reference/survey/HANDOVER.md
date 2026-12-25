@@ -1,21 +1,26 @@
 # Game survey: handover
 
 Notes for picking up the game-by-game survey (convert a disc, compare it with the reference
-emulator, fix what differs) in a new session. Written 2026-12-25, at commit 91bb4d0.
+emulator, fix what differs) in a new session. Updated 2026-12-25.
+
+**Read this first: scores from before the reference changed don't compare with new ones.** The
+Opera version pinned until today ran its CPU about 23% fast, which made the console's
+microsecond clock 1.23 times slow. `build.sh` now pins ad9d717, which has that fixed; delete an
+older `~/opera-ref/src` and build again. Rows marked "old ref" below have not been re-run.
 
 ## Setting up
 
 1. Clone the repo and build the app (`cmake -G Ninja` into e.g. `/tmp/b`, then `ninja`; the
    tests are `ctest`, 9 of them). The CLI is `"/tmp/b/3DO to PC CLI"`.
 2. Build the reference emulator: `tools/reference/build.sh ~/opera-ref`, then copy the FZ-1
-   BIOS into `~/opera-ref/sys/panafz1.bin`. The BIOS comes from the owner's drive; it is never
-   committed.
+   BIOS into `~/opera-ref/sys/panafz1.bin`. The BIOS is `panafz1.bin` on the owner's Desktop; it is
+   never committed.
 3. Stage discs from the owner's drive (`F:\Batch Test\New Full Batch - All Games`) with the
    device bridge, at most 400 MB a file. **Staged files can't be deleted and fill the disk:**
    stage a few at a time, and delete each game's conversion (`$WORK/g/<short>`) and
    recordings (`$WORK/cmp/<short>`) once done with it.
 4. Point the scripts at things (defaults in `common.sh`):
-   `export REF=~/opera-ref BUILD=/tmp/b DISCS="/mnt/user-data/uploads/Batch Test/New Full Batch - All Games" WORK=/tmp/survey`
+   `export REF=~/opera-ref BUILD=/tmp/b DISCS="/mnt/user-data/uploads/New Full Batch - All Games" WORK=/tmp/survey`
 
 ## The loop
 
@@ -40,6 +45,10 @@ bands more than 2 dB off and 4 s windows more than 3 dB off. Then dig with:
 - Before committing a change that every game sees, re-run a handful of compared games and
   check their scores did not move.
 
+- To time OS calls on the console, patch a **copy** of the Opera sources (never the reference's
+  own): note the cycle count at each user-mode SWI and again when the PC is back at its return
+  address with the same stack pointer. That is where the table in `runtime.cpp` comes from.
+
 ## Rules that stand
 
 - Every runtime behaviour change gets a `TDORT_OLD_*` off switch, a README settings-table row
@@ -56,9 +65,30 @@ bands more than 2 dB off and 4 s windows more than 3 dB off. Then dig with:
 
 ## Surveyed (no buttons, 9000 frames)
 
+Corrected reference:
+
 | Game | Pictures | Notes |
 |---|---|---|
-| Mazer | 90.0% | Fixed: GetAudioTime moves within a frame (`TDORT_OLD_AUDIO_TIME`) |
+| Real Pinball | 98.6% | Was 54.9% on the old reference: its menu's 60 s wait ran 73 s there |
+| Slayer | 98.4% | Solved by the reference: the attract demo's music matches |
+| Wolfenstein 3D | 96.6% | Was 70.7% before the timing changes |
+| Mazer | 96.8% | Was 90.4% |
+| Doom | 87.0% | Was 74.7%; the demos still drift by up to 5 s |
+| Lucienne's Quest | 99.0% | |
+| Putt-Putt Joins the Parade | 99.2% | |
+| Fatty Bear's Birthday Surprise | 99.7% | Before the timing changes |
+| Slam 'n Jam '95 | 94.3% | Attract game's sound 2-5 dB quiet (open) |
+| Quarantine | 93.4% | Intro film sound 6 dB loud (open) |
+| Theme Park | drift | Film a steady 5-9% fast (open); no single offset fits, use `track.py` |
+| Syndicate | drift | Before the timing changes: in step to 120 s, last seconds of the film cut (open) |
+| Orbatak | n/a | Attract mode picks a random table; timing and both tables look right |
+| BioFury, Icebreaker II, OnSide Soccer | 100% | Only a still first screen without buttons. With presses all three reach play and draw correctly, but the presses land at different moments, so no score |
+
+Old ref (not re-run):
+
+| Game | Pictures | Notes |
+|---|---|---|
+| Mazer | (above) | Fixed: GetAudioTime moves within a frame (`TDORT_OLD_AUDIO_TIME`) |
 | Lucienne's Quest | 99.1% | Fixed: the game's Env.request beats an attached envelope (`TDORT_OLD_ENV_REQUEST`) |
 | Bust-A-Move | | Fixed: sampler.dsp always 16-bit (`TDORT_OLD_SAMPLER_WIDTH`) |
 | Flashback, Wolfenstein 3D, Doom, NFS, Gex | | Fixed: VBL delays of n fields wait n frames (`TDORT_OLD_VBL_DELAY`) |
@@ -66,25 +96,22 @@ bands more than 2 dB off and 4 s windows more than 3 dB off. Then dig with:
 | Out of This World | 99.5% | Clean; the console waits ~7 s more before the logo film (open) |
 | Shanghai: Triple-Threat | 99.2% | Clean; see "8-bit uncoded" below |
 | Putt-Putt Goes to the Moon | 99.8% | Idle sounds after 112 s differ: likely random idle clips |
-| Quarantine | 95.5% | Intro film sound 6 dB loud (open) |
-| Slayer | 92.7% | Attract demo music silent on the console (open) |
-| Syndicate | 58.7% | Last 3.5 s of the intro film cut (open) |
-| Theme Park | 41% | Intro film 12% slow (open) |
 | SSF2T | | Fight sound differences come from fight drift |
 
 ## Open leads
 
-- **Syndicate:** ours read 21186 KB of `/STREAMS/INTRO.stream` against the console's 21890 KB.
+- **Syndicate** (numbers from the old reference): ours read 21186 KB of `/STREAMS/INTRO.stream` against the console's 21890 KB.
   The console reads each block ~305 frames earlier (5 s more read-ahead) while playback stays
   in step; both stop reading at about the same moment and the console plays out its buffer.
   Ours starts film playback ~5 s later relative to the first read. DataStream (LinkAttachments,
   SendMsg to the stream port, DeleteItem at the end).
-- **Theme Park:** INTRO.FLC through a 128 KB disk stream; each picture waits 71 ms less the
-  time it took (two microsecond-timer reads, then a timer delay of e.g. 33334 us). Ours is 12%
-  slower than the console. Tried (in `experiments/timer-exact-and-stream-readahead.diff`):
-  delays that end at their exact cycle instead of a frame start (15% slow), stream read-ahead
-  (20% fast), both (10% fast). Neither alone or together matches; the console is ~80 ms a
-  picture. Doom, Quarantine, Icebreaker and Syndicate didn't move with the patch.
+- **Theme Park:** the old "12% slow" was partly the reference. The film loop reads the clock,
+  loads and decodes a picture, reads it again, and waits 4 ticks of 1/60 s less the ticks that
+  took; drawing falls outside the timed part. The patch in `experiments/` (exact delays, stream
+  read-ahead) is now in the runtime, with measured OS call and stream costs. Per picture the two
+  nearly agree (load 18 ms on both; drawing 9-12 ms here, 10-12 there; setting up the delay
+  0.6 ms here, 1.4 there), but the film is still 5-9% fast. CreateItem costs the console up to
+  10,000 clocks in this game (3,400 charged).
 - **Quarantine:** the intro film's sound (adpcmduck22s.dsp, block headers F7 7F, 4-byte header
   in memory, 1512 bytes a block) plays at twice the console's level in every band below 6 kHz,
   even with the half level Gex needed (`TDORT_OLD_DUCK_LEVEL`). Both games load the same step
@@ -92,11 +119,6 @@ bands more than 2 dB off and 4 s windows more than 3 dB off. Then dig with:
   same code one sample apart (mono made stereo). Waveforms line up (correlation 0.93 in
   60-2000 Hz) at a clean -6.0 dB. The emulator also has strong 11-20 kHz images (no
   interpolation of the 22 kHz stream) that ours lacks.
-- **Slayer:** in the attract demo, "Intro II.aiff" (fixedstereosample into directout,
-  amplitude 30719) plays in ours; the console streams the file at full rate (its reads show
-  it) yet outputs only door and impact sounds. The title music (Lion.aiff) uses the same
-  players and the console plays it. The console starts streaming it ~8 s earlier relative to
-  the demo appearing.
 - **Out of This World:** after the boot logo the console shows black ~7 s before the logo
   film (it reads Logo.Cine throughout); ours shows the film ~1 s after its first read.
   Everything after lines up.
@@ -105,15 +127,13 @@ bands more than 2 dB off and 4 s windows more than 3 dB off. Then dig with:
   darker here. Left as documented unless real hardware shows otherwise.
 - **JumpGate:** silent on a fresh start without NVRAM, and the emulator is too; waiting on the
   owner's tester.
-- **PO'ed:** the demo drifts after 84 s (timing).
+- **PO'ed:** the demo drifts after 84 s (old reference; run it again, it was timing).
 - Untracked probe: `tools/reference/dspprobe/mapcelprobe.c` (MapCel timing, about 875 clocks
   a call on the console against our 200 per OS call; applying it didn't change Flashback, so
   it isn't in).
 
 ## Not yet surveyed (small US discs in the batch folder)
 
-Putt-Putt Joins the Parade, Fatty Bear's Birthday Surprise, Real Pinball (59 MB), Slam 'n Jam
-'95, Orbatak, Shootout at Old Tucson, Icebreaker II, BioFury, OnSide Soccer, and most of the
-larger discs (Total Eclipse, Killing Time, Star Control II, Return Fire, Samurai Shodown,
+Shootout at Old Tucson, and most of the larger discs (Total Eclipse, Killing Time, Star Control II, Return Fire, Samurai Shodown,
 Space Hulk, Lemmings, Twisted, Pebble Beach Golf Links, FIFA, Immercenary, Burning Soldier,
 Captain Quazar, Wing Commander III...).
