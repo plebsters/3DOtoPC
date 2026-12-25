@@ -1123,7 +1123,20 @@ void Portfolio::install_other_folios() {
     // ~240 ticks per second, derived from the frame counter so it advances
     // even when every task is waiting.
     std::map<int32_t, HleFn> av;
-    av[-42] = [this](Cpu*) { c.r[0] = audio_ticks(); };                          // GetAudioTime()
+    // GetAudioTime(): the clock moves on during the frame too (the console's
+    // audio timer ticks 240 times a second, not at the vertical blank). Mazer
+    // paces its game by polling it; read only at frame starts, each of its
+    // 70 ms frames waited for a fifth vertical blank and its demo ran at 11.8
+    // pictures a second where the console runs 14 (and ended 4 s late).
+    // TDORT_OLD_AUDIO_TIME=1: the clock moves once a frame.
+    av[-42] = [this](Cpu*) {                                                     // GetAudioTime()
+        static const bool old_time = std::getenv("TDORT_OLD_AUDIO_TIME") != nullptr;
+        if (old_time) { c.r[0] = audio_ticks(); return; }
+        const uint64_t fc = std::max<uint64_t>(1, rt.frame_cycles);
+        const uint64_t in_frame = c.cycles > rt.frame_start_cycles ? std::min(c.cycles - rt.frame_start_cycles, fc - 1) : 0;
+        const uint64_t elapsed = (uint64_t(frame_no_ - audio_rate_frame_) * fc + in_frame) * audio_rate_;
+        c.r[0] = audio_rate_ticks_ + uint32_t(elapsed / (fc * (uint64_t(rt.cfg.refresh_hz) << 16)));
+    };
     av[-15] = [this](Cpu*) { c.r[0] = audio_rate_; };                            // GetAudioRate() (16.16 Hz)
     av[-16] = [this](Cpu*) { c.r[0] = uint32_t(((44100ull << 16) + audio_rate_ / 2) / audio_rate_); };   // GetAudioDuration(): sample frames per tick
     // OwnAudioClock() returns an item (the owner key for SetAudioRate and

@@ -1107,6 +1107,7 @@ Environment variables:
 | `TDORT_OLD_VBL_DELAY=1` | timer: a vertical-blank delay of n fields waits (n + 1) / 2 frames, not n (Flashback's title menu ran at 30 frames a second instead of 20) |
 | `TDORT_OLD_SAMPLER_WIDTH=1` | sound: `sampler.dsp` plays a sample at its declared width, not always as 16-bit (Bust-A-Move's bubble sounds, declared 8-bit over 16-bit data, played as harsh noise) |
 | `TDORT_OLD_ENV_REQUEST=1` | sound: an `envelope.dsp` with an envelope attached plays the envelope's level even after the game sets `Env.request` itself (Lucienne's Quest's music, held at its fade-in envelope's 16384, played 3.5 dB quiet) |
+| `TDORT_OLD_AUDIO_TIME=1` | timing: `GetAudioTime` moves once a frame, not during it (Mazer's demo, paced by it, ran at 11.8 pictures a second where the console runs 14) |
 | `TDORT_OLD_VRAM_PAGES=1` | memory: video memory of a page or more packed byte by byte, not in whole 2 KB pages from a page boundary (Real Doom's screen clears wiped its texture records) |
 | `TDORT_OLD_VDL_BANDS=1` | display: a display list shows its first entry's buffer from the top, not the first entry that shows memory from the line it starts on (Real Doom's screen stayed black) |
 | `TDORT_OLD_PIXC_MS2=1` | cel engine: multiplier select 2 divides by the PIXC's divide, as select 3 does, not by the divide coded in the cel colour (Real Doom's floor and ceiling lighting came out tinted) |
@@ -1934,6 +1935,14 @@ Fixes found by running games (each a difference from the real OS):
   itself. The audio folio plays an envelope by setting `Env.request` at each of its points, so a
   value the game sets holds until the envelope's next point. It now does here too, and the music
   matches the emulator to 0.1 dB (`TDORT_OLD_ENV_REQUEST=1`: as before).
+* Mazer: compared with the reference emulator with no buttons pressed, its gameplay demo ran at
+  11.8 pictures a second where the console runs 14, ended 4 s late, and the attract loop fell
+  out of step after it (47.8% of pictures matching). The game paces each picture by polling
+  `GetAudioTime`, which moved only at frame starts here; each 70 ms picture waited for a fifth
+  vertical blank. The audio clock now moves during a frame too (the console's audio timer ticks
+  240 times a second), the demo runs at 14 and 90% of pictures match. Lucienne's Quest,
+  Icebreaker, Quarantine, Doom, Syndicate, Slayer and Out of This World compare as before
+  (`TDORT_OLD_AUDIO_TIME=1`: as before).
 * Save states: a disc stream whose file couldn't be opened again when a save was loaded made
   the game's next read crash (Need for Speed's track, from a save made on Windows and loaded in
   the Linux test build). Such a stream now reads nothing instead. The path is also looked up
