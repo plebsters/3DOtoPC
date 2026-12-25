@@ -7,7 +7,9 @@
 set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WORK="${1:-$HOME/opera-ref}"
-OPERA_COMMIT=36c43d8a288efbba6e783cbb3f73602ea91839ea   # the version compare.py was tested with
+# Not older than 821b759 (2026-11-27): before it the emulated CPU ran about 23% fast and the
+# console's microsecond clock 1.23 times slow, so anything timed by it was compared wrongly.
+OPERA_COMMIT=ad9d717a44076282f059830ddf52f716bbd844d2   # the version compare.py was tested with
 mkdir -p "$WORK/sys"
 if [ ! -d "$WORK/src" ]; then
   git clone -q https://github.com/libretro/opera-libretro "$WORK/src"

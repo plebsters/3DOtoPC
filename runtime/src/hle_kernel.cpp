@@ -2309,6 +2309,18 @@ void Portfolio::timer_io(HleItem& ior, uint32_t info) {
                                  (unsigned long long)want, (unsigned long long)usec(), frames);
         if (!io_quick_ && multitasking() && !old_io()) { defer_io(ior, std::max<uint32_t>(frames, 1)); return; }   // SendIO: the caller carries on
         complete_io(ior, 0, 0);
+        // A delay ends at its exact time, part way through a frame, and the
+        // task carries on from there (other tasks run meanwhile, or the CPU
+        // idles until then). Rounded to the nearest frame start, Theme Park's
+        // intro film, which asks for 71 ms a picture less the time it spent,
+        // ran slower than the console in some scenes and faster in others.
+        // TDORT_OLD_TIMER_ROUND=1: delays end at a frame's start.
+        static const bool old_round = std::getenv("TDORT_OLD_TIMER_ROUND") != nullptr;
+        if (!old_round && multitasking() && us > 0) {
+            const uint64_t cyc = uint64_t(double(us) * rt.cfg.cpu_hz / 1e6 * rt.boost);   // the 60 fps switch: boost x the clocks a real second
+            sleep_until_cycle(c.cycles + std::max<uint64_t>(1, cyc));
+            return;
+        }
         if (frames == 0) { if (multitasking()) switch_to_next(false); return; }
         if (multitasking()) sleep_until(frame_no_ + frames);
         else rt.request_vblank_wait();

@@ -26,7 +26,7 @@ struct Cpu {
 
     uint64_t cycles = 0;
     bool     real_timing = true;   // charge ARM60 cycle counts (false: 1 per instruction, TDORT_TIMING=old)
-    uint32_t n_clocks = 2;         // clocks per non-sequential memory cycle (TDORT_N_CLOCKS)
+    uint32_t n_clocks = 3;         // clocks per non-sequential memory cycle (TDORT_N_CLOCKS)
     bool     halted = false;
 
     uint32_t mod_base = 0;   // load address of the module whose translated block is running

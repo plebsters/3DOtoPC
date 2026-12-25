@@ -82,6 +82,9 @@ bool Portfolio::switch_to_next(bool include_current) {
 // Nothing can run: keep every task's state and spin on the idle trap, one
 // check per frame, until a task becomes ready.
 void Portfolio::park_idle() {
+    // A task sleeping until a moment later in this frame (an exact timer
+    // delay): the CPU is idle until then, and that task runs from there.
+    if (wake_later_in_frame()) return;
     if (!idle_) save_ctx(cur());
     idle_ = true;
     c.r[15] = idle_trap_;
@@ -93,7 +96,7 @@ void Portfolio::block_retry() {
     if (!t.waiting) { t.waiting = true; t.blocked_since = frame_no_; }
     t.st = HleTask::St::Blocked;
     c.r[15] = rt.retry_pc;              // point back at the wait (SWI or vector trap)
-    if (!switch_to_next(false)) {
+    if (!switch_to_next(false) && !wake_later_in_frame()) {
         // No one else is ready: the frame ends and this wait is retried next frame.
         rt.request_vblank_wait();
     }
@@ -108,7 +111,44 @@ void Portfolio::sleep_until(uint32_t frame) {
     HleTask& t = cur();
     t.st = HleTask::St::Sleeping;
     t.wake_frame = frame;
+    t.wake_cycle = 0;
     if (!switch_to_next(false)) park_idle();
+}
+
+// Sleeps until an exact CPU cycle: the task wakes in the frame that cycle
+// falls in, at that point of it (preempt() and park_idle() see to it), not at
+// the frame's start.
+void Portfolio::sleep_until_cycle(uint64_t cycle) {
+    HleTask& t = cur();
+    const uint64_t fs = rt.frame_start_cycles, fc = std::max<uint64_t>(1, rt.frame_cycles);
+    const uint64_t ahead = cycle > fs ? (cycle - fs) / fc : 0;
+    t.st = HleTask::St::Sleeping;
+    t.wake_frame = frame_no_ + uint32_t(ahead);
+    t.wake_cycle = cycle;
+    if (ahead == 0) next_wake_cycle_ = std::min(next_wake_cycle_, cycle);
+    if (!switch_to_next(false)) park_idle();
+}
+
+// Ready the tasks whose exact wake has come in this frame. True if any.
+bool Portfolio::wake_due_cycles() {
+    bool any = false;
+    next_wake_cycle_ = ~0ull;
+    for (auto& t : tasks_) {
+        if (t.st != HleTask::St::Sleeping || !t.wake_cycle || t.wake_frame != frame_no_) continue;
+        if (c.cycles >= t.wake_cycle) { t.st = HleTask::St::Ready; t.wake_cycle = 0; any = true; }
+        else next_wake_cycle_ = std::min(next_wake_cycle_, t.wake_cycle);
+    }
+    return any;
+}
+
+// Nothing is ready: if a task wakes later in this frame, the CPU waits for it
+// (its cycle count moves on to that moment) and it runs.
+bool Portfolio::wake_later_in_frame() {
+    if (next_wake_cycle_ == ~0ull) return false;
+    const uint64_t at = next_wake_cycle_;
+    if (at >= rt.frame_start_cycles + rt.frame_cycles) return false;
+    if (c.cycles < at) c.cycles = at;
+    return wake_due_cycles() && switch_to_next(true);
 }
 
 void Portfolio::raise_signal(int32_t task_item, uint32_t mask) {
@@ -254,8 +294,11 @@ void Portfolio::wake_tasks() {
             }
         io_quick_ = q;
     }
+    next_wake_cycle_ = ~0ull;
     for (auto& t : tasks_) {
-        if (t.st == HleTask::St::Sleeping && int32_t(frame_no_ - t.wake_frame) >= 0) t.st = HleTask::St::Ready;
+        if (t.st == HleTask::St::Sleeping && int32_t(frame_no_ - t.wake_frame) >= 0 && t.wake_cycle &&
+            t.wake_frame == frame_no_ && c.cycles < t.wake_cycle) next_wake_cycle_ = std::min(next_wake_cycle_, t.wake_cycle);   // later in this frame
+        else if (t.st == HleTask::St::Sleeping && int32_t(frame_no_ - t.wake_frame) >= 0) { t.st = HleTask::St::Ready; t.wake_cycle = 0; }
         else if (t.st == HleTask::St::Blocked) t.st = HleTask::St::Ready;   // retry its wait once per frame
     }
     // If the CPU is parked, or running a task that is waiting, prefer a ready one.
@@ -263,6 +306,7 @@ void Portfolio::wake_tasks() {
 }
 
 void Portfolio::preempt() {
+    if (c.cycles >= next_wake_cycle_) wake_due_cycles();
     if (idle_) return;
     const HleTask& me = cur();
     bool higher = false, equal = false;

@@ -99,6 +99,7 @@ struct StateIO {
         // DrawCels and DisplayScreen, "not owned or opened", and the game stopped), and the
         // part of a short timer delay not yet slept off.
         if (a.saving || a.version >= 10) { a(t.opened); a(t.short_delay_us); }
+        if (a.saving || a.version >= 19) a(t.wake_cycle); else t.wake_cycle = 0;   // 19
     }
     static void io(StateAr& a, Portfolio::ReadRec& r) { a(r.path); a(r.block); a(r.bytes); a(r.dest); a(r.frame); }
     static void io(StateAr& a, Portfolio::TemplateAttach& t) { a(t.item); a(t.sample); a(t.envelope); a(t.fifo); a(t.flags); a(t.start_at); }
@@ -113,6 +114,7 @@ struct StateIO {
             d.fp = reopen_saved(d.path, "rb");
             if (d.fp) std::fseek(d.fp, long(at), SEEK_SET);
         }
+        if (a.saving || a.version >= 19) { a(d.buf_size); a(d.ahead); a(d.ahead_frame); }   // 19: read-ahead
     }
     static void io(StateAr& a, Portfolio::VblIo& v) { a(v.ior); a(v.task); a(v.err); a(v.actual); a(v.due_frame); }
     static void io(StateAr& a, Portfolio::Phantom& p) { a(p.item); a(p.parent); a(p.end_frame); }
@@ -236,7 +238,7 @@ template <class T> void StateAr::io_struct(T& v) { StateIO::io(*this, v); }
 // File layout: magic, version, the game's LaunchMe hash, the frame, then the data.
 static constexpr char kMagic[8] = {'3', 'D', 'O', 'S', 'T', 'A', 'T', 'E'};
 static constexpr uint32_t kOldestVersion = 10;   // the oldest that still loads
-static constexpr uint32_t kVersion = 18;  // 9: second control pad; 10: tasks' opened items; 11: listeners' settings; 12: display averaging; 13: the 60 fps clock; 14: patch instruments; 15: VDL bands; 16: display position; 17: decoder's previous frame; 18: VDL strips
+static constexpr uint32_t kVersion = 19;  // 9: second control pad; 10: tasks' opened items; 11: listeners' settings; 12: display averaging; 13: the 60 fps clock; 14: patch instruments; 15: VDL bands; 16: display position; 17: decoder's previous frame; 18: VDL strips; 19: exact timer wakes and stream read-ahead
 
 static uint64_t checksum(const uint8_t* p, size_t n) {
     uint64_t h = 1469598103934665603ull;

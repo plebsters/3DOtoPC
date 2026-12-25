@@ -2,9 +2,10 @@
 // How long an ARM60 instruction takes, in 12.5 MHz clocks.
 //
 // The ARM60 has no cache and runs from DRAM. A sequential memory cycle (S)
-// costs 1 clock, a non-sequential one (N) 2 clocks (Cpu::n_clocks, TDORT_N_CLOCKS)
+// costs 1 clock, a non-sequential one (N) 3 clocks (Cpu::n_clocks, TDORT_N_CLOCKS)
 // and an internal cycle (I)
-// 1 clock. The counts per instruction class come from the ARM6 datasheet:
+// 1 clock. N is 5 ticks of the 25 MHz memory clock (Opera hardware specification,
+// 2.2.1), which the ARM, at half that rate, sees as 3 of its clocks. The counts per instruction class come from the ARM6 datasheet:
 //
 //   data processing          1S          (+1I with a register-specified shift,
 //                                         2S+1N when it writes the PC)
@@ -29,7 +30,7 @@ namespace tdort {
 
 // An instruction's cost split into clocks that do not depend on the memory
 // (S and I cycles, 1 clock each) and the number of N cycles, whose cost the
-// runtime sets (Cpu::n_clocks, 2 by default; TDORT_N_CLOCKS changes it).
+// runtime sets (Cpu::n_clocks, 3 by default; TDORT_N_CLOCKS changes it).
 struct ArmCost { uint32_t si = 0, n = 0; };
 
 constexpr ArmCost operator+(ArmCost a, ArmCost b) { return {a.si + b.si, a.n + b.n}; }

@@ -681,6 +681,7 @@ void Portfolio::install_file() {
         w32(st + kStBlockCount, uint32_t((size + kBlock - 1) / kBlock));
         w32(st + kStFileLength, uint32_t(size));
         streams_[st] = {fp, uint32_t(size), 0, host};
+        streams_[st].buf_size = arg(1); streams_[st].ahead_frame = frame_no_;
         // The Stream's first word is its open file (st_OpenFile), as the file
         // folio fills it. Theo the Dinosaur (a Director player) reads its
         // resources by making its own read requests to that file: with 0
@@ -716,6 +717,13 @@ void Portfolio::install_file() {
         s.pos += n;
         w32(arg(0) + kStCursor, s.pos);
         c.r[0] = n;
+        // The folio's own work: it copies the data out of the stream's buffer
+        // (1.3 clocks a byte) and asks the drive to refill each block used
+        // (about 12,600 clocks), as timed on the reference emulator with Theme
+        // Park. TDORT_OLD_STREAM_COST=1: a stream read costs a flat 200 clocks.
+        static const bool old_cost = std::getenv("TDORT_OLD_STREAM_COST") != nullptr;
+        if (!old_cost && c.real_timing)
+            c.cycles += 220 + uint64_t(n) * 13 / 10 + 12600ull * std::min<uint64_t>(n, kBlock) / kBlock;
         // The bytes come off the disc: the caller waits for the drive, as a
         // synchronous read does (cd_load_wait). Escape from Monster Manor loads
         // each level (about 1 MB) through disk streams; that took no time
@@ -724,7 +732,28 @@ void Portfolio::install_file() {
         // video's two players ended up in different rooms).
         // TDORT_OLD_STREAM_WAIT=1: stream reads are instant, as before.
         static const bool old_wait = std::getenv("TDORT_OLD_STREAM_WAIT") != nullptr;
-        if (!old_wait && n) cd_load_wait(n, s.path);
+        // The folio reads ahead into the stream's buffer while the game does
+        // other work, so a read waits only for what the drive hasn't brought in
+        // yet. Theme Park's intro film goes through a 128 KB stream: waiting for
+        // every picture's bytes, it loaded each one in 33 ms where the console
+        // takes 12 to 18. TDORT_OLD_STREAM_AHEAD=1: every read waits for all its bytes.
+        static const bool old_ahead = std::getenv("TDORT_OLD_STREAM_AHEAD") != nullptr;
+        if (!old_wait && n && !old_ahead && s.buf_size >= kBlock && disc_can_wait()) {
+            static const uint32_t cd_bpf = [] { const char* e = std::getenv("TDORT_CD_SPEED"); return e ? uint32_t(std::strtoul(e, nullptr, 10)) : 5120u; }();
+            const uint64_t from = s.pos - n, to = s.pos;
+            if (s.ahead < from || s.ahead > from + s.buf_size) s.ahead = from, s.ahead_frame = frame_no_;
+            const uint64_t cap = from + s.buf_size;
+            if (cd_bpf) {
+                s.ahead = std::min<uint64_t>(cap, s.ahead + uint64_t(frame_no_ > s.ahead_frame ? frame_no_ - s.ahead_frame : 0) * cd_bpf);
+                s.ahead_frame = std::max(s.ahead_frame, frame_no_);
+                if (to > s.ahead + cd_bpf) {
+                    const uint32_t due = s.ahead_frame + uint32_t((to - s.ahead + cd_bpf - 1) / cd_bpf);
+                    s.ahead = to; s.ahead_frame = due;
+                    sleep_until(due);
+                } else s.ahead = std::max<uint64_t>(s.ahead, to);
+            }
+        }
+        else if (!old_wait && n) cd_load_wait(n, s.path);
     };
     fv[-3] = [this](Cpu*) {                                  // SeekDiskStream(stream, offset, origin)
         auto it = streams_.find(arg(0));

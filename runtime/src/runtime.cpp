@@ -1147,17 +1147,62 @@ static void watch_check(Runtime& rt, const char* what) {
 }
 
 // Time the OS itself would spend on a call: Portfolio enters the kernel
-// through a SWI, checks the arguments and finds the item, which takes a few
-// hundred clocks on the ARM60. Here the call costs nothing on the guest CPU,
-// so it is charged a flat amount (TDORT_OS_CYCLES=<clocks>, 0 = free).
-static uint32_t os_call_clocks() {
-    static const uint32_t v = [] { const char* e = std::getenv("TDORT_OS_CYCLES"); return e ? uint32_t(std::strtoul(e, nullptr, 10)) : 200u; }();
-    return v;
+// through a SWI, checks the arguments and finds the item. Here the call costs
+// nothing on the guest CPU, so it is charged what the console spends: these
+// are clocks from the SWI to the return, timed on the reference emulator
+// (whose OS is the console's own) over six games, which agree closely. Calls
+// that wait for something, or not in the table, cost a flat 200. Theme Park's
+// intro film makes and deletes an IOReq for each clock read and delay: at 200
+// clocks each a picture took 71 ms, where the console takes about 79.
+// TDORT_OLD_OS_COST=1: every call costs the same. TDORT_OS_CYCLES=<clocks>
+// sets that flat cost for all of them (0 = free).
+static uint32_t os_call_clocks(uint32_t swi = 0) {
+    static const char* const flat_env = std::getenv("TDORT_OS_CYCLES");
+    static const uint32_t flat = flat_env ? uint32_t(std::strtoul(flat_env, nullptr, 10)) : 200u;
+    static const bool one_cost = flat_env || std::getenv("TDORT_OLD_OS_COST") != nullptr;
+    if (one_cost) return flat;
+    switch (swi) {
+    case 0x10000: return 3400;   // CreateSizedItem (an IOReq: 2600 and up)
+    case 0x10002: return 450;    // SendSignal
+    case 0x10003: return 2300;   // DeleteItem
+    case 0x10004: return 2800;
+    case 0x10005: return 540;    // OpenItem
+    case 0x10006: case 0x10007: return 380;
+    case 0x10008: return 760;
+    case 0x1000D: return 1800;
+    case 0x1000E: return 510;
+    case 0x10010: return 1040;
+    case 0x10012: return 1180;
+    case 0x10013: return 380;
+    case 0x10014: return 1950;
+    case 0x10018: return 1040;   // SendIO
+    case 0x10021: return 1940;
+    case 0x10025: return 1410;
+    case 0x10028: return 860;
+    case 0x20003: return 450;
+    case 0x20009: return 420;
+    case 0x20013: case 0x20014: return 380;
+    case 0x2002D: return 700;    // DrawCels (its drawing time is charged by the cel engine's rate)
+    case 0x30001: return 4200;
+    case 0x3000B: return 4300;
+    case 0x40000: return 530;
+    case 0x40001: return 3000;
+    case 0x40002: return 1250;
+    case 0x40008: return 5600;
+    case 0x4000C: return 6900;
+    case 0x4000D: return 910;
+    case 0x40011: case 0x40016: return 500;
+    case 0x40015: case 0x4001A: case 0x4001E: return 380;
+    case 0x40019: return 670;
+    case 0x4001B: return 1150;
+    case 0x40020: return 610;
+    default: return flat;
+    }
 }
 
 bool Runtime::handle_swi(uint32_t comment, uint32_t pc) {
     ++stats.hle_calls;
-    if (cpu.real_timing) cpu.cycles += os_call_clocks();
+    if (cpu.real_timing) cpu.cycles += os_call_clocks(comment);
     { char w[32]; std::snprintf(w, sizeof w, "SWI %X", comment); watch_check(*this, w); }
     auto it = swis_.find(comment);
     if (it == swis_.end()) {

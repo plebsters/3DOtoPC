@@ -83,6 +83,7 @@ struct HleTask {
     uint8_t  pri = 100;
     enum class St { Ready, Blocked, Sleeping, Dead } st = St::Ready;
     uint32_t wake_frame = 0;        // Sleeping: until this frame
+    uint64_t wake_cycle = 0;        // Sleeping: and this CPU cycle within it (0: the frame's start)
     bool     waiting = false;       // inside a wait that has not completed yet
     uint32_t blocked_since = 0;     // frame that wait started
     int32_t  parent = 0;            // task that loaded this program (gets SIGF_DEADTASK when it ends)
@@ -265,7 +266,8 @@ private:
     void    apply_display_clut();
     bool    is_live_stack(uint32_t p);
     std::vector<uint32_t> parse_vdl_clut(uint32_t vdl, uint32_t words);
-    struct DiskStream { FILE* fp; uint32_t size, pos; std::string path; int32_t file = 0; };   // file: the open-file item in st_OpenFile
+    struct DiskStream { FILE* fp; uint32_t size, pos; std::string path; int32_t file = 0;   // file: the open-file item in st_OpenFile
+                       uint32_t buf_size = 0; uint64_t ahead = 0; uint32_t ahead_frame = 0; };   // read-ahead: buffer size, bytes read so far, as of frame
     struct DirList { std::vector<std::string> entries; size_t next; };
     std::map<uint32_t, DirList> dirs_;                              // OpenDirectory*: guest Directory* -> listing
     void fill_dir_entry(const std::string& host, uint32_t index, uint8_t* e);
@@ -339,6 +341,10 @@ private:
     void    wake_tasks();                             // once per frame
     bool    io_will_reply(int32_t port_num, int32_t msg_num);   // a pending I/O request replies to this port or message
     void    sleep_until(uint32_t frame);              // resume after this SWI, at that frame
+    void    sleep_until_cycle(uint64_t cycle);        // ...at that CPU cycle, within its frame
+    bool    wake_due_cycles();
+    bool    wake_later_in_frame();
+    uint64_t next_wake_cycle_ = ~0ull;                 // the earliest exact wake later in this frame
     void    task_exit(HleTask& t, const char* why);
     void    raise_signal(int32_t task_item, uint32_t mask);
     // module: the thread runs a code module from its AIF header (ExecuteAsThread),

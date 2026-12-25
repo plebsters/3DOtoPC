@@ -411,8 +411,10 @@ Drop the same game again and the code it had to interpret is recompiled (`interp
   and vector calls cost what the console's routines spend (about 48 clocks a vector
   through MADAM's matrix unit, plus setup). The cost of a non-sequential memory access is a run-time setting
   (`TDORT_N_CLOCKS`), so it can be tuned without converting the game again.
-  Each OS call costs 200 clocks, about what Portfolio spends entering the kernel and
-  checking the call (`TDORT_OS_CYCLES`). Disc reads move about 300 KB a second, as a
+  A non-sequential access costs 3 clocks, from the Opera hardware specification. Each OS
+  call costs what the console's OS spends on it, timed on the reference emulator over six
+  games (SendIO about 1,000 clocks, CreateItem 3,400, DeleteItem 2,300); calls not in that
+  table cost 200 (`TDORT_OS_CYCLES` sets one cost for all). Disc reads move about 300 KB a second, as a
   2x drive does: an asynchronous read finishes when the drive would be done, and a
   synchronous one (`DoIO`) makes its task wait for the drive. Several small reads can
   finish in the same frame. SPORT copies (VRAM fills and page copies) finish at the
@@ -1107,6 +1109,10 @@ Environment variables:
 | `TDORT_OLD_VBL_DELAY=1` | timer: a vertical-blank delay of n fields waits (n + 1) / 2 frames, not n (Flashback's title menu ran at 30 frames a second instead of 20) |
 | `TDORT_OLD_SAMPLER_WIDTH=1` | sound: `sampler.dsp` plays a sample at its declared width, not always as 16-bit (Bust-A-Move's bubble sounds, declared 8-bit over 16-bit data, played as harsh noise) |
 | `TDORT_OLD_ENV_REQUEST=1` | sound: an `envelope.dsp` with an envelope attached plays the envelope's level even after the game sets `Env.request` itself (Lucienne's Quest's music, held at its fade-in envelope's 16384, played 3.5 dB quiet) |
+| `TDORT_OLD_OS_COST=1` | timing: every OS call costs 200 clocks, not what the console's OS spends on it (Wolfenstein, Doom and Theme Park ran ahead of the console) |
+| `TDORT_OLD_STREAM_COST=1` | timing: reading from a disk stream costs 200 clocks, not the copy and refill work (Theme Park's intro film) |
+| `TDORT_OLD_STREAM_AHEAD=1` | disc: a disk stream reads nothing ahead, so each read waits for all its bytes (Theme Park's intro film loaded each picture in 33 ms, the console in 12 to 18) |
+| `TDORT_OLD_TIMER_ROUND=1` | timer: a microsecond delay is rounded to whole frames, not ended at its exact time (Theme Park's intro film ran slow in some scenes and fast in others) |
 | `TDORT_OLD_AUDIO_TIME=1` | timing: `GetAudioTime` moves once a frame, not during it (Mazer's demo, paced by it, ran at 11.8 pictures a second where the console runs 14) |
 | `TDORT_OLD_VRAM_PAGES=1` | memory: video memory of a page or more packed byte by byte, not in whole 2 KB pages from a page boundary (Real Doom's screen clears wiped its texture records) |
 | `TDORT_OLD_VDL_BANDS=1` | display: a display list shows its first entry's buffer from the top, not the first entry that shows memory from the line it starts on (Real Doom's screen stayed black) |
@@ -1152,14 +1158,14 @@ Environment variables:
 | `TDORT_OLD_SAMPLETIME=1` | `SampleSystemTime` returns its two values in the old order |
 | `TDORT_CEL_TRACE=1` | log every cel drawn, each `DrawCels` target (bitmap, size, clip) and each clip change, to stderr |
 | `TDORT_CEL_CYCLES=0.5` | with `TDORT_OLD_CEL_TIMING=1`: CPU clocks lost per pixel the cel engine draws (0 = drawing is free) |
-| `TDORT_N_CLOCKS=2` | clocks per non-sequential memory access (default 2, from the datasheet; 1 = faster memory, games get more CPU) |
+| `TDORT_N_CLOCKS=3` | clocks per non-sequential memory access (default 3, from the hardware specification; 2 = as before December 2026, games get more CPU) |
 | `TDORT_CPI=2` | divides the clocks per frame (default 1); higher gives games less CPU per frame |
 | `TDORT_OLD_IO=1` | old I/O behaviour (timer `SendIO` sleeps the caller, `WaitIO` returns at once), as a fallback |
 | `TDORT_DEBUG_IO=1` | log deferred I/O completions and `AbortIO` |
 | `TDORT_CD_SPEED=5120` | disc read speed in bytes per frame for asynchronous reads (default 5120, a 2x drive; 0 = instant) |
 | `TDORT_CD_OPEN_BYTES=7680` | drive time of opening a file (default 2048 bytes plus `TDORT_CD_REQ_BYTES`: one directory block; 7680 with `TDORT_OLD_REQ_COST`) |
 | `TDORT_CD_SYNC=0` | synchronous disc reads (`DoIO`) finish at once instead of waiting for the drive |
-| `TDORT_OS_CYCLES=200` | CPU clocks charged for each OS call (default 200; 0 = OS calls are free) |
+| `TDORT_OS_CYCLES=200` | the same CPU clocks charged for every OS call, instead of each call's measured cost (0 = OS calls are free) |
 | `TDORT_OLD_BITMAP=1` | `CreateItem` of a bitmap makes a bare item, as before (fallback) |
 | `TDORT_DEBUG_DISPLAY=1` | log `DisplayScreen` and `DrawCels` targets |
 | `TDORT_DUMP_API=api.tsv` | write the table of implemented OS calls (for `api_coverage.py`) |
@@ -1943,6 +1949,20 @@ Fixes found by running games (each a difference from the real OS):
   240 times a second), the demo runs at 14 and 90% of pictures match. Lucienne's Quest,
   Icebreaker, Quarantine, Doom, Syndicate, Slayer and Out of This World compare as before
   (`TDORT_OLD_AUDIO_TIME=1`: as before).
+* Console speed: the reference emulator's CPU ran about 23% fast until its November 2026
+  versions, which also made the console's microsecond clock run 1.23 times slow (its OS sets
+  the clock by timing a loop at boot). Real Pinball's title menu, which waits 60 s, lasted
+  73 s on the old reference and 59.9 s on the corrected one; ours, 59.4 s, was right.
+  Against the corrected reference our own CPU was too fast, so: a non-sequential memory access
+  costs 3 clocks, not 2 (`TDORT_N_CLOCKS=2`: as before); each OS call costs what the console's
+  OS spends, not a flat 200 clocks (`TDORT_OLD_OS_COST=1`); reads from a disk stream cost the
+  copy and refill (`TDORT_OLD_STREAM_COST=1`) but the stream reads ahead while the game works
+  (`TDORT_OLD_STREAM_AHEAD=1`); and microsecond delays end at their exact time
+  (`TDORT_OLD_TIMER_ROUND=1`). Pictures matching with no buttons, against the corrected
+  reference: Wolfenstein 3D 70.7% to 96.6%, Doom 74.7% to 87.0%, Mazer 90.4% to 96.8%;
+  Lucienne's Quest, Slayer and Real Pinball as before; Slam 'n Jam 94.9% to 94.3%, Putt-Putt
+  Joins the Parade 100% to 99.2%, Quarantine 94.8% to 93.4%. Theme Park's intro film now runs
+  a steady 5 to 9% fast. Save states made before this load as before.
 * Save states: a disc stream whose file couldn't be opened again when a save was loaded made
   the game's next read crash (Need for Speed's track, from a save made on Windows and loaded in
   the Linux test build). Such a stream now reads nothing instead. The path is also looked up
