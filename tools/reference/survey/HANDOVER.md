@@ -47,8 +47,11 @@ bands more than 2 dB off and 4 s windows more than 3 dB off. Then dig with:
 
 - Scores are repeatable since `compare.py` gives the emulator a fixed random seed. Without it
   Mazer moved by 6 points from run to run.
-- Measured but not used: interrupts and OS upkeep take the console at least 5,000 clocks a frame.
-  Charging them gave Doom 1 point and nothing to five other games.
+- Judge timing changes with `insync.py`, not the percentage alone. `compare.py`'s score holds one
+  offset for the whole run, so a game in step but 0.1 s off in one scene loses points: Mazer,
+  Slam 'n Jam and Syndicate seemed to get worse with the library call costs and had not.
+- Discs over 400 MB: the owner splits them into 350 MB `.partN` files; join with `cat` and check
+  the size against the drive's listing.
 - To time OS calls on the console, patch a **copy** of the Opera sources (never the reference's
   own): note the cycle count at each user-mode SWI and again when the PC is back at its return
   address with the same stack pointer. That is where the table in `runtime.cpp` comes from.
@@ -92,7 +95,16 @@ Corrected reference:
 | Orbatak | n/a | Attract mode picks a random table; timing and both tables look right |
 | BioFury, Icebreaker II, OnSide Soccer | 100% | Only a still first screen without buttons. With presses all three reach play and draw correctly, but the presses land at different moments, so no score |
 
-Old ref (not re-run): Need for Speed, Gex, Super Street Fighter II Turbo, PO'ed, JumpGate.
+With `insync.py` (pictures in step when the offset may follow the game):
+
+| Game | In step | Notes |
+|---|---|---|
+| JumpGate, Flashback, Trip'd, Icebreaker, Putt-Putt Joins the Parade | 100% | |
+| Syndicate, Doom, Out of This World, Foes of Ali | 99.9% | Doom's demos gain 2.0 s in 140 s (open) |
+| Cannon Fodder 99.8%, Super Street Fighter II Turbo 99.7%, Lucienne's Quest 99.7% | | |
+| Gex 99.6%, Wolfenstein 3D 99.4%, PO'ed 98.3%, Mazer 98.1% | | PO'ed's old drift after 84 s is gone |
+| Slam 'n Jam '95 | 96.4% | Demo gains 2 s on the console between 57 s and 107 s (open) |
+| Need for Speed | n/a | Plays random car clips; logos, titles and timing line up |
 
 ## Open leads
 
