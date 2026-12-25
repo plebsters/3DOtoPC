@@ -161,6 +161,16 @@ static constexpr uint32_t kEvLosingFocus = 20, kEvQueueOverflow = 72;
 
 bool Portfolio::old_broker() { static const bool v = std::getenv("TDORT_OLD_BROKER") != nullptr; return v; }
 
+static bool old_lost_events() { static const bool v = std::getenv("TDORT_OLD_LOST_EVENTS") != nullptr; return v; }
+
+// Event messages sent to a listener that it hasn't replied to yet.
+int Portfolio::unanswered(const Listener& l) const {
+    int n = 0;
+    for (const auto& [msg, dest] : broker_dest_)
+        if (dest == l.port && std::find(broker_free_.begin(), broker_free_.end(), msg) == broker_free_.end()) ++n;
+    return n;
+}
+
 void Portfolio::broker_post(Listener& l, uint32_t pad, uint32_t pad2) {
     if (!item(l.port)) return;
     const uint32_t wants = l.trigger | l.capture;
@@ -206,14 +216,22 @@ void Portfolio::broker_post(Listener& l, uint32_t pad, uint32_t pad2) {
     // of the console. TDORT_OLD_FIRST_UPDATE=1: a new listener gets one at once.
     static const bool old_first = std::getenv("TDORT_OLD_FIRST_UPDATE") != nullptr;
     const bool upd = pad != last_pad_ || (old_first && l.fresh);
-    const bool trig = (mask & ev_bit(kEvControlArrived)) || ((mask & ev_bit(kEvControlPressed)) && pressed) ||
+    // Events were dropped because the listener's queue was full: as soon as it
+    // has room again the broker sends "event queue overflow" and an update
+    // frame with the buttons as they are now, without waiting for the pad to
+    // change. Wolfenstein 3D doesn't read the pad while it loads; a release
+    // dropped then left the button held for the game until the next press, and
+    // it went straight through its Select Scenario menu.
+    // TDORT_OLD_LOST_EVENTS=1: told at the pad's next change.
+    const bool recover = l.lost && !old_broker() && !old_lost_events() && unanswered(l) < int(l.queue_max);
+    const bool trig = recover || (mask & ev_bit(kEvControlArrived)) || ((mask & ev_bit(kEvControlPressed)) && pressed) ||
                       ((mask & ev_bit(kEvControlReleased)) && released) ||
                       ((mask & ev_bit(kEvControlUpdate)) && upd);
     if (trig || focus_news) {
     if (wants & ev_bit(kEvControlArrived)) events.push_back(kEvControlArrived);
     if ((wants & ev_bit(kEvControlPressed)) && pressed) events.push_back(kEvControlPressed);
     if ((wants & ev_bit(kEvControlReleased)) && released) events.push_back(kEvControlReleased);
-    if ((wants & ev_bit(kEvControlUpdate)) && upd) events.push_back(kEvControlUpdate);
+    if (recover || ((wants & ev_bit(kEvControlUpdate)) && upd)) events.push_back(kEvControlUpdate);
     }
     // Buttons already held when the listener starts are left out of its
     // update frames until they are let go: the console's broker only reports
@@ -251,16 +269,16 @@ void Portfolio::broker_post(Listener& l, uint32_t pad, uint32_t pad2) {
     // while its front end runs) keeps at most 4 unread events; the rest are
     // dropped for it alone. Otherwise it took the whole pool, and the front
     // end's own listener got no input at the Game Setup screen.
-    int outstanding = 0;
-    for (auto& [msg, dest] : broker_dest_)
-        if (dest == l.port && std::find(broker_free_.begin(), broker_free_.end(), msg) == broker_free_.end()) ++outstanding;
+    const int outstanding = unanswered(l);
     // As the broker: at most the listener's queue limit of unanswered
     // messages; past it events are dropped, and the next message it gets
     // starts with "event queue overflow". (TDORT_OLD_BROKER=1: 4, silently.)
     if (old_broker()) { if (outstanding >= 4) return; }
     else {
         if (outstanding >= int(l.queue_max)) { l.lost = true; return; }
-        if (l.lost) { events.insert(events.begin(), kEvQueueOverflow); l.lost = false; }
+        // (pods goes along: left as it was, the last event of the message had no
+        // pad number and the game skipped it, the button state it needed.)
+        if (l.lost) { events.insert(events.begin(), kEvQueueOverflow); pods.insert(old_lost_events() ? pods.end() : pods.begin(), uint8_t(0)); l.lost = false; }
     }
 
     // Message + buffer from the pool: 8 in flight per listener at most.

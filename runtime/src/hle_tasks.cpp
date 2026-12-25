@@ -278,6 +278,20 @@ void Portfolio::delete_task_items(const HleTask& t) {
         delete_item(n);
     }
     if (!doomed.empty()) rt.log("deleted %zu items owned by task %d", doomed.size(), t.item);
+    // Closing a task takes the kernel time, with nothing else running: it frees
+    // the items one at a time and searches the task's whole item list for each
+    // (about 2,050 clocks an item and 8 for each item squared, plus 15,000;
+    // timed on the reference emulator with lists of 6 to 270 items). When
+    // Wolfenstein 3D's logo film is skipped, its streaming thread leaves 267
+    // items and the console stands still for 5.5 frames; closed at once here,
+    // the game listened to the pad again too soon, still got the release of
+    // the button that skipped the film, and lost the next press.
+    // TDORT_OLD_EXIT_COST=1: a task closes at once.
+    static const bool old_exit = std::getenv("TDORT_OLD_EXIT_COST") != nullptr;
+    if (c.real_timing && !old_exit) {
+        const uint64_t n = std::min<uint64_t>(doomed.size(), 1000);
+        c.cycles += 15000 + 2050 * n + 8 * n * n;
+    }
 }
 
 void Portfolio::wake_tasks() {

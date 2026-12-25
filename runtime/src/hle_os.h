@@ -402,6 +402,7 @@ private:   // programs we could not run, "exiting" soon
     bool    broker_receive(HleItem& msg, uint32_t data, uint32_t size);   // game -> broker
     void    access_receive(HleItem& msg, uint32_t data, uint32_t size);   // game -> Access (dialogs)
     void    broker_post(Listener& l, uint32_t pad, uint32_t pad2);
+    int     unanswered(const Listener& l) const;                    // event messages it hasn't replied to
     static bool old_broker();      // TDORT_OLD_BROKER
     bool    blocking_port(int32_t port) const;    // something can still arrive here
     uint32_t listener_signals() const;

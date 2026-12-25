@@ -1029,6 +1029,7 @@ Environment variables:
 | `TDORT_OLD_TURNED_FILL=1` | each texel of a cel turned a quarter is drawn row by row with both ends of each span, as before, instead of as an upright rectangle |
 | `TDORT_OLD_OPEN_BLOCK=1` | opening a file returns at once, as before, instead of waiting for disc reads already queued on the drive |
 | `TDORT_OLD_INS_LOAD=1` | loading an instrument (LoadInstrument, LoadInsTemplate) costs no disc time, as before |
+| `TDORT_OLD_LOST_EVENTS=1` | a listener whose queue was full is told the buttons' state at the pad's next change, not as soon as it has room, and the last event of that message has no pad number (Wolfenstein 3D saw a button as held and skipped a menu) |
 | `TDORT_OLD_FIRST_UPDATE=1` | a new event listener gets a "control button update" at once, as before, instead of at the pad's first change |
 | `TDORT_OLD_QUICK_SENDIO=1` | SendIO with IO_QUICK on a disc read makes the sender sleep until the read ends, as before, instead of letting it run in the background |
 | `TDORT_OLD_SAMPLE_BITS=1` | fixedstereosample and the other "...sample" players read data in the sample's own format, as before (a 1-channel buffer then played twice as long) |
@@ -1115,6 +1116,7 @@ Environment variables:
 | `TDORT_OLD_OS_COST=1` | timing: every OS call costs 200 clocks, not what the console's OS spends on it (Wolfenstein, Doom and Theme Park ran ahead of the console) |
 | `TDORT_FRAME_CLOCKS=5000` | timing: CPU clocks the console's OS uses each frame for interrupts and upkeep (0 = none, as before) |
 | `TDORT_OLD_TIMER_WAKE=1` | timer: a task wakes from a microsecond delay at once, not 2,000 clocks later (Doom's demos ran ahead of the console) |
+| `TDORT_OLD_EXIT_COST=1` | timing: a task that ends is closed at once, not in the time the console takes to free its items (Wolfenstein 3D lost a press after its logo film was skipped) |
 | `TDORT_OLD_STREAM_COST=1` | timing: reading from a disk stream costs 200 clocks, not the copy and refill work (Theme Park's intro film) |
 | `TDORT_OLD_STREAM_AHEAD=1` | disc: a disk stream reads nothing ahead, so each read waits for all its bytes (Theme Park's intro film loaded each picture in 33 ms, the console in 12 to 18) |
 | `TDORT_OLD_TIMER_ROUND=1` | timer: a microsecond delay is rounded to whole frames, not ended at its exact time (Theme Park's intro film ran slow in some scenes and fast in others) |
@@ -1987,6 +1989,17 @@ Fixes found by running games (each a difference from the real OS):
   console instead of 3.3 s, and Syndicate's intro 1.2 s instead of 2.4 s; Bust-A-Move's demo gains 1.3 s
   in its first minute instead of 2.4 s. Across
   20 games the share of pictures in step with the console changed by 0.3 points or less.
+* Wolfenstein 3D: in a batch test with button presses it left the console's path in the menus
+  (41.9% of pictures matching). Two causes. A game that doesn't read the pad for a while (here
+  while it loads) can have at most 3 unread button messages; the rest are dropped, and the
+  console then sends the buttons' current state as soon as there is room. Ours waited for the
+  next button change, and that message's last event carried no pad number, so games ignored it:
+  a released button stayed held for the game, which went through its Select Scenario menu
+  (`TDORT_OLD_LOST_EVENTS=1`: as before). And closing a task now takes the time the console
+  spends freeing its items one by one, 5.5 frames for the film's streaming thread with 267 of
+  them (`TDORT_OLD_EXIT_COST=1`: at once, as before). The same test now matches 91.9%; Doom,
+  Mazer, Gex, Super Street Fighter II Turbo, Slam 'n Jam and Putt-Putt Joins the Parade score
+  within a point of before.
 * Comparing with the console: the emulator seeds its random numbers from the clock, so a game
   that uses them scored differently on each run (Mazer by 6 points). `compare.py` now gives it a
   fixed seed (`COMPARE_SEED=random`: as before).
