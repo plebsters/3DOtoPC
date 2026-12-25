@@ -196,3 +196,7 @@ What it found is written up at `old_dsp_blocks()` in `runtime/src/audio.cpp`. Tw
 know when writing probes: the reference BIOS has no `GetAudioFrameCount` or `SampleSystemTime`
 (calling them ends the task), so time is a counted loop and the analysis measures it from the
 markers; and stopping and starting an instrument doesn't clear its DSP state.
+
+## Surveying many games
+
+`survey/` holds the scripts for converting a disc and comparing it with no buttons pressed in one step, the tools for digging into the differences, and `survey/HANDOVER.md`: what has been surveyed, the leads still open, and how to set up in a new session.
