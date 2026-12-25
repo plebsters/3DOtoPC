@@ -290,6 +290,7 @@ private:
     bool     disc_can_wait() const;                                  // disc reads may put the task to sleep
     uint64_t cd_resume_from(uint64_t now, uint32_t cd_bpf);         // where the task's next disc request may start
     void     ins_load_wait();                                        // an instrument's .dsp read from the disc (after setting r0)                                        // an open waits for the drive's queued reads (after setting r0)
+    void     set_duck_level(int32_t ins, const std::string& name);   // from the player's own .dsp file
     void     sport_sync_wait();                                      // DoIO on SPORT: sleep to the next vertical blank                                         // drive time to find a file and get to it
     uint32_t last_load_bytes_ = 0;
     uint32_t sport_blank_ = ~0u;                      // the frame whose vertical blank a SPORT transfer has used

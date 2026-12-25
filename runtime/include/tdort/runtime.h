@@ -52,7 +52,7 @@ extern "C" const uint32_t    tdort_module_count;
 // Host side of an HLE call. Arguments in r0-r3 (+stack), result in r0.
 using HleFn = std::function<void(Cpu*)>;
 
-struct HleEntry { std::string name; HleFn fn; uint64_t calls = 0; bool stub = false; };
+struct HleEntry { std::string name; HleFn fn; uint64_t calls = 0; bool stub = false; uint32_t clocks = 0; };   // clocks: what the call costs (0: the flat cost)
 
 struct Platform;   // platform.h
 struct AifImage;   // aif.h

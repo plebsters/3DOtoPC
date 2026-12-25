@@ -164,6 +164,29 @@ void Portfolio::load_vpp_tables(int32_t ins, const std::string& name) {
     }
 }
 
+// The usual adpcmduck22s.dsp (Gex, and the copy on most discs) has an
+// Amplitude knob and plays at half level. Quarantine's disc carries another
+// build of it, without that knob, that plays at half of that again: its intro
+// film was a steady 6.0 dB too loud in every band below 6 kHz. The disc's own
+// file tells which it is. TDORT_OLD_DUCK_BUILD=1: both at half level.
+void Portfolio::set_duck_level(int32_t ins, const std::string& name) {
+    static const bool old = std::getenv("TDORT_OLD_DUCK_BUILD") != nullptr;
+    Audio::Instrument* ai = rt.audio->instrument(ins);
+    if (old || !ai) return;
+    std::string host, norm; bool dir = false;
+    for (const std::string& t : {name, "$audio/dsp/" + name, "/remote/System/Audio/dsp/" + name}) {
+        if (!resolve(t, host, norm, dir) || dir) continue;
+        std::ifstream f(host, std::ios::binary);
+        const std::string d((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        if (d.compare(0, 4, "FORM") != 0 || d.find("DNMS") == std::string::npos) continue;
+        if (d.find("Amplitude") == std::string::npos) {
+            ai->duck_level = 0.25f;
+            rt.log("%s: the build without an Amplitude knob, a quarter level", name.c_str());
+        }
+        return;
+    }
+}
+
 int32_t Portfolio::audio_instrument(int32_t tmpl) {
     auto it = templates_.find(tmpl);
     if (it == templates_.end()) return kErrAudioBadItem;
@@ -171,6 +194,7 @@ int32_t Portfolio::audio_instrument(int32_t tmpl) {
     rt.audio->add_instrument(ins, it->second);
     if (auto tp = template_patch_.find(tmpl); tp != template_patch_.end()) rt.audio->set_patch(ins, tp->second);
     if (Audio::Instrument* ai = rt.audio->instrument(ins); ai && ai->vpp) load_vpp_tables(ins, it->second);
+    if (Audio::Instrument* ai = rt.audio->instrument(ins); ai && ai->data_duck) set_duck_level(ins, it->second);
     ins_template_[ins] = tmpl;
     // Samples and envelopes attached to the template come with each instrument.
     if (auto ta = template_attach_.find(tmpl); ta != template_attach_.end())

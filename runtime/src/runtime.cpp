@@ -1095,8 +1095,27 @@ void Runtime::register_swi(uint32_t number, std::string name, HleFn fn, bool stu
     swis_[number] = HleEntry{std::move(name), std::move(fn), 0, stub};
 }
 
+// What a folio call that doesn't enter the kernel costs, from the jump to the
+// return, timed as in os_call_clocks over eight games. Bust-A-Move's demo maps
+// 20 cels a picture (MapCel), and at 200 clocks each ran 10% fast; at the same
+// flat cost, Wolfenstein's million and a half item lookups and CyberDillo's
+// reads of the audio clock cost twice to six times too much.
+static uint32_t library_call_clocks(const std::string& name) {
+    static const std::map<std::string, uint32_t> t = {
+        {"kernel[-2]", 32}, {"kernel[-4]", 32}, {"kernel[-6]", 32}, {"kernel[-7]", 2300}, {"kernel[-8]", 1200},
+        {"kernel[-12]", 96}, {"kernel[-13]", 64}, {"kernel[-14]", 64}, {"kernel[-15]", 128}, {"kernel[-16]", 128},
+        {"Graphics[-1]", 896}, {"Graphics[-15]", 448}, {"Graphics[-20]", 480}, {"Graphics[-22]", 2048},
+        {"Graphics[-28]", 416}, {"Graphics[-29]", 416}, {"Graphics[-40]", 1312},
+        {"audio[-36]", 5000}, {"audio[-37]", 6000}, {"audio[-42]", 32},
+        {"Operamath[-2]", 48}, {"Operamath[-3]", 80}, {"Operamath[-5]", 96}, {"Operamath[-8]", 96},
+    };
+    const auto it = t.find(name);
+    return it == t.end() ? 0 : it->second;
+}
+
 uint32_t Runtime::register_trap(std::string name, HleFn fn, bool stub) {
-    traps_.push_back(HleEntry{std::move(name), std::move(fn), 0, stub});
+    const uint32_t clocks = library_call_clocks(name);
+    traps_.push_back(HleEntry{std::move(name), std::move(fn), 0, stub, clocks});
     return kTrapBase + uint32_t(traps_.size() - 1) * 4;
 }
 
@@ -1156,11 +1175,12 @@ static void watch_check(Runtime& rt, const char* what) {
 // clocks each a picture took 71 ms, where the console takes about 79.
 // TDORT_OLD_OS_COST=1: every call costs the same. TDORT_OS_CYCLES=<clocks>
 // sets that flat cost for all of them (0 = free).
-static uint32_t os_call_clocks(uint32_t swi = 0) {
+static uint32_t os_call_clocks(uint32_t swi, uint32_t library = 0) {
     static const char* const flat_env = std::getenv("TDORT_OS_CYCLES");
     static const uint32_t flat = flat_env ? uint32_t(std::strtoul(flat_env, nullptr, 10)) : 200u;
     static const bool one_cost = flat_env || std::getenv("TDORT_OLD_OS_COST") != nullptr;
     if (one_cost) return flat;
+    if (library) return library;
     switch (swi) {
     case 0x10000: return 3400;   // CreateSizedItem (an IOReq: 2600 and up)
     case 0x10002: return 450;    // SendSignal
@@ -1234,8 +1254,8 @@ bool Runtime::handle_swi(uint32_t comment, uint32_t pc) {
 
 void Runtime::handle_trap(uint32_t addr) {
     ++stats.hle_calls;
-    if (cpu.real_timing) cpu.cycles += os_call_clocks();
     uint32_t idx = (addr - kTrapBase) / 4;
+    if (cpu.real_timing) cpu.cycles += os_call_clocks(0, idx < traps_.size() ? traps_[idx].clocks : 0);
     watch_check(*this, idx < traps_.size() ? traps_[idx].name.c_str() : "trap");
     const uint32_t ret = cpu.r[14];
     cpu.r[15] = ret;             // default: behave like a function that returns

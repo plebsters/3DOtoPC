@@ -84,6 +84,7 @@ public:
         // 8-bit PCM, "...16" 16-bit, the dcsqxd players SDX2, adpcm ADP4.
         int      data_bits = 0;             // 0 = as the sample says
         bool     data_sdx2 = false, data_adp4 = false, data_duck = false;
+        float    duck_level = 0.5f;    // a duck movie player's output level (set_duck_level)
         bool     mono = false;              // a "...mono..." player: reads one channel whatever the sample says
         int      inputs = 0;
         // Math (multiply.dsp, timesplus.dsp, subtract.dsp, add.dsp): Output from the

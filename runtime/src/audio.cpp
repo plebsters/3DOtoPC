@@ -777,7 +777,7 @@ void Audio::eval(int32_t id, Instrument& in) {
                 // 6 kHz, with the pictures in step. TDORT_OLD_DUCK_LEVEL=1:
                 // full level, as before.
                 static const bool old_duck_level = std::getenv("TDORT_OLD_DUCK_LEVEL") != nullptr;
-                if (!old_duck_level) { l *= 0.5f; r *= 0.5f; }
+                if (!old_duck_level) { l *= in.duck_level; r *= in.duck_level; }
                 // Movie sound never resets its sample values, so any seam in the
                 // streamed data (playback briefly out of step with the movie
                 // player) leaves a lasting offset. A one-pole high-pass (about

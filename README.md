@@ -413,8 +413,10 @@ Drop the same game again and the code it had to interpret is recompiled (`interp
   (`TDORT_N_CLOCKS`), so it can be tuned without converting the game again.
   A non-sequential access costs 3 clocks, from the Opera hardware specification. Each OS
   call costs what the console's OS spends on it, timed on the reference emulator over six
-  games (SendIO about 1,000 clocks, CreateItem 3,400, DeleteItem 2,300); calls not in that
-  table cost 200 (`TDORT_OS_CYCLES` sets one cost for all). Disc reads move about 300 KB a second, as a
+  games (SendIO about 1,000 clocks, CreateItem 3,400, DeleteItem 2,300), and so do the folio
+  calls that don't enter the kernel (MapCel 896, DisplayScreen 1,312, an item lookup 96, reading
+  the audio clock 32); calls not in those tables cost 200 (`TDORT_OS_CYCLES` sets one cost for
+  all). Disc reads move about 300 KB a second, as a
   2x drive does: an asynchronous read finishes when the drive would be done, and a
   synchronous one (`DoIO`) makes its task wait for the drive. Several small reads can
   finish in the same frame. SPORT copies (VRAM fills and page copies) finish at the
@@ -1102,6 +1104,7 @@ Environment variables:
 | `TDORT_OLD_PATCH_FILES=1` | sound: only `.pch` files are read as patches, not a game's own `.dsp` files that carry a patch description (Blade Force's helicopter silent) |
 | `TDORT_OLD_PATCH_BLOCKS=1` | sound: a patch's `timesplus` block passes its input through, `rednoise` plays plain noise and `_lfo` oscillators run at full speed without a pulse width (Blade Force's helicopter silent) |
 | `TDORT_OLD_DUCK_LEVEL=1` | sound: movie sound played by the duck players (`adpcmduck22S.dsp`) at full level, not half (Gex's opening films 6 dB too loud) |
+| `TDORT_OLD_DUCK_BUILD=1` | sound: every build of the duck movie player plays at half level, also the one without an `Amplitude` knob (Quarantine's intro film 6 dB too loud) |
 | `TDORT_OLD_DUCK_CONTROL=1` | sound: a duck movie player plays whatever its `PlayControl` knob says, not only at 1 (Gex played the end of its first film again while loading the next film's player) |
 | `TDORT_OLD_SCREEN_BYPASS=1` | display: pixels with bit 15 skip colours set with `SetScreenColor(s)` (Gex's title stayed half lit in black and pale blue when it faded to black) |
 | `TDORT_OLD_MARIA=1` | cel engine: a cel with the MARIA flag (CCB bit 12) fills each source pixel's whole area when scaled up, not only its first pixel (Alone in the Dark's credits swelled into brown blocks instead of dissolving into dots) |
@@ -1963,6 +1966,21 @@ Fixes found by running games (each a difference from the real OS):
   Lucienne's Quest, Slayer and Real Pinball as before; Slam 'n Jam 94.9% to 94.3%, Putt-Putt
   Joins the Parade 100% to 99.2%, Quarantine 94.8% to 93.4%. Theme Park's intro film now runs
   a steady 5 to 9% fast. Save states made before this load as before.
+* Quarantine: its intro film's sound was a steady 6 dB too loud below 6 kHz. Its disc carries
+  another build of the movie player `adpcmduck22s.dsp` than the other discs do, without an
+  `Amplitude` knob, which plays at half the usual one's level. The runtime now tells the two
+  apart from the disc's own file, and the film matches the emulator to 0.5 dB up to 4 kHz
+  (`TDORT_OLD_DUCK_BUILD=1`: as before).
+* Bust-A-Move: its how-to-play demo ran about 10% fast. It maps 20 cels a picture, and calls
+  that don't enter the kernel all cost 200 clocks; each now costs what the console spends, more
+  for some (MapCel 896) and less for others (reading the audio clock 32). Pictures matching:
+  76.6% to 92.5%. Mazer went from 96.8% to 93.8% and Slam 'n Jam from 94.3% to 92.7%,
+  Syndicate from 96.0% to 93.9%; Doom,
+  Wolfenstein 3D, Lucienne's Quest and Putt-Putt Joins the Parade moved by 0.4 points or less
+  (`TDORT_OLD_OS_COST=1`: one cost for every call, kernel calls too).
+* Comparing with the console: the emulator seeds its random numbers from the clock, so a game
+  that uses them scored differently on each run (Mazer by 6 points). `compare.py` now gives it a
+  fixed seed (`COMPARE_SEED=random`: as before).
 * Save states: a disc stream whose file couldn't be opened again when a save was loaded made
   the game's next read crash (Need for Speed's track, from a save made on Windows and loaded in
   the Linux test build). Such a stream now reads nothing instead. The path is also looked up
