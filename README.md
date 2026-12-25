@@ -1100,7 +1100,7 @@ Environment variables:
 | `TDORT_OLD_PATCH_LINKS=1` | sound: a patch's links that name the block's output (`connect Filter output to Output`), an add block's inputs and knob values above 32767 are read as before (Shockwave 2's cockpit start-up sweep and its A and C button sounds were silent) |
 | `TDORT_OLD_TEMPLATE_NAME=1` | sound: an instrument made from an image in memory without a name is "custom" and passes its input through, instead of taking the name stored in the image (Road Rash's race music was silent) |
 | `TDORT_OLD_PATCH_SAMPLER=1` | sound: a sample player inside a patch makes no sound, as before (Road Rash's guitar and bass notes) |
-| `TDORT_OLD_FREQUENCY_UNITS=1` | sound: `AF_TAG_FREQUENCY` is put in a sample player's Frequency knob as it is, not converted from its documented units (Real Pinball's effects an octave low) |
+| `TDORT_OLD_FREQUENCY_DOUBLED=1` | sound: a sample player's `AF_TAG_FREQUENCY` is doubled for the players whose recorded speed is 0x8000, as before (Slam 'n Jam's crowd and court sounds and Real Pinball's effects an octave high and thin) |
 | `TDORT_OLD_ADPCM_FIFOS=1` | sound: `adpcmst2` and `adpcmstereo` play their two streams as one, both on both speakers, not stream 0 on the left and stream 1 on the right (Real Doom's level music dead centre and 3 dB too loud) |
 | `TDORT_OLD_PATCH_FILES=1` | sound: only `.pch` files are read as patches, not a game's own `.dsp` files that carry a patch description (Blade Force's helicopter silent) |
 | `TDORT_OLD_PATCH_BLOCKS=1` | sound: a patch's `timesplus` block passes its input through, `rednoise` plays plain noise and `_lfo` oscillators run at full speed without a pulse width (Blade Force's helicopter silent) |
@@ -1862,14 +1862,16 @@ Fixes found by running games (each a difference from the real OS):
   whose range is wider than 16 bits (the patch's Frequency, default 33000) keeps its value. Found
   by an audit that lists every instrument each game creates (`TDORT_AUDIO_LIST=1`); in the other
   13 games tested every instrument is one the runtime plays.
-* Real Pinball: its effects played an octave low and 5 dB too loud. It starts them with
-  `AF_TAG_FREQUENCY` 8192, a value in the documented units (0x4000 = one sample per output
-  frame): its 22 kHz effects at their own speed. The runtime put it in the Frequency knob as it
-  is, and `sampler.dsp` takes 0x8000 there for that speed (its knob's default; Shock Wave sets
-  the knob raw and matches the console that way), so they played at half speed. The tag is
-  converted now; the effects' balance of low and high matches the console's to 1 dB
-  (`TDORT_OLD_FREQUENCY_UNITS=1`: as before). Found by comparing eight games against the
-  emulator over a few minutes of play each; the others are unchanged by it.
+* Slam 'n Jam '95's crowd and court sounds and Real Pinball's effects played an octave high and
+  thin. Both games start them through `sampler.dsp` with `AF_TAG_FREQUENCY` (0x4000, 0x2000 and
+  so on; 8192). The runtime doubled that value for players whose recorded speed is 0x8000, a rule
+  made for Real Pinball from a comparison that wasn't in step. Each instrument file says how its
+  knob's value is converted, and every sample player's, on all 26 discs checked, says not at all,
+  so the value now goes in as it is, like `AF_TAG_RATE`'s (`TDORT_OLD_FREQUENCY_DOUBLED=1`:
+  doubled). Slam 'n Jam's demo, 40-120 Hz: 5.2 dB down before, 0.5 now, and 150-800 Hz from 2.7
+  dB up to level; Real Pinball's Demonstration, in step throughout, was up to 11 dB out and is
+  within 0.5 dB in nearly every band. Super Street Fighter II Turbo's fight sounds and one of
+  Gex's come closer too; 22 other games are unchanged.
 * Real Doom: its level music was dead centre and 3 dB louder than on the console. It plays it
   through `adpcmst2.dsp`, which decodes two ADPCM streams, `InFIFO0` for the left speaker and
   `InFIFO1` for the right, and the game feeds it two chains of buffers, one per stream. The
