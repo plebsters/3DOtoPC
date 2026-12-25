@@ -98,6 +98,8 @@ public:
         uint64_t c_amp_ver = ~0ull, c_freq_ver = ~0ull;
         int8_t   wave = -1;                     // oscillator shape from the template name (-1: not yet known)
         double   env = 0;                       // envelope.dsp: current level
+        bool     env_game = false;              // envelope.dsp: the game set Env.request in this envelope segment
+        int      env_seg = -1;                  // envelope.dsp: the attached envelope's segment
         float    dc_in[2] = {0, 0}, dc_out[2] = {0, 0};   // DC blocker (movie players)
         enum class St { Stopped, Started, Released } st = St::Stopped;
         bool     paused = false;
@@ -204,6 +206,7 @@ private:
     void  attachment_ended(int32_t id, Attachment& a, Instrument& in);
     void  vpp_run(Instrument& in);
     float envelope_gain(Instrument& in);
+    double envelope_gain_value_ = 0;      // the last envelope_gain, as a level
     float patch_run(Instrument& in);
     float patch_block(Instrument& in, int b, int depth);
     bool  has_active_envelope(const Instrument& in) const;

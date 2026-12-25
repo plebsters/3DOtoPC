@@ -244,6 +244,7 @@ void Audio::set_knob(int32_t ins, const std::string& k, int32_t value) {
     if (Instrument* in = instrument(ins)) {
         in->knobs[k] = value;
         knobs_changed(*in);
+        if (in->kind == Kind::Envelope && (k == "Env.request" || k == "Request")) in->env_game = true;
         if (k == "Frequency" || k == "Rate") in->pitch_step = -1;   // an explicit rate overrides note tags
     }
 }
@@ -263,6 +264,7 @@ void Audio::start(int32_t id, int32_t amplitude, int32_t rate, int32_t pitch, in
     if (!in) return;
     in->st = Instrument::St::Started;
     in->paused = false;
+    in->env_game = false; in->env_seg = -1;   // the envelope sets the level again from its first point
     in->phase = 0;
     if (in->kind == Kind::Patch && in->patch && !old_dsp_blocks()) {
         // Starting an instrument does not clear the DSP's working memory: on
@@ -653,15 +655,18 @@ float Audio::envelope_gain(Instrument& in) {
         else if (!held && e.sus_end >= 0 && e.sus_end < int(e.points.size()) && t < e.points[size_t(e.sus_end)].second)
             a.env_ms = t = e.points[size_t(e.sus_end)].second; // released: continue from it
         float v = float(e.points.back().first);
+        int seg = int(e.points.size());
         for (size_t i = 0; i + 1 < e.points.size(); ++i) {
             const auto& p0 = e.points[i]; const auto& p1 = e.points[i + 1];
             if (t >= p0.second && t <= p1.second) {
+                seg = int(i);
                 const double span = std::max(1, p1.second - p0.second);
                 v = float(p0.first + (p1.first - p0.first) * (t - p0.second) / span);
                 break;
             }
         }
-        if (t < e.points.front().second) v = float(e.points.front().first);
+        if (t < e.points.front().second) { v = float(e.points.front().first); seg = -2; }
+        if (in.kind == Kind::Envelope) in.env_seg = seg;
         g *= std::clamp(v / 32767.0f, 0.0f, 1.0f);
         a.env_ms += 1000.0 / kRate;
         // Past the last point and not holding at a sustain point: the
@@ -670,6 +675,7 @@ float Audio::envelope_gain(Instrument& in) {
         const bool holding = held && e.sus_end >= 0 && e.sus_end < int(e.points.size());
         if (!holding && t >= e.points.back().second) attachment_ended(aid, a, in);
     }
+    envelope_gain_value_ = g * 32767.0;
     return g;
 }
 
@@ -812,8 +818,27 @@ void Audio::eval(int32_t id, Instrument& in) {
         // envelope.dsp with an envelope attached: the output follows the
         // envelope over time. Otherwise the level moves toward Env.request
         // by Env.incr per frame (0 = at once); the output is that level.
-        if (running && has_active_envelope(in)) {
+        // The audio folio plays an attached envelope by setting the
+        // instrument's Env.request (and Env.incr) at each of its points; a
+        // value the game sets itself holds until the next point. Lucienne's
+        // Quest fades its music in with an envelope that stops at 16384
+        // (its sustain point), then raises Env.request to 24576 itself; held
+        // at the envelope's level, the music played 3.5 dB below the console.
+        // TDORT_OLD_ENV_REQUEST=1: the envelope's level, whatever the game sets.
+        static const bool old_env_request = std::getenv("TDORT_OLD_ENV_REQUEST") != nullptr;
+        if (running && has_active_envelope(in) && (!in.env_game || old_env_request)) {
             in.env = envelope_gain(in) * 32767.0;
+            l = r = float(in.env / 32767.0);
+        } else if (running && has_active_envelope(in)) {
+            const int seg = in.env_seg;
+            const double from = in.env;
+            envelope_gain(in);                     // its time goes on
+            if (in.env_seg != seg) { in.env_game = false; in.env = envelope_gain_value_; }
+            else {
+                const double target = knob(in, "Env.request", knob(in, "Request", 0x7FFF));
+                const double incr = std::max(0, knob(in, "Env.incr", knob(in, "Incr", 0)));
+                in.env = (incr <= 0 || std::fabs(target - from) <= incr) ? target : from + (target > from ? incr : -incr);
+            }
             l = r = float(in.env / 32767.0);
         } else if (running) {
             const double target = knob(in, "Env.request", knob(in, "Request", 0x7FFF));
