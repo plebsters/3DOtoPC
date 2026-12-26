@@ -147,7 +147,14 @@ std::vector<uint32_t> Portfolio::parse_vdl_clut(uint32_t vdl, uint32_t words) {
     constexpr int kLines = Gfx::kHeight;
     uint32_t cur[32];
     for (uint32_t i = 0; i < 32; ++i) { const uint32_t l = (i << 3) | (i >> 2); cur[i] = (l << 16) | (l << 8) | l; }
-    std::vector<uint32_t> t(size_t(kLines) * 32);
+    // After the 32 colours of each line: the line's background colour, what a
+    // 0 pixel shows (top byte 0xE0 in the list; bit 31 here: given).
+    // National/Panasonic Collection's pictures have one for each line; left
+    // out, their gold backgrounds were full of black specks.
+    // TDORT_OLD_VDL_BACKGROUND=1: left out.
+    static const bool old_bg = std::getenv("TDORT_OLD_VDL_BACKGROUND") != nullptr;
+    std::vector<uint32_t> t(size_t(kLines) * 33);
+    uint32_t back = 0;
     bool custom = false;
     // Whether bit 15 of a pixel skips the colour table. On (as before) until
     // a display control word in the list says otherwise: Real Doom's list
@@ -176,6 +183,7 @@ std::vector<uint32_t> Portfolio::parse_vdl_clut(uint32_t vdl, uint32_t words) {
                 if (!colors_only) { bypass = (w >> 25) & 1; colors_only = (w >> 1) & 1; }
                 continue;
             }
+            if ((w >> 24) == 0xE0 && !old_bg) { back = 0x80000000u | (w & 0xFFFFFFu); if (w & 0xFFFFFFu) custom = true; }
             if (w & 0x80000000u) continue;
             const uint32_t pen = (w >> 24) & 31, sel = (w >> 29) & 3;
             const uint32_t mask = sel == 0 ? 0xFFFFFFu : sel == 1 ? 0xFFu : sel == 2 ? 0xFF00u : 0xFF0000u;
@@ -190,6 +198,7 @@ std::vector<uint32_t> Portfolio::parse_vdl_clut(uint32_t vdl, uint32_t words) {
         if (count == 0) count = 1;
         for (int k = 0; k < count && line < kLines; ++k, ++line) {
             std::copy(cur, cur + 32, &t[size_t(line) * 32]);
+            t[size_t(kLines) * 32 + size_t(line)] = back;
             if (!bypass) t[size_t(line) * 32] |= 0x80000000u;   // Gfx: no bypass on this line
         }
         if (next_addr == 0 || next_addr == e || (words && next_addr >= end + 0x400)) break;
@@ -197,6 +206,7 @@ std::vector<uint32_t> Portfolio::parse_vdl_clut(uint32_t vdl, uint32_t words) {
     }
     for (; line < kLines; ++line) {
         std::copy(cur, cur + 32, &t[size_t(line) * 32]);
+        t[size_t(kLines) * 32 + size_t(line)] = back;
         if (!bypass) t[size_t(line) * 32] |= 0x80000000u;
     }
     if (!custom) return {};

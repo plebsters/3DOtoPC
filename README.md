@@ -1032,8 +1032,11 @@ Environment variables:
 | `TDORT_OLD_PORT_SIGNAL=1` | tasks: a message port's signal stays set after WaitPort or WaitIO slept until its message came (Winning Post's music faded out as soon as it started) |
 | `TDORT_OLD_ENV_COPY=1` | sound: an envelope's points are copied when it is made, not read when it starts (Lucienne's Quest: most of the game's music silent) |
 | `TDORT_OLD_LOOP_RATIO=1` | sound: a compressed sample's loop points are placed without its compression ratio (Yamada Kamachi Bijutsukan's music played once and stopped) |
+| `TDORT_OLD_SAMPLE_INFO=1` | sound: a compressed sample reports a width of 1 byte, and a scanned file only the length scanned (Star Control II: no music after its opening film) |
+| `TDORT_OLD_SCAVENGE=1` | sound: ScavengeInstrument makes a new instrument instead of naming one to take over (Dragon Tycoon Edge's MIDI music stops) |
 | `TDORT_OLD_LOOP_END=1` | sound: a loop that ends at an odd last byte of an 8-bit sample played as 16-bit is dropped (Paddock Note '95's race music stops) |
 | `TDORT_OLD_ZERO_FRAMES=1` | sound: a sound file that says it has 0 frames is silent (MegaRace's effects) |
+| `TDORT_OLD_VDL_BACKGROUND=1` | display: a display list's background colours are left out (National/Panasonic Collection: black specks in the gold backgrounds) |
 | `TDORT_OLD_VDL_LINES=1` | display: only the first 64 entries of a display list are read, in line pairs (Virtuoso and National/Panasonic Collection: only the top quarter of the screen) |
 | `TDORT_OLD_PROGRAM_PRI=1` | tasks: a program started without a priority gets 100, not its starter's (Live! 3DO Magazine CD-ROM 3: Alone in the Dark's demo stays black) |
 | `TDORT_OLD_VBL_COUNT=1` | timing: the timer device's vertical blank count is worked out from the clock, not moved on by the blank itself (Slam 'n Jam '95's demo 4% fast) |
@@ -1871,7 +1874,7 @@ Fixes found by running games (each a difference from the real OS):
   whose range is wider than 16 bits (the patch's Frequency, default 33000) keeps its value. Found
   by an audit that lists every instrument each game creates (`TDORT_AUDIO_LIST=1`); in the other
   13 games tested every instrument is one the runtime plays.
-* Seven faults found by the first comparison of the whole collection (372 discs) with the
+* Ten faults found by the first comparison of the whole collection (372 discs) with the
   reference emulator:
   - Winning Post's music was silent after its opening. A task that sleeps in WaitPort (or WaitIO
     with a reply port) until a message comes uses up the port's signal on the console; here it
@@ -1885,11 +1888,21 @@ Fixes found by running games (each a difference from the real OS):
     (`TDORT_OLD_LOOP_RATIO=1`). Takeru and four more discs load such files.
   - Paddock Note '95's race music stopped after one play: its loop ends at an odd last byte, and
     rescaled for a 16-bit player that came out a frame past the end (`TDORT_OLD_LOOP_END=1`).
+  - Star Control II had no music after its opening film. It picks a player for each file by its
+    compression, width, channels and rate, and a compressed file's width was given as 1 byte; the
+    console gives the width before compression, and the whole file's length for a scanned one
+    (`TDORT_OLD_SAMPLE_INFO=1`).
+  - Dragon Tycoon Edge's MIDI music stopped when its notes were used up. ScavengeInstrument names
+    the instrument that is best taken over; here it made a new one, which the music library
+    didn't know (`TDORT_OLD_SCAVENGE=1`).
   - MegaRace's effects were silent. Their files say 0 frames; the console plays what the sound
     chunk holds (`TDORT_OLD_ZERO_FRAMES=1`).
   - Virtuoso and National/Panasonic Collection showed only the top 64 lines. They send a display
     list with an entry for each line, from the buffer's second line; up to 288 entries are read
     now, and a PAL game's list fills the PAL field (`TDORT_OLD_VDL_LINES=1`).
+  - National/Panasonic Collection's gold backgrounds had black specks: its pictures' display lists
+    give a background colour for each line, which is what a 0 pixel shows
+    (`TDORT_OLD_VDL_BACKGROUND=1`).
   - Live! 3DO Magazine CD-ROM 3's Alone in the Dark demo stayed black. A program started without
     a priority gets its starter's, not 100 (`TDORT_OLD_PROGRAM_PRI=1`). 91.8% before, 98.3% now.
 * Slam 'n Jam '95's demo ran up to 4% fast. It waits until the timer device's vertical blank count

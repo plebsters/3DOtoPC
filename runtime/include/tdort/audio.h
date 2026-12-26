@@ -109,6 +109,7 @@ public:
         double   pitch_step = -1;           // set by StartInstrument pitch/frequency tags
         double   bend = 1.0;
         double   phase = 0;
+        uint64_t started = 0;               // when it was last started (CPU clocks), for ScavengeInstrument
         uint32_t noise = 0x12345678u;
         std::vector<int32_t> atts;
         // Patch: its description (the CRDC text, saved; the parsed form is

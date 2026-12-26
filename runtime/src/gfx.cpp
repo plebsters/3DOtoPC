@@ -136,7 +136,10 @@ static inline int clut_line(int y, int top) {
     return std::clamp(old ? y : y + top, 0, int(Gfx::kHeight) - 1);
 }
 static inline uint32_t display_pixel(uint32_t pix, int y, const std::vector<uint32_t>& clut, uint32_t bg) {
-    if (pix == 0) return bg;                                      // a 0 pixel shows the background colour, not entry 0
+    if (pix == 0) {                                              // a 0 pixel shows the background colour, not entry 0
+        const size_t row = size_t(Gfx::kHeight) * 32 + size_t(y);    // the display list's own for this line (parse_vdl_clut)
+        return row < clut.size() && (clut[row] >> 31) ? clut[row] & 0xFFFFFFu : bg;
+    }
     if (clut.size() >= size_t(Gfx::kHeight) * 32) {
         const uint32_t* t = &clut[size_t(y) * 32];
         // bit 15: the colour table is bypassed, unless the line's display

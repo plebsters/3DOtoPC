@@ -126,9 +126,13 @@ Princess Maker 2 and Ultraman Powered; Endlessly's stuck picture gone; Virtuoso 
 in `compare.py`. Fixed since, not tried on the discs: Paddock Note '95 (`TDORT_OLD_LOOP_END`),
 MegaRace's effects (`TDORT_OLD_ZERO_FRAMES`).
 
-Open: Star Control II silent from 35 s, Dragon Tycoon Edge from 41 s (its playMidi program);
-National/Panasonic Collection's "Wide" page without its photos, in some frames only (another
-buffer shown?); Tanjou's title colours; SPORT command 5 with no length (Pyramid Intruder and
+Fixed from their discs: Star Control II silent from 35 s (`TDORT_OLD_SAMPLE_INFO`; 98.7% now),
+Dragon Tycoon Edge from 41 s (`TDORT_OLD_SCAVENGE`; 99.9%), National/Panasonic Collection's black
+specks (`TDORT_OLD_VDL_BACKGROUND`). The last one's photos on its "Wide" page were never missing:
+they come up to a second sooner than on the console, which is its remaining difference (87.5%, in
+step 99.9%).
+
+Open: Tanjou's title colours; SPORT command 5 with no length (Pyramid Intruder and
 others; command 3 does nothing on the console either).
 
 ## Open leads

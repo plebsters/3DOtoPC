@@ -21,7 +21,7 @@ enum : uint32_t {
     kAfAmplitude = 10, kAfRate = 11, kAfName = 12, kAfPitch = 14, kAfVelocity = 15, kAfTemplate = 16,
     kAfInstrument = 17, kAfWidth = 22, kAfChannels = 23, kAfFrames = 24, kAfBaseNote = 25, kAfDetune = 26,
     kAfSustainBegin = 31, kAfSustainEnd = 32, kAfReleaseBegin = 33, kAfReleaseEnd = 34, kAfNumBytes = 35,
-    kAfAddress = 36, kAfSample = 37, kAfSetFlags = 40, kAfClearFlags = 41, kAfFrequency = 42, kAfEnvelope = 43,
+    kAfAddress = 36, kAfSample = 37, kAfPriority = 39, kAfSetFlags = 40, kAfClearFlags = 41, kAfFrequency = 42, kAfEnvelope = 43,
     kAfHookName = 44, kAfStartAt = 45, kAfSampleRate = 46, kAfCompressionRatio = 47, kAfCompressionType = 48,
     kAfNumBits = 49, kAfBaseFreq = 51, kAfDataOffset = 55, kAfDataSize = 56, kAfStatus = 60,
     kAfImageAddress = 63, kAfImageLength = 64, kAfLeaveInPlace = 65,
@@ -193,7 +193,7 @@ void Portfolio::set_duck_level(int32_t ins, const std::string& name) {
     }
 }
 
-int32_t Portfolio::audio_instrument(int32_t tmpl) {
+int32_t Portfolio::audio_instrument(int32_t tmpl, uint32_t pri) {
     auto it = templates_.find(tmpl);
     if (it == templates_.end()) return kErrAudioBadItem;
     const int32_t ins = audio_new(kAuInstrument, it->second);
@@ -202,11 +202,37 @@ int32_t Portfolio::audio_instrument(int32_t tmpl) {
     if (Audio::Instrument* ai = rt.audio->instrument(ins); ai && ai->vpp) load_vpp_tables(ins, it->second);
     if (Audio::Instrument* ai = rt.audio->instrument(ins); ai && ai->data_duck) set_duck_level(ins, it->second);
     ins_template_[ins] = tmpl;
+    if (HleItem* it = item(ins)) w8(it->addr + node::Priority, uint8_t(pri));
     // Samples and envelopes attached to the template come with each instrument.
     if (auto ta = template_attach_.find(tmpl); ta != template_attach_.end())
         for (const TemplateAttach& a : ta->second)
             attach(ins, a.sample, a.envelope, a.fifo, a.flags, a.start_at);
     return ins;
+}
+
+// ScavengeInstrument(template, highest priority, highest activity): the
+// template's instrument that is best taken over for a new note, by lowest
+// activity (abandoned, stopped, released, started) and priority, then by
+// earliest start; 0 when none is within the limits. It is only named, never
+// made or stopped. The music library looks for the note it had given that
+// instrument: handed a new one instead, Dragon Tycoon Edge's MIDI player
+// printed "Could not find scavenged instrument!" and its music stopped once
+// its few notes were in use. TDORT_OLD_SCAVENGE=1: a new instrument.
+int32_t Portfolio::scavenge_instrument(int32_t tmpl, uint32_t max_pri, uint32_t max_activity) {
+    if (!templates_.count(tmpl)) return kErrAudioBadItem;
+    int32_t best = 0;
+    uint32_t pri = max_pri + 1, activity = max_activity + 1;
+    uint64_t started = c.cycles;
+    for (const auto& [ins, t] : ins_template_) {
+        const Audio::Instrument* in = t == tmpl ? rt.audio->instrument(ins) : nullptr;
+        const HleItem* it = in ? item(ins) : nullptr;
+        if (!it) continue;
+        const uint32_t p = r8(it->addr + node::Priority);
+        const uint32_t s = abandoned_.count(ins) ? 0 : uint32_t(rt.audio->status(ins));
+        if (p > pri || s > activity || p > max_pri || s > max_activity) continue;
+        if (s < activity || p < pri || in->started < started) { best = ins; pri = p; activity = s; started = in->started; }
+    }
+    return best;
 }
 
 // Loading an instrument reads its .dsp file from the disc (the system's
@@ -332,7 +358,7 @@ void Portfolio::apply_sample_tags(Audio::Sample& s, uint32_t tags) {
         const uint32_t ch = uint32_t(std::max(1, s.channels));
         s.bytes = s.codec == Audio::Codec::Sdx2 ? s.frames * ch
                 : s.codec == Audio::Codec::Adp4 ? (s.frames * ch + 1) / 2
-                : s.frames * ch * uint32_t(std::max(1, s.bits / 8));
+                : s.frames * ch * uint32_t(std::max(1, s.bits / 8)) / uint32_t(std::max(1, s.ratio));
     }
 }
 
@@ -479,8 +505,10 @@ int32_t Portfolio::create_audio_item(uint8_t type, uint32_t tags, const std::str
     }
     case kAuInstrument: {
         uint32_t t = 0;
+        uint32_t pri = 100;
         tag_value(tags, kAfTemplate, t);
-        return audio_instrument(int32_t(t));
+        tag_value(tags, kAfPriority, pri);
+        return audio_instrument(int32_t(t), pri);
     }
     case kAuKnob: {
         uint32_t ins = 0;
@@ -610,7 +638,7 @@ void Portfolio::install_audio(std::map<int32_t, HleFn>& av) {
         note_patch_file(int32_t(c.r[0]), name);
         ins_load_wait();
     };
-    av[-2]  = [this](Cpu*) { c.r[0] = uint32_t(audio_instrument(int32_t(arg(0)))); };       // AllocInstrument
+    av[-2]  = [this](Cpu*) { c.r[0] = uint32_t(audio_instrument(int32_t(arg(0)), arg(1))); };       // AllocInstrument
     av[-24] = [this](Cpu*) { c.r[0] = uint32_t(game_delete_item(int32_t(arg(0)))); };            // UnloadInstrument
     av[-23] = [this](Cpu*) { c.r[0] = uint32_t(game_delete_item(int32_t(arg(0)))); };            // UnloadInsTemplate
     av[-25] = [this](Cpu*) {                                                                // FindAudioDevice
@@ -644,7 +672,7 @@ void Portfolio::install_audio(std::map<int32_t, HleFn>& av) {
         if (!img.empty()) note_patch(int32_t(c.r[0]), img.data(), img.size());
     };
     av[-28] = [this](Cpu*) { c.r[0] = 1; };                                                 // GetNumInstruments
-    av[-47] = [this](Cpu*) { c.r[0] = uint32_t(audio_instrument(int32_t(arg(0)))); };       // CreateInstrument(template, tags)
+    av[-47] = [this](Cpu*) { uint32_t pri = 100; tag_value(arg(1), kAfPriority, pri); c.r[0] = uint32_t(audio_instrument(int32_t(arg(0)), pri)); };       // CreateInstrument(template, tags)
     av[-48] = [this](Cpu*) { c.r[0] = uint32_t(game_delete_item(int32_t(arg(0)))); };            // DeleteInstrument
     // DSP resource queries (deprecated in the SDK): nothing is reported as used.
     av[-13] = [this](Cpu*) { c.r[0] = 0; };                                                 // DSPGetRsrcAlloc
@@ -850,6 +878,20 @@ void Portfolio::install_audio(std::map<int32_t, HleFn>& av) {
     av[-9] = [this](Cpu*) {                                  // GetAudioItemInfo(item, tags)
         const int32_t id = int32_t(arg(0));
         Audio::Sample* s = rt.audio->sample(id);
+        // A compressed sample's width is that of its sound before compression
+        // (the ratio is reported beside it), and a scanned file's length the
+        // whole file's. Star Control II scans its music, picks a player by the
+        // compression, width, channels and rate, and found none for SDX2 one
+        // byte wide: no music after its opening film.
+        // TDORT_OLD_SAMPLE_INFO=1: width 1, and the length scanned.
+        static const bool old_info = std::getenv("TDORT_OLD_SAMPLE_INFO") != nullptr;
+        uint32_t whole = s ? s->frames : 0;
+        if (s && !old_info && s->bytes && s->data_size > s->bytes) {
+            Audio::Sample t = *s;
+            t.bytes = s->data_size;
+            t.recompute_frames();
+            whole = t.frames;
+        }
         uint32_t p = arg(1);
         for (int guard = 0; p && guard < 256; ++guard, p += 8) {
             const uint32_t t = r32(p);
@@ -860,9 +902,9 @@ void Portfolio::install_audio(std::map<int32_t, HleFn>& av) {
             else if (s) switch (t) {
                 case kAfAddress: v = s->addr; break;
                 case kAfNumBytes: v = s->bytes; break;
-                case kAfFrames: v = s->frames; break;
+                case kAfFrames: v = whole; break;
                 case kAfChannels: v = uint32_t(s->channels); break;
-                case kAfWidth: v = s->codec == Audio::Codec::Pcm ? uint32_t(std::max(1, s->bits / 8)) : 1; break;
+                case kAfWidth: v = s->codec == Audio::Codec::Pcm || !old_info ? uint32_t(std::max(1, s->bits / 8)) : 1; break;
                 case kAfNumBits: v = uint32_t(s->bits); break;
                 case kAfSampleRate: v = uint32_t(s->rate * 65536.0); break;
                 case kAfBaseNote: v = uint32_t(s->base_note); break;
@@ -913,6 +955,7 @@ void Portfolio::install_audio_swis() {
         });
         if (!rt.audio->instrument(int32_t(arg(0)))) { c.r[0] = uint32_t(kErrAudioBadItem); return; }
         read_envelopes(int32_t(arg(0)), 0);
+        if (Audio::Instrument* in = rt.audio->instrument(int32_t(arg(0)))) in->started = c.cycles;
         rt.audio->start(int32_t(arg(0)), amp, rate, pitch, vel, freq);
         c.r[0] = 0;
     });
@@ -990,7 +1033,11 @@ void Portfolio::install_audio_swis() {
         }
         c.r[0] = 0;
     });
-    A(26, "ScavengeInstrument", [this](Cpu*) { c.r[0] = uint32_t(audio_instrument(int32_t(arg(0)))); });
+    A(26, "ScavengeInstrument", [this](Cpu*) {
+        static const bool old = std::getenv("TDORT_OLD_SCAVENGE") != nullptr;
+        const int32_t t = int32_t(arg(0));
+        c.r[0] = uint32_t(old ? audio_instrument(t) : scavenge_instrument(t, arg(1) & 0xFF, arg(2)));
+    });
     A(27, "SetAudioItemInfo", [this](Cpu*) {
         if (std::getenv("TDORT_SLEEP_TRACE"))
             each_tag(arg(1), [&](uint32_t t, uint32_t v) { rt.log("  SetAudioItemInfo(%d) tag %u = %08X", int32_t(arg(0)), t, v); });

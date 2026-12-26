@@ -151,6 +151,7 @@ struct StateIO {
         // 14: patches (their description; the parsed form is rebuilt from it).
         if (a.saving || a.version >= 14) { a(in.patch_src); a(in.pst); }
         if (a.saving || a.version >= 20) a(in.duck_level);   // 20
+        if (a.saving || a.version >= 22) a(in.started);      // 22
         if (!a.saving) in.patch = in.patch_src.empty() ? nullptr : Audio::Patch::parse(in.patch_src);
     }
     static void io(StateAr& a, Audio::Conn& c) { a(c.src); a(c.src_port); a(c.dst); a(c.dst_port); }
@@ -240,7 +241,7 @@ template <class T> void StateAr::io_struct(T& v) { StateIO::io(*this, v); }
 // File layout: magic, version, the game's LaunchMe hash, the frame, then the data.
 static constexpr char kMagic[8] = {'3', 'D', 'O', 'S', 'T', 'A', 'T', 'E'};
 static constexpr uint32_t kOldestVersion = 10;   // the oldest that still loads
-static constexpr uint32_t kVersion = 21;  // 9: second control pad; 10: tasks' opened items; 11: listeners' settings; 12: display averaging; 13: the 60 fps clock; 14: patch instruments; 15: VDL bands; 16: display position; 17: decoder's previous frame; 18: VDL strips; 19: exact timer wakes and stream read-ahead; 20: duck player level; 21: where envelopes' points are, compression ratios
+static constexpr uint32_t kVersion = 22;  // 9: second control pad; 10: tasks' opened items; 11: listeners' settings; 12: display averaging; 13: the 60 fps clock; 14: patch instruments; 15: VDL bands; 16: display position; 17: decoder's previous frame; 18: VDL strips; 19: exact timer wakes and stream read-ahead; 20: duck player level; 21: where envelopes' points are, compression ratios; 22: when instruments started
 
 static uint64_t checksum(const uint8_t* p, size_t n) {
     uint64_t h = 1469598103934665603ull;

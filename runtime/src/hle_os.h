@@ -220,7 +220,8 @@ private:
     int32_t audio_new(uint8_t type, const std::string& name);
     int32_t audio_template(const std::string& name);
     void    load_vpp_tables(int32_t ins, const std::string& name);
-    int32_t audio_instrument(int32_t tmpl);
+    int32_t audio_instrument(int32_t tmpl, uint32_t pri = 100);
+    int32_t scavenge_instrument(int32_t tmpl, uint32_t max_pri, uint32_t max_activity);
     int32_t load_sample(const std::string& path, bool scan_only, uint32_t scan_bytes);
     int32_t make_sample(uint32_t numbytes, uint32_t tags);
     void    apply_sample_tags(Audio::Sample& s, uint32_t tags);
