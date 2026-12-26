@@ -559,8 +559,15 @@ bool Audio::sampler_frame(Instrument& in, Attachment& a, float& l, float& r) {
         else if (in.mono && !std::getenv("TDORT_OLD_MONO_DATA")) eff.channels = 1;
         if (!in.data_duck) eff.recompute_frames();
         // Bytes per frame as the sample declares it (its width and channels,
-        // whatever its compression) and as this instrument reads the data.
-        const double decl_bpf = double(std::max(1, orig->bits / 8) * std::max(1, orig->channels));
+        // over its compression ratio) and as this instrument reads the data.
+        // A compressed sample is 16 bits before compression. The ratio left
+        // out, an SDX2 file's loop points came out twice as far on, past its
+        // end, and the loop was dropped: Yamada Kamachi Bijutsukan's music
+        // played once and stopped. TDORT_OLD_LOOP_RATIO=1: left out.
+        static const bool old_ratio = std::getenv("TDORT_OLD_LOOP_RATIO") != nullptr;
+        const double decl_bpf = orig->ratio > 1 && !old_ratio
+            ? 2.0 * std::max(1, orig->channels) / orig->ratio
+            : double(std::max(1, orig->bits / 8) * std::max(1, orig->channels));
         double eff_bpf;
         switch (eff.codec) {
         case Codec::Duck: eff_bpf = 1.0; break;

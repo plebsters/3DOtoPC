@@ -226,6 +226,7 @@ private:
     void    apply_sample_tags(Audio::Sample& s, uint32_t tags);
     int32_t attach(int32_t ins, int32_t sample, int32_t envelope, const std::string& fifo, uint32_t flags, uint32_t start_at);
     int32_t make_envelope(uint32_t points, uint32_t count, int32_t sus_b, int32_t sus_e);
+    void read_envelopes(int32_t ins, int32_t att);
     static bool parse_aiff(const uint8_t* d, size_t n, Audio::Sample& s, size_t& data_off, size_t& data_len, std::string& why);
     std::map<int32_t, std::string> templates_;                       // instrument templates by item
     std::map<int32_t, std::string> template_patch_;                  // patch description of a template built from a .pch.ins image
@@ -322,6 +323,7 @@ private:
     std::set<int32_t> sg_added_;      // screen groups added with AddScreenGroup
     void    send_message(HleItem& port, HleItem& msg);
     void    wait_port(int32_t port, int32_t msg);
+    void use_port_signal(const HleItem* port);
     void    unqueue(HleItem& msg);
 
     // files

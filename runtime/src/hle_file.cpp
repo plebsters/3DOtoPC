@@ -463,8 +463,8 @@ void Portfolio::install_file() {
     // executable is not supported yet: report it and fail, so games skip it
     // (typically intro movies).
     std::map<int32_t, HleFn> fv;
-    // Vector -5 is LoadProgram(char *cmdline): the same thing at the default
-    // priority (Slam 'n Jam '95 calls it at start-up, then waits for
+    // Vector -5 is LoadProgram(char *cmdline): the same thing at the
+    // caller's own priority (Slam 'n Jam '95 calls it at start-up, then waits for
     // SIGF_DEADTASK).
     auto load_program = [this](const char* fn, int32_t prio) {
         std::string cmd = rstr(arg(0));
@@ -535,7 +535,7 @@ void Portfolio::install_file() {
         phantom_children_.push_back({t.num, cur().item, frame_no_ + 3});
         c.r[0] = uint32_t(t.num);
     };
-    fv[-5] = [load_program](Cpu*) { load_program("LoadProgram", 100); };
+    fv[-5] = [load_program](Cpu*) { load_program("LoadProgram", -1); };
     rt.register_swi(kFileSwi + 2, "FileDaemonInternals", [this](Cpu*) { c.r[0] = uint32_t(kErrNotSupported); });
     rt.register_swi(kFileSwi + 3, "File SWI 3", [this](Cpu*) { c.r[0] = uint32_t(kErrNotSupported); });       // unused by the OS
     rt.register_swi(kFileSwi + 12, "LoadOverlay", [this](Cpu*) { c.r[0] = uint32_t(kErrNotSupported); });

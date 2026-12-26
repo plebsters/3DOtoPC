@@ -494,7 +494,13 @@ int32_t Portfolio::start_program_image(const std::string& cmdline, const std::ve
 
     std::string name = args.empty() ? "program" : args[0];
     if (size_t s = name.find_last_of('/'); s != std::string::npos) name = name.substr(s + 1);
-    const uint8_t pri = uint8_t(prio <= 0 ? 100 : std::min(prio, 254));
+    // No priority given (LoadProgram, or LoadProgramPrio with -1): the same as
+    // the task that starts it. Live! 3DO Magazine CD-ROM 3 starts Alone in the
+    // Dark at 104, which starts its logo program and yields until that is
+    // done; at 100 the logo never ran and the screen stayed black.
+    // TDORT_OLD_PROGRAM_PRI=1: 100.
+    static const bool old_pri = std::getenv("TDORT_OLD_PROGRAM_PRI") != nullptr;
+    const uint8_t pri = uint8_t(prio > 0 ? std::min(prio, 254) : old_pri || !cur().pri ? 100 : cur().pri);
     HleItem& it = new_item(ItemKind::Task, kSubsysKernel, kNodeTask, task::Size, name);
     w8(it.addr + node::Priority, pri);
     w32(it.addr + task::StackBase, stack);

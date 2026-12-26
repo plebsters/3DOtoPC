@@ -67,6 +67,7 @@ bool Portfolio::parse_aiff(const uint8_t* d, size_t n, Audio::Sample& s, size_t&
                 if (comp == kFourccSdx2) s.codec = Audio::Codec::Sdx2;
                 else if (comp == kFourccAdp4) s.codec = Audio::Codec::Adp4;
             }
+            s.ratio = s.codec == Audio::Codec::Sdx2 ? 2 : s.codec == Audio::Codec::Adp4 ? 4 : 1;
             comm = true;
         } else if (id == 0x53534E44u /*SSND*/ && avail >= 8) {
             data_off = p + 8 + 8 + be32(c);
@@ -314,6 +315,7 @@ void Portfolio::apply_sample_tags(Audio::Sample& s, uint32_t tags) {
         case kAfSustainEnd:    s.sus_end = int32_t(a); break;
         case kAfReleaseBegin:  s.rel_begin = int32_t(a); break;
         case kAfReleaseEnd:    s.rel_end = int32_t(a); break;
+        case kAfCompressionRatio: s.ratio = int(std::clamp<uint32_t>(a, 1, 16)); break;
         case kAfCompressionType:
             s.codec = a == kFourccSdx2 ? Audio::Codec::Sdx2 : a == kFourccAdp4 ? Audio::Codec::Adp4 : Audio::Codec::Pcm;
             break;
@@ -436,10 +438,30 @@ int32_t Portfolio::make_envelope(uint32_t points, uint32_t count, int32_t sus_b,
     Audio::Envelope e;
     for (uint32_t i = 0; i < count && i < 1024; ++i)          // { uint32 time; int32 data; }
         e.points.push_back({int32_t(r32(points + i * 8 + 4)), int32_t(r32(points + i * 8))});
-    e.sus_begin = sus_b; e.sus_end = sus_e;
+    e.sus_begin = sus_b; e.sus_end = sus_e; e.src = points;
+    if (rt.cfg.trace) {
+        std::string pt;
+        for (const auto& q : e.points) pt += " " + std::to_string(q.second) + "ms:" + std::to_string(q.first);
+        rt.log("envelope%s, sustain %d-%d", pt.c_str(), e.sus_begin, e.sus_end);
+    }
     const int32_t item = audio_new(kAuEnvelope, "");
     rt.audio->add_envelope(item, e);
     return item;
+}
+
+// The audio folio keeps the address of an envelope's points, not a copy, and
+// reads them as it plays. Lucienne's Quest makes its music's fade-in from the
+// last fade's array and writes the new points just before it starts it; with
+// the points copied when it was made, the second tune faded in to 0 and most
+// of the game's music was silent. TDORT_OLD_ENV_COPY=1: copied when made.
+void Portfolio::read_envelopes(int32_t ins, int32_t att) {
+    static const bool old = std::getenv("TDORT_OLD_ENV_COPY") != nullptr;
+    if (old) return;
+    for (Audio::Envelope* e : rt.audio->envelopes_of(ins, att)) {
+        if (!e->src || e->points.empty() || !guest_range_ok(e->src, uint32_t(e->points.size()) * 8)) continue;
+        for (size_t i = 0; i < e->points.size(); ++i)
+            e->points[i] = {int32_t(r32(e->src + uint32_t(i) * 8 + 4)), int32_t(r32(e->src + uint32_t(i) * 8))};
+    }
 }
 
 int32_t Portfolio::create_audio_item(uint8_t type, uint32_t tags, const std::string& name) {
@@ -885,6 +907,7 @@ void Portfolio::install_audio_swis() {
             else if (t == kAfFrequency) freq = a;
         });
         if (!rt.audio->instrument(int32_t(arg(0)))) { c.r[0] = uint32_t(kErrAudioBadItem); return; }
+        read_envelopes(int32_t(arg(0)), 0);
         rt.audio->start(int32_t(arg(0)), amp, rate, pitch, vel, freq);
         c.r[0] = 0;
     });
@@ -897,7 +920,7 @@ void Portfolio::install_audio_swis() {
         c.r[0] = uint32_t(kErrAudioBadItem);
         return true;
     };
-    A(2, "ReleaseInstrument", [this, bad](Cpu*) { if (bad(int32_t(arg(0)), kAuInstrument, "ReleaseInstrument")) return; rt.audio->release(int32_t(arg(0))); c.r[0] = 0; });
+    A(2, "ReleaseInstrument", [this, bad](Cpu*) { if (bad(int32_t(arg(0)), kAuInstrument, "ReleaseInstrument")) return; read_envelopes(int32_t(arg(0)), 0); rt.audio->release(int32_t(arg(0))); c.r[0] = 0; });
     A(3, "StopInstrument", [this, bad](Cpu*) { if (bad(int32_t(arg(0)), kAuInstrument, "StopInstrument")) return; rt.audio->stop(int32_t(arg(0))); c.r[0] = 0; });
     A(4, "TuneInsTemplate", [this](Cpu*) { c.r[0] = 0; });
     A(5, "TuneInstrument", [this](Cpu*) { c.r[0] = 0; });
@@ -926,7 +949,7 @@ void Portfolio::install_audio_swis() {
         if (arg(1)) set_audio_rate(uint32_t((44100ull << 16) / arg(1)));
         c.r[0] = 0;
     });
-    A(18, "StartAttachment", [this, bad](Cpu*) { if (bad(int32_t(arg(0)), kAuAttachment, "StartAttachment")) return; rt.audio->start_attachment(int32_t(arg(0))); c.r[0] = 0; });
+    A(18, "StartAttachment", [this, bad](Cpu*) { if (bad(int32_t(arg(0)), kAuAttachment, "StartAttachment")) return; read_envelopes(0, int32_t(arg(0))); rt.audio->start_attachment(int32_t(arg(0))); c.r[0] = 0; });
     A(19, "ReleaseAttachment", [this, bad](Cpu*) { if (bad(int32_t(arg(0)), kAuAttachment, "ReleaseAttachment")) return; rt.audio->release_attachment(int32_t(arg(0))); c.r[0] = 0; });
     A(20, "StopAttachment", [this, bad](Cpu*) { if (bad(int32_t(arg(0)), kAuAttachment, "StopAttachment")) return; rt.audio->stop_attachment(int32_t(arg(0))); c.r[0] = 0; });
     A(21, "LinkAttachments", [this](Cpu*) {

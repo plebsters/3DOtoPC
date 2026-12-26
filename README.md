@@ -1029,6 +1029,11 @@ Environment variables:
 | `TDORT_OLD_TURNED_FILL=1` | each texel of a cel turned a quarter is drawn row by row with both ends of each span, as before, instead of as an upright rectangle |
 | `TDORT_OLD_OPEN_BLOCK=1` | opening a file returns at once, as before, instead of waiting for disc reads already queued on the drive |
 | `TDORT_OLD_INS_LOAD=1` | loading an instrument (LoadInstrument, LoadInsTemplate) costs no disc time, as before |
+| `TDORT_OLD_PORT_SIGNAL=1` | tasks: a message port's signal stays set after WaitPort or WaitIO slept until its message came (Winning Post's music faded out as soon as it started) |
+| `TDORT_OLD_ENV_COPY=1` | sound: an envelope's points are copied when it is made, not read when it starts (Lucienne's Quest: most of the game's music silent) |
+| `TDORT_OLD_LOOP_RATIO=1` | sound: a compressed sample's loop points are placed without its compression ratio (Yamada Kamachi Bijutsukan's music played once and stopped) |
+| `TDORT_OLD_VDL_LINES=1` | display: only the first 64 entries of a display list are read, in line pairs (Virtuoso and National/Panasonic Collection: only the top quarter of the screen) |
+| `TDORT_OLD_PROGRAM_PRI=1` | tasks: a program started without a priority gets 100, not its starter's (Live! 3DO Magazine CD-ROM 3: Alone in the Dark's demo stays black) |
 | `TDORT_OLD_VBL_COUNT=1` | timing: the timer device's vertical blank count is worked out from the clock, not moved on by the blank itself (Slam 'n Jam '95's demo 4% fast) |
 | `TDORT_OLD_EVENT_COST=1` | timing: the event broker's messages to the game take no time (Slam 'n Jam '95's demo game a little fast) |
 | `TDORT_OLD_LOST_EVENTS=1` | a listener whose queue was full is told the buttons' state at the pad's next change, not as soon as it has room, and the last event of that message has no pad number (Wolfenstein 3D saw a button as held and skipped a menu) |
@@ -1864,6 +1869,23 @@ Fixes found by running games (each a difference from the real OS):
   whose range is wider than 16 bits (the patch's Frequency, default 33000) keeps its value. Found
   by an audit that lists every instrument each game creates (`TDORT_AUDIO_LIST=1`); in the other
   13 games tested every instrument is one the runtime plays.
+* Five faults found by the first comparison of the whole collection (372 discs) with the
+  reference emulator:
+  - Winning Post's music was silent after its opening. A task that sleeps in WaitPort (or WaitIO
+    with a reply port) until a message comes uses up the port's signal on the console; here it
+    stayed set, and the music program, waiting next for its signals, took it for a new command
+    and faded the tune out as soon as it started (`TDORT_OLD_PORT_SIGNAL=1`).
+  - Lucienne's Quest: most of its music was silent. It fills in its fade's points after making
+    the envelope, just before starting it; the console reads them where they are, and so does
+    the runtime now, when it starts (`TDORT_OLD_ENV_COPY=1`).
+  - Yamada Kamachi Bijutsukan's music played once and stopped. A compressed file's loop points
+    were placed as if it were not compressed, past its end, and the loop was dropped
+    (`TDORT_OLD_LOOP_RATIO=1`). Takeru and four more discs load such files.
+  - Virtuoso and National/Panasonic Collection showed only the top 64 lines. They send a display
+    list with an entry for each line, from the buffer's second line; up to 288 entries are read
+    now, and a PAL game's list fills the PAL field (`TDORT_OLD_VDL_LINES=1`).
+  - Live! 3DO Magazine CD-ROM 3's Alone in the Dark demo stayed black. A program started without
+    a priority gets its starter's, not 100 (`TDORT_OLD_PROGRAM_PRI=1`). 91.8% before, 98.3% now.
 * Slam 'n Jam '95's demo ran up to 4% fast. It waits until the timer device's vertical blank count
   has gone up by 4 since a picture began, and the runtime worked that count out from the clock,
   so it stepped part way through a field and one picture in five was a field short. The vertical

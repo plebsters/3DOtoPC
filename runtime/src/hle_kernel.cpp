@@ -1661,9 +1661,11 @@ void Portfolio::install_kernel_swis() {
         if (!old_owner && !(flags & kIoQuick) && ior->owner_task && !tasks_.empty() && ior->owner_task != cur().item) {
             refused("WaitIO", "request owned by another task"); wait_done(); c.r[0] = uint32_t(kErrNotOwner); return;
         }
-        if (!(flags & kIoQuick) && !(flags & kIoDone)) { block_retry(); return; }
+        // Through a reply port the wait is WaitPort's, signal and all.
+        if (!(flags & kIoQuick) && !(flags & kIoDone)) { use_port_signal(item(ior->reply_port)); block_retry(); return; }
         if (!(flags & kIoQuick)) {
             if (HleItem* port = item(ior->reply_port)) {
+                if (cur().waiting) use_port_signal(port);
                 auto& q = port->queue;
                 auto it = std::find(q.begin(), q.end(), ior->msg_item);
                 if (it != q.end()) { q.erase(it); if (HleItem* m = item(ior->msg_item)) m->in_port = 0; }
@@ -1777,6 +1779,20 @@ bool Portfolio::io_will_reply(int32_t port_num, int32_t msg_num) {
     return false;
 }
 
+// Sleeping until a message comes uses up its port's signal, as WaitSignal
+// would; a message already there is taken without touching it. Left set, the
+// signal ended the task's next WaitSignal at once: Winning Post's music
+// program waits on its command port, starts the tune, then waits for its
+// signals, took the old one for a new command and faded the tune out, over
+// and over, in silence. (Koei's other games share the program.)
+// TDORT_OLD_PORT_SIGNAL=1: it stays set.
+void Portfolio::use_port_signal(const HleItem* port) {
+    static const bool old = std::getenv("TDORT_OLD_PORT_SIGNAL") != nullptr;
+    if (old || !port || tasks_.empty()) return;
+    cur().pending &= ~port->signal;
+    w32(cur().addr + task::SigBits, cur().pending);
+}
+
 void Portfolio::wait_port(int32_t port_num, int32_t want) {
     if (port_num <= 0 && want > 0) {
         // No port: wait until this message has been replied, then take it
@@ -1810,7 +1826,7 @@ void Portfolio::wait_port(int32_t port_num, int32_t want) {
         // A disc read still on its way replies here: wait for it, even with
         // one task (The Coven and Plumbers Don't Wear Ties read their movies
         // this way and quit with a DataStream error when WaitPort gave up).
-        if (blocking_port(port->num) || multitasking() || io_will_reply(port->num, want)) { block_retry(); return; }
+        if (blocking_port(port->num) || multitasking() || io_will_reply(port->num, want)) { use_port_signal(port); block_retry(); return; }
         rt.log("WaitPort(%d \"%s\", %d): nothing queued and no other task can send; returning error",
                port->num, port->name.c_str(), want);
         rt.request_vblank_wait();
@@ -1818,6 +1834,7 @@ void Portfolio::wait_port(int32_t port_num, int32_t want) {
         return;
     }
     int32_t m = *it; q.erase(it);
+    if (cur().waiting) use_port_signal(port);
     static const bool log_q = std::getenv("TDORT_LOG_MSGDATA") != nullptr;   // debugging aid
     if (log_q) rt.log("WaitPort(%d): %s takes message %d, frame %u", port->num, cur().name.c_str(), m, frame_no_);
     if (HleItem* msg = item(m)) unqueue(*msg);

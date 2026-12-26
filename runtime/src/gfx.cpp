@@ -133,7 +133,7 @@ static inline uint32_t rgb555_to_xrgb(uint32_t p) {
 // TDORT_OLD_VDL_CLUT_LINES=1: looked up by buffer line, as before.
 static inline int clut_line(int y, int top) {
     static const bool old = std::getenv("TDORT_OLD_VDL_CLUT_LINES") != nullptr;
-    return std::min(old ? y : y + std::max(top, 0), int(Gfx::kHeight) - 1);
+    return std::clamp(old ? y : y + top, 0, int(Gfx::kHeight) - 1);
 }
 static inline uint32_t display_pixel(uint32_t pix, int y, const std::vector<uint32_t>& clut, uint32_t bg) {
     if (pix == 0) return bg;                                      // a 0 pixel shows the background colour, not entry 0
@@ -161,7 +161,7 @@ const uint32_t* Gfx::scan_out() {
     if (display_addr_ == 0 || display_addr_ >= kRamEnd || display_addr_ > kRamEnd - bytes) { scale_up(-1, lines); return frame_.data(); }
     const uint8_t* src = &mem_.ram[display_addr_];
     std::fill(frame_.begin() + lines * kWidth, frame_.end(), 0u);
-    const int top_line = std::clamp(display_top_, 0, int(kHeight) - lines);
+    const int top_line = display_top_ < 0 ? -1 : std::clamp(display_top_, 0, int(kHeight) - lines);
     for (int y = 0; y < lines; ++y) {
         const int cy = clut_line(y, top_line);
         for (int x = 0; x < kWidth; ++x) {
@@ -197,6 +197,16 @@ const uint32_t* Gfx::scan_out() {
             std::fill(hi_frame_.begin(), hi_frame_.begin() + long(off), 0u);
         }
     }
+    // A list that starts at the buffer's second line (Virtuoso): up a line.
+    if (display_top_ < 0) {
+        std::copy(frame_.begin() + kWidth, frame_.begin() + size_t(lines) * kWidth, frame_.begin());
+        std::fill(frame_.begin() + size_t(lines - 1) * kWidth, frame_.begin() + size_t(lines) * kWidth, 0u);
+        if (scale_ > 1 && !hi_frame_.empty()) {
+            const size_t row = size_t(kWidth) * scale_ * scale_, end = row * size_t(lines);
+            std::copy(hi_frame_.begin() + long(row), hi_frame_.begin() + long(end), hi_frame_.begin());
+            std::fill(hi_frame_.begin() + long(end - row), hi_frame_.begin() + long(end), 0u);
+        }
+    }
     // Lines shown from other memory (see set_display_strips): Real Doom's
     // episode film shows its last 40 lines from a strip of their own. Drawn
     // at 1x, and in blocks into the finer picture.
@@ -206,7 +216,8 @@ const uint32_t* Gfx::scan_out() {
         for (int k = 0; k < n; ++k) {
             const int y = y0 + k;
             if (y < 0 || y >= int(kHeight)) continue;
-            const uint32_t at = base + uint32_t(k >> 1) * kWidth * 4 + ((k & 1) ? 2 : 0);
+            const uint32_t l = uint32_t(k) + ((base & 2) ? 1 : 0);      // a strip may start on a pair's second line
+            const uint32_t at = (base & ~2u) + (l >> 1) * kWidth * 4 + ((l & 1) ? 2 : 0);
             if (base == 0 || at >= kRamEnd || at + (kWidth - 1) * 4 + 2 > kRamEnd) continue;
             for (int x = 0; x < kWidth; ++x) {
                 const uint8_t* p = &mem_.ram[at + uint32_t(x) * 4];
@@ -295,10 +306,17 @@ const uint32_t* Gfx::scan_out_resized() {
     if (display_addr_ == 0 || display_addr_ >= kRamEnd || display_addr_ > kRamEnd - bytes) { scale_up(-1, kHeight); return frame_.data(); }
     const uint8_t* src = &mem_.ram[display_addr_];
     wide_.assign(size_t(vis_w) * frame_lines, 0u);                // lines past the bitmap stay black
-    const int top = std::clamp(display_top_, 0, frame_lines - lines);   // a short screen sits lower
-    for (int y = 0; y < lines; ++y) {
-        const int t240 = top * kHeight / frame_lines;                 // the colour table has 240 lines
-        const int clut_y = clut_line((y + top) * kHeight / frame_lines - t240, t240);
+    // A short screen sits lower; -1: a list from the buffer's second line (Virtuoso), up a line.
+    const int top = display_top_ < 0 ? -1 : std::clamp(display_top_, 0, frame_lines - lines);
+    // The colour table has a row for each of the display list's first 240
+    // lines: a 320-wide screen's lines are the list's own.
+    auto clut_row = [&](int y) {
+        if (stride == kWidth) return clut_line(y, top);
+        const int t240 = std::max(top, 0) * kHeight / frame_lines;
+        return clut_line((y + std::max(top, 0)) * kHeight / frame_lines - t240, t240);
+    };
+    for (int y = top < 0 ? 1 : 0; y < lines; ++y) {
+        const int clut_y = clut_row(y);
         for (int x = 0; x < vis_w; ++x) {
             uint32_t pix;
             if (lrform) {
@@ -332,11 +350,10 @@ const uint32_t* Gfx::scan_out_resized() {
         }
         hi_wide_.assign(size_t(VW) * size_t(VH), 0u);
         const int hl = std::min(lines, sh.h) * s;
-        for (int Y = 0; Y < hl; ++Y) {
+        for (int Y = top < 0 ? s : 0; Y < hl; ++Y) {
             const uint16_t* row = &sh.hi[size_t(Y) * SW];
             uint32_t* out = &hi_wide_[size_t(Y + top * s) * VW];
-            const int t240 = top * kHeight / frame_lines;
-            const int cy = clut_line((Y / s + top) * kHeight / frame_lines - t240, t240);
+            const int cy = clut_row(Y / s);
             if (!has_clut) for (int X = 0; X < VW; ++X) out[X] = row[X] ? rgb_lut_[row[X]] : bg_;
             else for (int X = 0; X < VW; ++X) out[X] = display_pixel(row[X], cy, clut_, bg_);
         }
@@ -395,7 +412,7 @@ void Gfx::scale_up(int k, int lines) {
             rgb_lut_.resize(65536);
             for (uint32_t v = 0; v < 65536; ++v) rgb_lut_[v] = rgb555_to_xrgb(v & 0x7FFF);
         }
-        const int top_line = std::clamp(display_top_, 0, int(kHeight) - lines);
+        const int top_line = display_top_ < 0 ? -1 : std::clamp(display_top_, 0, int(kHeight) - lines);
         auto rows = [&](int y0, int y1) {
             for (int Y = y0; Y < y1; ++Y) {
                 const uint16_t* row = &sh.hi[size_t(Y) * W];

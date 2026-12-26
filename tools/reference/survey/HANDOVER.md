@@ -107,6 +107,24 @@ With `insync.py` (pictures in step when the offset may follow the game):
 | Real Pinball, Demonstration (menu: `D`, `D`, `A` once it is up, frame 1950 on) | 100% | Its effects play alike on both sides: use it to check `sampler.dsp` |
 | Need for Speed | n/a | Plays random car clips; logos, titles and timing line up |
 
+## First full batch (372 discs, build 4176a0d, batch tester's presses, 26 December 2026)
+
+No crashes, no failed conversions; 371 scored, median 95.3%, 192 at 95% or better. Most low
+scores are presses landing at another moment, random opponents, or the reference itself (no
+kanji font: Sword & Sorcery; Warner Music Group doesn't boot there; its runner died on Captain J).
+
+Fixed since: Virtuoso, National/Panasonic Collection (`TDORT_OLD_VDL_LINES`; the second not
+tried), Live! Magazine 3 (`TDORT_OLD_PROGRAM_PRI`), and music that stopped while the pictures
+matched: Winning Post (`TDORT_OLD_PORT_SIGNAL`), Lucienne's Quest (`TDORT_OLD_ENV_COPY`), Yamada
+Kamachi (`TDORT_OLD_LOOP_RATIO`). Picture scores don't show that: read "Sound only in the
+emulator" and the loudness in each report.html.
+
+Silent for long stretches in the batch too, not tried again yet: 3D Atlas, Demolition Man, Moon
+Cradle, Sangokushi IV, Nobunaga no Yabou, Dragon Tycoon Edge, Star Control II, Takeru, Nishimura
+Kyoutarou Travel Mystery, Yu Yu Hakusho (the full game; its demo is fine), Paddock Note '95,
+Sesame Street, Princess Maker 2, Ultraman Powered, MegaRace. To look at: Endlessly (one picture
+for 13 s), Tanjou's title colours, SPORT commands 3 and 5 (7 discs).
+
 ## Open leads
 
 - **Syndicate** (numbers from the old reference): ours read 21186 KB of `/STREAMS/INTRO.stream` against the console's 21890 KB.

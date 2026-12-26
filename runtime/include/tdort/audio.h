@@ -39,6 +39,7 @@ public:
         uint32_t addr = 0, bytes = 0, frames = 0;
         int      channels = 1, bits = 16;
         Codec    codec = Codec::Pcm;
+        int      ratio = 1;                 // its declared compression ratio (AF_TAG_COMPRESSIONRATIO, or the file's)
         double   rate = 44100.0;            // recorded sample rate (Hz)
         int      base_note = 60, detune = 0;
         int64_t  sus_begin = -1, sus_end = -1, rel_begin = -1, rel_end = -1;
@@ -49,6 +50,7 @@ public:
     struct Envelope {
         std::vector<std::pair<int32_t, int32_t>> points;   // (value 0..0x7FFF, time ms)
         int sus_begin = -1, sus_end = -1;
+        uint32_t src = 0;                      // the points in the game's memory: read again when it starts
     };
     struct Attachment {
         int32_t  ins = 0, sample = 0, envelope = 0;
@@ -155,6 +157,14 @@ public:
     void add_instrument(int32_t item, const std::string& tmpl_name);
     void add_sample(int32_t item, const Sample& s) { samples_[item] = s; }
     void add_envelope(int32_t item, const Envelope& e) { envelopes_[item] = e; }
+    // The envelopes an instrument (or one attachment, att) plays.
+    std::vector<Envelope*> envelopes_of(int32_t ins, int32_t att = 0) {
+        std::vector<Envelope*> v;
+        for (auto& [id, a] : atts_)
+            if (a.envelope && (att ? id == att : a.ins == ins))
+                if (auto it = envelopes_.find(a.envelope); it != envelopes_.end()) v.push_back(&it->second);
+        return v;
+    }
     void add_attachment(int32_t item, const Attachment& a);
     void set_vpp_tables(int32_t ins, const uint16_t* uv, const uint16_t* y);
     void set_patch(int32_t ins, const std::string& text);   // make an instrument a patch (see Patch)

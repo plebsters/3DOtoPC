@@ -321,9 +321,13 @@ int32_t Portfolio::display_screen(int32_t s0, int32_t s1) {
         if (auto sv = screen_vdl_.find(s0); sv != screen_vdl_.end())
             if (auto band = vdl_band_.find(sv->second); band != vdl_band_.end()) {
                 top = band->second.first;
-                lines = std::min(band->second.second, max_lines - top);
+                lines = std::min(band->second.second, max_lines - std::max(top, 0));
             }
-        rt.gfx->set_display_buffer(v->second, lines, w, top);
+        // A PAL game's list covers the PAL field too, from its first line, as
+        // its other screens do (below): Virtuoso's European disc.
+        static const bool old_field = std::getenv("TDORT_OLD_PAL_FIELD") != nullptr || std::getenv("TDORT_OLD_VDL_LINES") != nullptr;
+        const int32_t field = rt.cfg.refresh_hz == 50 && !old_field && w == Gfx::kWidth ? int32_t(Gfx::kPalHeight) : int32_t(Gfx::kHeight);
+        rt.gfx->set_display_buffer(v->second, lines, w, top, field);
         if (auto sv = screen_vdl_.find(s0); sv != screen_vdl_.end())
             if (auto m = vdl_more_.find(sv->second); m != vdl_more_.end()) rt.gfx->set_display_strips(m->second);
     } else if (HleItem* bm = item(scr->children[0])) {
@@ -617,16 +621,30 @@ void Portfolio::install_graphics() {
         // screen, the bottom of each frame was the top of the next screen.
         // TDORT_OLD_VDL_STRIPS=1: only the first entry's memory.
         static const bool old_strips = std::getenv("TDORT_OLD_VDL_STRIPS") != nullptr;
+        // A list may have an entry for every line, each with its own colours:
+        // up to 288 entries are read. Virtuoso and National/Panasonic
+        // Collection send 239, from the second line of the buffer (its address
+        // ends in 2: lines share memory in pairs); read up to 64, all below
+        // the top quarter of the screen was black. Lines are followed one by
+        // one, so such a list is one picture, moved up a line (top -1).
+        // TDORT_OLD_VDL_LINES=1: 64 entries, in whole line pairs.
+        static const bool old_lines = std::getenv("TDORT_OLD_VDL_LINES") != nullptr;
+        const int max_entries = old_lines ? 64 : 288;
+        auto line_after = [](uint32_t at, uint32_t count) {     // the address `count` lines further down
+            if (old_lines) return at + count * 640;
+            const uint32_t l = count + ((at & 2) ? 1 : 0);
+            return (at & ~2u) + (l >> 1) * 1280 + ((l & 1) ? 2 : 0);
+        };
         if (!old_bands && !old_strips && arg(0) && vdl_buffer_[it.num] != 0) {
             std::vector<std::array<uint32_t, 3>> more;
             uint32_t e = arg(0), next_at = 0;
             int32_t line = 0, first_lines = 0;
-            for (int n = 0; n < 64 && guest_range_ok(e, 16); ++n) {
+            for (int n = 0; n < max_entries && guest_range_ok(e, 16); ++n) {
                 const uint32_t ctrl = r32(e), cur = r32(e + 4), link = r32(e + 12);
                 const int32_t count = int32_t(ctrl & 0x1FF);
-                if (n == 0) { first_lines = count; next_at = cur + uint32_t(count) * 640; }
-                else if (cur && count && cur == next_at && more.empty()) { first_lines += count; next_at += uint32_t(count) * 640; }
-                else if (cur && count && !more.empty() && cur == more.back()[2] + more.back()[1] * 640) more.back()[1] += uint32_t(count);
+                if (n == 0) { first_lines = count; next_at = line_after(cur, uint32_t(count)); }
+                else if (cur && count && cur == next_at && more.empty()) { first_lines += count; next_at = line_after(next_at, uint32_t(count)); }
+                else if (cur && count && !more.empty() && cur == line_after(more.back()[2], more.back()[1])) more.back()[1] += uint32_t(count);
                 else if (cur && count) more.push_back({uint32_t(line), uint32_t(count), cur});
                 line += count;
                 if (!link || line >= 288) break;
@@ -634,8 +652,13 @@ void Portfolio::install_graphics() {
                 if (ne == e || !guest_range_ok(ne, 16)) break;
                 e = ne;
             }
+            const bool odd = !old_lines && (vdl_buffer_[it.num] & 2) && first_lines > 0;
+            if (odd) {
+                vdl_buffer_[it.num] &= ~2u;
+                vdl_band_[it.num] = {-1, first_lines + 1};
+            }
             if (!more.empty() && first_lines > 0) {
-                vdl_band_[it.num] = {0, first_lines};
+                if (!odd) vdl_band_[it.num] = {0, first_lines};
                 vdl_more_[it.num] = std::move(more);
                 if (rt.cfg.trace) rt.log("SubmitVDL: shows %08X for %d lines, then %zu more strip(s)", vdl_buffer_[it.num], first_lines, vdl_more_[it.num].size());
             }
@@ -643,11 +666,11 @@ void Portfolio::install_graphics() {
         if (!old_bands && arg(0) && vdl_buffer_[it.num] == 0) {
             uint32_t e = arg(0), buf = 0, next_at = 0;
             int32_t line = 0, top = 0, lines = 0;
-            for (int n = 0; n < 64 && guest_range_ok(e, 16); ++n) {
+            for (int n = 0; n < max_entries && guest_range_ok(e, 16); ++n) {
                 const uint32_t ctrl = r32(e), cur = r32(e + 4), link = r32(e + 12);
                 const int32_t count = int32_t(ctrl & 0x1FF);
-                if (!buf && cur) { buf = cur; top = line; lines = count; next_at = cur + uint32_t(count) * 640; }
-                else if (buf && cur == next_at && count) { lines += count; next_at += uint32_t(count) * 640; }
+                if (!buf && cur) { buf = cur; top = line; lines = count; next_at = line_after(cur, uint32_t(count)); }
+                else if (buf && cur == next_at && count) { lines += count; next_at = line_after(next_at, uint32_t(count)); }
                 else if (buf) break;
                 line += count;
                 if (!link || link > 0x10000 || line >= 288) break;
