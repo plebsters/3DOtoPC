@@ -586,6 +586,14 @@ bool Audio::sampler_frame(Instrument& in, Attachment& a, float& l, float& r) {
             auto sc = [&](int64_t v) { return v < 0 ? v : int64_t(double(v) * k + 0.5); };
             eff.sus_begin = sc(eff.sus_begin); eff.sus_end = sc(eff.sus_end);
             eff.rel_begin = sc(eff.rel_begin); eff.rel_end = sc(eff.rel_end);
+            // A loop to the end of an odd number of bytes comes out one frame
+            // past it: Paddock Note '95's race music (183913 bytes, played as
+            // 16-bit) lost its loop and stopped. TDORT_OLD_LOOP_END=1: lost.
+            static const bool old_end = std::getenv("TDORT_OLD_LOOP_END") != nullptr;
+            if (!old_end) {
+                if (eff.sus_end == int64_t(eff.frames) + 1) eff.sus_end = eff.frames;
+                if (eff.rel_end == int64_t(eff.frames) + 1) eff.rel_end = eff.frames;
+            }
         }
         if (eff.sus_end > int64_t(eff.frames)) eff.sus_end = -1;
         if (eff.rel_end > int64_t(eff.frames)) eff.rel_end = -1;

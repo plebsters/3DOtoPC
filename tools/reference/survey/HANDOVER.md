@@ -119,11 +119,17 @@ matched: Winning Post (`TDORT_OLD_PORT_SIGNAL`), Lucienne's Quest (`TDORT_OLD_EN
 Kamachi (`TDORT_OLD_LOOP_RATIO`). Picture scores don't show that: read "Sound only in the
 emulator" and the loudness in each report.html.
 
-Silent for long stretches in the batch too, not tried again yet: 3D Atlas, Demolition Man, Moon
-Cradle, Sangokushi IV, Nobunaga no Yabou, Dragon Tycoon Edge, Star Control II, Takeru, Nishimura
-Kyoutarou Travel Mystery, Yu Yu Hakusho (the full game; its demo is fine), Paddock Note '95,
-Sesame Street, Princess Maker 2, Ultraman Powered, MegaRace. To look at: Endlessly (one picture
-for 13 s), Tanjou's title colours, SPORT commands 3 and 5 (7 discs).
+Batch tester again on 26 of them (build 33e7664): music back, loudness within 0.4 dB, in 3D Atlas,
+Demolition Man, Moon Cradle, Sangokushi IV, Nobunaga no Yabou, Takeru, Yu Yu Hakusho, Sesame Street,
+Princess Maker 2 and Ultraman Powered; Endlessly's stuck picture gone; Virtuoso 2.8% to 93.9%, Slam
+'n Jam 92.2% to 97.9%. Nishimura Kyoutarou's 16.8% was the comparison lined up 11 s out, since fixed
+in `compare.py`. Fixed since, not tried on the discs: Paddock Note '95 (`TDORT_OLD_LOOP_END`),
+MegaRace's effects (`TDORT_OLD_ZERO_FRAMES`).
+
+Open: Star Control II silent from 35 s, Dragon Tycoon Edge from 41 s (its playMidi program);
+National/Panasonic Collection's "Wide" page without its photos, in some frames only (another
+buffer shown?); Tanjou's title colours; SPORT command 5 with no length (Pyramid Intruder and
+others; command 3 does nothing on the console either).
 
 ## Open leads
 

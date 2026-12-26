@@ -95,6 +95,11 @@ bool Portfolio::parse_aiff(const uint8_t* d, size_t n, Audio::Sample& s, size_t&
     if (rel[0] && marks.count(uint16_t(rel[1])) && marks.count(uint16_t(rel[2]))) {
         s.rel_begin = marks[uint16_t(rel[1])]; s.rel_end = marks[uint16_t(rel[2])];
     }
+    // The audio folio plays what the SSND chunk holds. MegaRace's effects say
+    // 0 frames in their COMM chunk, and none of them sounded.
+    // TDORT_OLD_ZERO_FRAMES=1: 0 frames.
+    static const bool old_zero = std::getenv("TDORT_OLD_ZERO_FRAMES") != nullptr;
+    if (!s.frames && !old_zero) { s.bytes = uint32_t(data_len); s.recompute_frames(); }
     // Bytes the frames occupy (the SSND chunk may be padded).
     Audio::Sample t = s;
     const uint32_t ch = uint32_t(std::max(1, s.channels));

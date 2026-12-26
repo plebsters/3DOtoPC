@@ -1032,6 +1032,8 @@ Environment variables:
 | `TDORT_OLD_PORT_SIGNAL=1` | tasks: a message port's signal stays set after WaitPort or WaitIO slept until its message came (Winning Post's music faded out as soon as it started) |
 | `TDORT_OLD_ENV_COPY=1` | sound: an envelope's points are copied when it is made, not read when it starts (Lucienne's Quest: most of the game's music silent) |
 | `TDORT_OLD_LOOP_RATIO=1` | sound: a compressed sample's loop points are placed without its compression ratio (Yamada Kamachi Bijutsukan's music played once and stopped) |
+| `TDORT_OLD_LOOP_END=1` | sound: a loop that ends at an odd last byte of an 8-bit sample played as 16-bit is dropped (Paddock Note '95's race music stops) |
+| `TDORT_OLD_ZERO_FRAMES=1` | sound: a sound file that says it has 0 frames is silent (MegaRace's effects) |
 | `TDORT_OLD_VDL_LINES=1` | display: only the first 64 entries of a display list are read, in line pairs (Virtuoso and National/Panasonic Collection: only the top quarter of the screen) |
 | `TDORT_OLD_PROGRAM_PRI=1` | tasks: a program started without a priority gets 100, not its starter's (Live! 3DO Magazine CD-ROM 3: Alone in the Dark's demo stays black) |
 | `TDORT_OLD_VBL_COUNT=1` | timing: the timer device's vertical blank count is worked out from the clock, not moved on by the blank itself (Slam 'n Jam '95's demo 4% fast) |
@@ -1869,7 +1871,7 @@ Fixes found by running games (each a difference from the real OS):
   whose range is wider than 16 bits (the patch's Frequency, default 33000) keeps its value. Found
   by an audit that lists every instrument each game creates (`TDORT_AUDIO_LIST=1`); in the other
   13 games tested every instrument is one the runtime plays.
-* Five faults found by the first comparison of the whole collection (372 discs) with the
+* Seven faults found by the first comparison of the whole collection (372 discs) with the
   reference emulator:
   - Winning Post's music was silent after its opening. A task that sleeps in WaitPort (or WaitIO
     with a reply port) until a message comes uses up the port's signal on the console; here it
@@ -1881,6 +1883,10 @@ Fixes found by running games (each a difference from the real OS):
   - Yamada Kamachi Bijutsukan's music played once and stopped. A compressed file's loop points
     were placed as if it were not compressed, past its end, and the loop was dropped
     (`TDORT_OLD_LOOP_RATIO=1`). Takeru and four more discs load such files.
+  - Paddock Note '95's race music stopped after one play: its loop ends at an odd last byte, and
+    rescaled for a 16-bit player that came out a frame past the end (`TDORT_OLD_LOOP_END=1`).
+  - MegaRace's effects were silent. Their files say 0 frames; the console plays what the sound
+    chunk holds (`TDORT_OLD_ZERO_FRAMES=1`).
   - Virtuoso and National/Panasonic Collection showed only the top 64 lines. They send a display
     list with an entry for each line, from the buffer's second line; up to 288 entries are read
     now, and a PAL game's list fills the PAL field (`TDORT_OLD_VDL_LINES=1`).

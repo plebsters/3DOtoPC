@@ -175,6 +175,14 @@ def align(ref, conv, max_shift_s=40.0):
     else:
         method, lag, corr = "picture", lag_p / 100.0, corr_p
     lag = refine_picture(ref, conv, lag)
+    # A tune that repeats can match at the wrong time (Nishimura Kyoutarou
+    # Travel Mystery: 11 s out at 0.57, which put the presses in the wrong
+    # scenes). When the two disagree, the pictures themselves decide.
+    if method == "sound" and abs(lag_a - lag_p) > 100:
+        lag2 = refine_picture(ref, conv, lag_p / 100.0)
+        d1, d2 = picture_distance(ref, conv, lag, step=4), picture_distance(ref, conv, lag2, step=4)
+        if d1 is not None and d2 is not None and d2 < 0.7 * d1:
+            method, lag, corr = "picture", lag2, corr_p
     local = local_lags(ref, conv, ea, eb, lag, method)
     return method, lag, corr, local, (lag_a / 100.0, corr_a, lag_p / 100.0, corr_p)
 
