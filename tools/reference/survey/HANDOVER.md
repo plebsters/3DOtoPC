@@ -132,6 +132,18 @@ specks (`TDORT_OLD_VDL_BACKGROUND`). The last one's photos on its "Wide" page we
 they come up to a second sooner than on the console, which is its remaining difference (87.5%, in
 step 99.9%).
 
+Tried on the discs since (build 002cfde): MegaRace 97.7%, Paddock Note '95 99.1%, Nishimura 95.2%, no
+silent music. 60 more games of the first batch on the same build: none worse than 0.2 points but Space
+Hulk (random play), Microcosm 86.9% to 99.2%.
+
+Fixed after that: BioFury hung a few seconds into play (`TDORT_OLD_KNOB_VALUE`); the batch's presses
+don't reach it. Space Hulk's effects 9 dB too loud and distorted (`TDORT_OLD_KNOB_RANGE`; the beta disc
+from +8.5 to +0.4 dB, 37 clicks to 0). Not tried yet on the others that were too loud in the batch: Blood
+Angels +10.5 dB, Lemmings +5.2, Flopon World +4.0, Jurassic Park +3.7, Samurai Shodown +2.5, Captain
+Quazar +2.2, MegaRace +1.3. Not done: mixer8x2amp's own Amplitude knob is ignored (Return Fire plays it).
+Return Fire - Maps O' Death's +12 dB is no fault: it repeats its "original game needed" screen, as on
+the console, and only Opera is silent after the first time.
+
 Open: Tanjou's title colours; SPORT command 5 with no length (Pyramid Intruder and
 others; command 3 does nothing on the console either).
 

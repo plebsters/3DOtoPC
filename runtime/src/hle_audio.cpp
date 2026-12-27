@@ -23,7 +23,7 @@ enum : uint32_t {
     kAfSustainBegin = 31, kAfSustainEnd = 32, kAfReleaseBegin = 33, kAfReleaseEnd = 34, kAfNumBytes = 35,
     kAfAddress = 36, kAfSample = 37, kAfPriority = 39, kAfSetFlags = 40, kAfClearFlags = 41, kAfFrequency = 42, kAfEnvelope = 43,
     kAfHookName = 44, kAfStartAt = 45, kAfSampleRate = 46, kAfCompressionRatio = 47, kAfCompressionType = 48,
-    kAfNumBits = 49, kAfBaseFreq = 51, kAfDataOffset = 55, kAfDataSize = 56, kAfStatus = 60,
+    kAfNumBits = 49, kAfBaseFreq = 51, kAfDataOffset = 55, kAfDataSize = 56, kAfCurrent = 59, kAfStatus = 60,
     kAfImageAddress = 63, kAfImageLength = 64, kAfLeaveInPlace = 65,
 };
 constexpr uint32_t kFourccSdx2 = 0x53445832u, kFourccAdp4 = 0x41445034u;   // 'SDX2', 'ADP4'
@@ -892,6 +892,12 @@ void Portfolio::install_audio(std::map<int32_t, HleFn>& av) {
             t.recompute_frames();
             whole = t.frames;
         }
+        // A knob's current value. BioFury fades a sound out by reading its
+        // Amplitude knob and setting it a step lower until it reaches 0; the
+        // value never came, and the game hung there soon after play began.
+        // TDORT_OLD_KNOB_VALUE=1: not given.
+        static const bool old_knob = std::getenv("TDORT_OLD_KNOB_VALUE") != nullptr;
+        const auto knob = knobs_.find(id);
         uint32_t p = arg(1);
         for (int guard = 0; p && guard < 256; ++guard, p += 8) {
             const uint32_t t = r32(p);
@@ -899,6 +905,9 @@ void Portfolio::install_audio(std::map<int32_t, HleFn>& av) {
             if (t == kTagJump) { p = r32(p + 4) - 8; continue; }
             uint32_t v = r32(p + 4);
             if (t == kAfStatus) v = uint32_t(rt.audio->status(id));
+            else if (t == kAfCurrent && !old_knob) {
+                if (knob != knobs_.end()) v = uint32_t(rt.audio->knob_now(knob->second.first, knob->second.second));
+            }
             else if (s) switch (t) {
                 case kAfAddress: v = s->addr; break;
                 case kAfNumBytes: v = s->bytes; break;

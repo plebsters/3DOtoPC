@@ -241,13 +241,32 @@ int32_t Audio::documented_frequency(const Instrument& in, int32_t v) {
     return int32_t(std::min<int64_t>(int64_t(v) * 2, 0x7FFFFFFF));
 }
 
+// A knob keeps to the range its instrument's file gives it: 0 to 0x7FFF for a
+// mixer's gains and for every system player's Amplitude (the same on 38 discs).
+// Space Hulk sets its effects' mixer gains to 0x3FC00, which the console takes
+// as full level; as it was, they played eight times as loud, badly distorted.
+// TDORT_OLD_KNOB_RANGE=1: any value.
+static int32_t knob_range(const Audio::Instrument& in, const std::string& k, int32_t value) {
+    static const bool old = std::getenv("TDORT_OLD_KNOB_RANGE") != nullptr;
+    if (old || in.kind == Audio::Kind::Patch || in.kind == Audio::Kind::Effect) return value;
+    if (k == "Amplitude" || (in.kind == Audio::Kind::Mixer && has(k, "Gain"))) return std::clamp(value, 0, 0x7FFF);
+    return value;
+}
+
 void Audio::set_knob(int32_t ins, const std::string& k, int32_t value) {
     if (Instrument* in = instrument(ins)) {
-        in->knobs[k] = value;
+        in->knobs[k] = knob_range(*in, k, value);
         knobs_changed(*in);
         if (in->kind == Kind::Envelope && (k == "Env.request" || k == "Request")) in->env_game = true;
         if (k == "Frequency" || k == "Rate") in->pitch_step = -1;   // an explicit rate overrides note tags
     }
+}
+
+int32_t Audio::knob_now(int32_t ins, const std::string& k) {
+    const Instrument* in = instrument(ins);
+    if (!in) return 0;
+    if (auto it = in->knobs.find(k); it != in->knobs.end()) return it->second;
+    return k == "Amplitude" ? 0x7FFF : k == "Frequency" ? 0x8000 : 0;
 }
 
 static void reset_play(Audio::Attachment& a) {
@@ -279,7 +298,7 @@ void Audio::start(int32_t id, int32_t amplitude, int32_t rate, int32_t pitch, in
             if (in->patch->blocks[b].type == Patch::Type::Envelope) in->pst[b * 4 + 1] = 0.0;
     } else if (in->kind == Kind::Patch) std::fill(in->pst.begin(), in->pst.end(), 0.0);   // envelopes from the start
     knobs_changed(*in);
-    if (amplitude >= 0) in->knobs["Amplitude"] = amplitude;
+    if (amplitude >= 0) in->knobs["Amplitude"] = knob_range(*in, "Amplitude", amplitude);
     else if (velocity >= 0) in->knobs["Amplitude"] = std::min(0x7FFF, velocity * 0x7FFF / 127);
     // AF_TAG_RATE sets the player's Frequency knob as it is, and so does
     // AF_TAG_FREQUENCY for a sample player (see documented_frequency).

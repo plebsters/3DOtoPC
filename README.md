@@ -1032,6 +1032,8 @@ Environment variables:
 | `TDORT_OLD_PORT_SIGNAL=1` | tasks: a message port's signal stays set after WaitPort or WaitIO slept until its message came (Winning Post's music faded out as soon as it started) |
 | `TDORT_OLD_ENV_COPY=1` | sound: an envelope's points are copied when it is made, not read when it starts (Lucienne's Quest: most of the game's music silent) |
 | `TDORT_OLD_LOOP_RATIO=1` | sound: a compressed sample's loop points are placed without its compression ratio (Yamada Kamachi Bijutsukan's music played once and stopped) |
+| `TDORT_OLD_KNOB_VALUE=1` | sound: a knob's current value is not given to a game that asks (BioFury hangs soon after play begins) |
+| `TDORT_OLD_KNOB_RANGE=1` | sound: a mixer's gains and a player's volume take values beyond full level (Space Hulk: effects eight times too loud and distorted) |
 | `TDORT_OLD_SAMPLE_INFO=1` | sound: a compressed sample reports a width of 1 byte, and a scanned file only the length scanned (Star Control II: no music after its opening film) |
 | `TDORT_OLD_SCAVENGE=1` | sound: ScavengeInstrument makes a new instrument instead of naming one to take over (Dragon Tycoon Edge's MIDI music stops) |
 | `TDORT_OLD_LOOP_END=1` | sound: a loop that ends at an odd last byte of an 8-bit sample played as 16-bit is dropped (Paddock Note '95's race music stops) |
@@ -1874,6 +1876,12 @@ Fixes found by running games (each a difference from the real OS):
   whose range is wider than 16 bits (the patch's Frequency, default 33000) keeps its value. Found
   by an audit that lists every instrument each game creates (`TDORT_AUDIO_LIST=1`); in the other
   13 games tested every instrument is one the runtime plays.
+* BioFury hung a few seconds into play. It fades a sound out by reading the volume knob's current
+  value and setting it a step lower until it reaches 0; the value was never given, so the loop did
+  not end (`TDORT_OLD_KNOB_VALUE=1`).
+* Space Hulk's sound effects were about 9 dB too loud and badly distorted. It sets mixer gains far
+  beyond full level, which the console limits to the range in the mixer's file, 0 to 0x7FFF; so are
+  every system player's volumes now (`TDORT_OLD_KNOB_RANGE=1`).
 * Ten faults found by the first comparison of the whole collection (372 discs) with the
   reference emulator:
   - Winning Post's music was silent after its opening. A task that sleeps in WaitPort (or WaitIO
