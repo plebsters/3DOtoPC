@@ -192,6 +192,11 @@ $cache = Join-Path $build 'CMakeCache.txt'
 if ((Test-Path $cache) -and -not (Select-String -LiteralPath $cache -SimpleMatch "CMAKE_GENERATOR:INTERNAL=$gen" -Quiet)) {
     Remove-Item -Recurse -Force $build
 }
+# Made before this folder was moved or renamed: CMake refuses it
+$homeLine = 'CMAKE_HOME_DIRECTORY:INTERNAL=' + ([System.IO.Path]::GetFullPath($Root).TrimEnd('\', '/') -replace '\\', '/')
+if ((Test-Path $cache) -and -not ((Get-Content -LiteralPath $cache) -contains $homeLine)) {
+    Remove-Item -Recurse -Force $build
+}
 if (-not (Test-Path $cache)) {
     cmake -S $Root -B $build -G $gen -DCMAKE_BUILD_TYPE=Release -DTDO_BUILD_TESTS=OFF
     if ($LASTEXITCODE -ne 0) { Fail 'CMake configure failed (see above).'; Done 1 }

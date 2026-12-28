@@ -699,6 +699,21 @@ int convert(const tdo_convert_options& opt, const Ctx& cx) {
         std::error_code rm_ec;
         fs::remove(bdir / "CMakeCache.txt", rm_ec);   // the project changed shape: configure afresh
     }
+    // Converted before its folder was moved or renamed: CMake refuses a build
+    // folder made for another path.
+    {
+        std::ifstream f(bdir / "CMakeCache.txt");
+        const std::string key = "CMAKE_HOME_DIRECTORY:INTERNAL=";
+        for (std::string line; std::getline(f, line);) {
+            if (line.rfind(key, 0) != 0) continue;
+            while (!line.empty() && line.back() == '\r') line.pop_back();
+            std::error_code eq_ec;
+            const bool same = fs::equivalent(fs::u8path(line.substr(key.size())), out, eq_ec);
+            f.close();
+            if (!same || eq_ec) { std::error_code rm_ec; fs::remove_all(bdir, rm_ec); }
+            break;
+        }
+    }
     if (tdo::run_command(conf, out.u8string(), echo) != 0) { cx.error("CMake configure failed"); return 7; }
 
     cx.progress(TDO_STAGE_BUILD, 0);

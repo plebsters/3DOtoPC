@@ -51,6 +51,13 @@ echo Using generator: %GEN%
 rem Start fresh if an earlier build used a different generator.
 if exist "build\CMakeCache.txt" findstr /c:"CMAKE_GENERATOR:INTERNAL=%GEN%" "build\CMakeCache.txt" >nul 2>nul
 if exist "build\CMakeCache.txt" if errorlevel 1 rmdir /s /q build
+rem Start fresh too if this folder was moved or renamed since: CMake refuses a build
+rem folder made for another path. (The path in the cache has forward slashes.)
+set "HERE=%~dp0"
+set "HERE=%HERE:~0,-1%"
+set "HERE=%HERE:\=/%"
+if exist "build\CMakeCache.txt" findstr /i /l /c:"CMAKE_HOME_DIRECTORY:INTERNAL=%HERE%" "build\CMakeCache.txt" >nul 2>nul
+if exist "build\CMakeCache.txt" if errorlevel 1 rmdir /s /q build
 
 rem ---------------------------------------------------------------- native core
 echo.
