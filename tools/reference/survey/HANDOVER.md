@@ -148,6 +148,8 @@ Long play test (no emulator): `play_presses.py SEED FRAMES` writes random play; 
 it for 36000 frames (10 minutes, about a minute to run) and read the verdict in tdort_report.txt. It
 finds BioFury's old hang (`TDORT_OLD_KNOB_VALUE=1`) with both seeds tried. 37 local games, seeds 1 and
 2: Super Street Fighter II Turbo crashed 6:23 into its demo loop (`TDORT_OLD_ITEM_PAGES`), nothing else.
+The batch tester does the same on Windows: `batch-test.ps1 FOLDER -Frames 36000 -PressFile
+tools\play-test-presses.txt -Hours 8` (seed 1; it stops after 8 hours and carries on next time).
 Not faults: Operation JumpGate wants a Shock Wave save; Dragon Tycoon Edge and the Flopon World demo end
 themselves; a pause left on by the random presses reads as "waiting for input".
 

@@ -22,6 +22,11 @@
 #                              set up with Setup-Reference.ps1) with the same buttons and
 #                              score how closely the pictures match (slower: about 3x)
 #           -OperaTimeoutMinutes 30  stop a comparison that takes longer than this
+#           -PressFile f       the buttons to press (the TDORT_PRESS format, one or more a
+#                              line), e.g. tools\play-test-presses.txt with -Frames 36000:
+#                              ten minutes of random play, to find hangs and crashes
+#           -Hours 8           start no more games after this long and write the report;
+#                              the next run carries on (0: no limit)
 
 param(
     [Parameter(Position = 0, ValueFromRemainingArguments = $true)][string[]]$Inputs,
@@ -32,7 +37,9 @@ param(
     [string]$Only = '*',
     [switch]$NoPause,
     [switch]$Opera,
-    [int]$OperaTimeoutMinutes = 30
+    [int]$OperaTimeoutMinutes = 30,
+    [string]$PressFile = '',
+    [double]$Hours = 0
 )
 
 $ErrorActionPreference = 'Continue'
@@ -213,6 +220,10 @@ for ($f = 1800; $f -lt $Frames - 60; $f += 150) {
     $i++
 }
 $pressSpec = $press -join ','
+if ($PressFile) {
+    if (-not (Test-Path -LiteralPath $PressFile)) { Fail "Not found: $PressFile"; Done 1 }
+    $pressSpec = '@' + (Resolve-Path -LiteralPath $PressFile).ProviderPath
+}
 
 $gamesDir = Join-Path $Root 'games'
 $results = Join-Path $Root 'batch-results'
@@ -296,6 +307,7 @@ if ($Opera) {
 
 # ---------------------------------------------------------------- run
 $n = 0
+$batchStart = Get-Date
 foreach ($job in $jobs) {
     $n++
     $name = $job.Name
@@ -306,6 +318,11 @@ foreach ($job in $jobs) {
     if ((Test-Path $resFile) -and -not $Rerun) {
         $prev = (Get-Content -LiteralPath $resFile -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json -ErrorAction SilentlyContinue).Status
         if ($prev -ne 'Conversion failed' -and $prev -ne 'Not tested') { Write-Host "[$n/$($jobs.Count)] $name - already tested, skipping"; continue }
+    }
+    if ($Hours -gt 0 -and ((Get-Date) - $batchStart).TotalHours -ge $Hours) {
+        Write-Host ''
+        Write-Host "The time limit of $Hours hours is up, before $name. Run it again to carry on from there." -ForegroundColor Yellow
+        break
     }
     New-Item -ItemType Directory -Force -Path $resDir | Out-Null
     Get-ChildItem -LiteralPath $resDir -File -ErrorAction SilentlyContinue | Remove-Item -Force
