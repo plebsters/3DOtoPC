@@ -137,7 +137,7 @@ HleItem& Portfolio::new_item(ItemKind k, uint8_t subsys, uint8_t type, uint32_t 
     // that is full they go in the runtime's own area instead (no failure to
     // report: Road Rash fills its memory and keeps creating items).
     quiet_alloc_ = true;
-    it.addr = from_game_heap ? alloc(it.size, kMemFromTop) : rt.hle_alloc(it.size);
+    it.addr = from_game_heap ? alloc_item(it.size) : rt.hle_alloc(it.size);
     quiet_alloc_ = false;
     if (!it.addr) {
         // Road Rash fills its memory and then creates and deletes items all
@@ -153,7 +153,7 @@ HleItem& Portfolio::new_item(ItemKind k, uint8_t subsys, uint8_t type, uint32_t 
     // Item structures are the system's, not the creating task's: a device made
     // on first lookup by a short-lived program (Gex's movie player opens "mac")
     // must outlive it, so its memory is never freed with that program's.
-    alloc_owner_.erase(it.addr);
+    if (!in_system_page(it.addr)) alloc_owner_.erase(it.addr);
     it.heap_owned = from_game_heap && it.addr && it.addr < kHleHeapBase;
     if (it.addr) {
         std::vector<uint8_t> zero(it.size, 0);
@@ -278,7 +278,7 @@ int32_t Portfolio::delete_item(int32_t num) {
         it = item(num);
     }
     if (it->subsys == kSubsysAudio) audio_deleted(*it);
-    if (it->heap_owned) free_mem(it->addr);
+    if (it->heap_owned) free_item(it->addr, it->size);
     else if (it->addr >= kHleHeapBase && it->size) hle_spare_[it->size].push_back(it->addr);   // reused (above)
     it->alive = false;
     return 0;
@@ -403,6 +403,61 @@ void Portfolio::update_free_page_bits() {
     fill(memhdr_vram_, free_vram_);
 }
 
+// Item structures are kept in pages of the system's own, as on the console,
+// so that a new one never lands in memory the game has just freed. Super
+// Street Fighter II Turbo unloads its fighters' code after a demo fight and
+// still calls into it on the next frames; the structure of a thread it starts
+// in between was put over that code's table of functions, and the game jumped
+// to 0, 6 minutes into its demo loop. TDORT_OLD_ITEM_PAGES=1: in the game's
+// free memory.
+static constexpr uint32_t kSystemPage = 2048;
+
+bool Portfolio::in_system_page(uint32_t a) const { return system_pages_.count(a & ~(kSystemPage - 1)) != 0; }
+
+uint32_t Portfolio::alloc_item(uint32_t size) {
+    static const bool old = std::getenv("TDORT_OLD_ITEM_PAGES") != nullptr;
+    const uint32_t sz = (size + 15) & ~15u;
+    if (old || sz > kSystemPage / 4) return alloc(size, kMemFromTop);
+    uint32_t a = take_top(system_free_, sz);
+    if (!a) {
+        // From the bottom of memory, where the console's OS is; games' small
+        // blocks (the fighters' code) come and go at the top.
+        const uint32_t page = take_aligned(free_dram_, kSystemPage, kSystemPage, false);
+        if (!page) return alloc(size, kMemFromTop);   // no page left: any gap will do
+        allocs_[page] = kSystemPage;                  // no owner: outlives the task that needed it
+        update_free_page_bits();
+        system_pages_.insert(page);
+        give(system_free_, page, kSystemPage);
+        a = take_top(system_free_, sz);
+    }
+    return a;
+}
+
+void Portfolio::free_item(uint32_t a, uint32_t size) {
+    if (in_system_page(a)) give(system_free_, a, (size + 15) & ~15u);
+    else free_mem(a);
+}
+
+// Pages with no structure left in them go back to the game when it runs out.
+bool Portfolio::free_system_pages() {
+    bool any = false;
+    for (auto it = system_pages_.begin(); it != system_pages_.end();) {
+        const uint32_t page = *it;
+        auto f = system_free_.upper_bound(page);
+        if (f == system_free_.begin()) { ++it; continue; }
+        --f;
+        const uint32_t b = f->first, end = b + f->second;
+        if (end < page + kSystemPage) { ++it; continue; }
+        system_free_.erase(f);
+        if (b < page) system_free_[b] = page - b;
+        if (end > page + kSystemPage) system_free_[page + kSystemPage] = end - (page + kSystemPage);
+        it = system_pages_.erase(it);
+        free_mem(page);
+        any = true;
+    }
+    return any;
+}
+
 uint32_t Portfolio::alloc(uint32_t size, uint32_t flags) {
     if (size == 0 || size > kRamEnd) return 0;
     uint32_t sz = (size + 15) & ~15u;
@@ -489,6 +544,7 @@ uint32_t Portfolio::alloc(uint32_t size, uint32_t flags) {
     if (flags & kMemVram) a = pick(free_vram_, sz);
     else if (!(a = dram_ok() ? pick(free_dram_, sz) : 0) && !(flags & 0x00080000u /*MEMTYPE_DRAM*/))
         a = pick(free_vram_, sz);   // 3DO memory is unified enough (unless DRAM was asked for)
+    if (!a && free_system_pages()) return alloc(size, flags);
     if (!a) {
         if (!quiet_alloc_) {
             uint32_t total = 0, largest = 0;

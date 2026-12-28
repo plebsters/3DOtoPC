@@ -973,6 +973,7 @@ Environment variables:
 | `TDORT_OLD_WHERE_FRAMES=1` | `WhereAttachment` returns sample frames instead of a byte offset |
 | `TDORT_NO_VDL_CLUT=1` | colour words in a display list (VDL) are ignored; the standard ramp is used |
 | `TDORT_OLD_FB_MSB=1` | the cel engine leaves frame-buffer bit 15 clear instead of writing the pixel's P bit |
+| `TDORT_OLD_ITEM_PAGES=1` | the system's structures (threads, messages, ...) are put in the game's free memory instead of pages of their own (Super Street Fighter II Turbo crashes about 6 minutes into its demo loop) |
 | `TDORT_OLD_ALLOC_LOW=1` | large allocations take the lowest free block instead of preferring memory above 512 KB |
 | `TDORT_OLD_CUE_SIGNALS=1` | a deleted audio cue keeps its signal bit allocated (old behaviour) |
 | `TDORT_OLD_PRI_CAP=1` | a thread more than 15 above its creator's priority is capped even when the priority is valid (10-199) |
@@ -1876,6 +1877,10 @@ Fixes found by running games (each a difference from the real OS):
   whose range is wider than 16 bits (the patch's Frequency, default 33000) keeps its value. Found
   by an audit that lists every instrument each game creates (`TDORT_AUDIO_LIST=1`); in the other
   13 games tested every instrument is one the runtime plays.
+* Super Street Fighter II Turbo crashed when left on its demo loop for about 6 minutes. It unloads its
+  fighters' code after a demo fight but still calls into it on the next frames; a thread's structure
+  was put over that code in between. The system's structures now have pages of their own, from the
+  bottom of memory, as on the console (`TDORT_OLD_ITEM_PAGES=1`). Save states: version 23.
 * BioFury hung a few seconds into play. It fades a sound out by reading the volume knob's current
   value and setting it a step lower until it reaches 0; the value was never given, so the loop did
   not end (`TDORT_OLD_KNOB_VALUE=1`).

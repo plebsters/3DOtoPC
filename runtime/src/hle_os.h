@@ -160,6 +160,10 @@ public:
     static constexpr uint32_t kGcFGPen = 20, kGcBGPen = 24, kGcPenX = 28, kGcPenY = 32;
     void     delete_task_items(const HleTask& t);
     void     free_mem(uint32_t addr);
+    uint32_t alloc_item(uint32_t size);
+    void     free_item(uint32_t addr, uint32_t size);
+    bool     in_system_page(uint32_t addr) const;
+    bool     free_system_pages();
 
     // ---- guest lists (Exec-style: head / null / tailpred anchor)
     void     list_init(uint32_t l, uint32_t name_ptr);
@@ -447,6 +451,8 @@ private:
     std::deque<HleItem> items_;
     std::map<std::string, int> stub_counts_;
     std::map<uint32_t, uint32_t> free_dram_, free_vram_, allocs_;
+    std::set<uint32_t> system_pages_;                      // pages for item structures (alloc_item), and the gaps in them
+    std::map<uint32_t, uint32_t> system_free_;
     bool quiet_alloc_ = false;                    // an allocation with a fallback: don't log a failure
     std::map<uint32_t, std::vector<uint32_t>> hle_spare_;  // deleted items' structures in the runtime's area, by size, for reuse
     std::map<uint32_t, int32_t> alloc_owner_;     // allocation -> item of the task that owns it (threads: their owner)
