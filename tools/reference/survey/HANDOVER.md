@@ -153,6 +153,15 @@ tools\play-test-presses.txt -Hours 8` (seed 1; it stops after 8 hours and carrie
 Not faults: Operation JumpGate wants a Shock Wave save; Dragon Tycoon Edge and the Flopon World demo end
 themselves; a pause left on by the random presses reads as "waiting for input".
 
+First night of the play test on the discs (build 15f778f, 174 games, 20th Century Video Almanac to Mad
+Dog McCree): 160 kept going, 10 ended themselves, 3 stopped, 1 crashed. Fixed: Insector War
+(`TDORT_OLD_WHERE_ENDED`), Gateway to English (`TDORT_OLD_NAME_LEAK`), F1GP (`TDORT_OLD_STACK_TAG`).
+Open: 3DO Interactive Sampler (Europe) crashes starting its Dragon's Lair demo, after LoadInstrument
+(jump to 001F17C4, inside the audio folio's base; needs the disc); Jiei Shoubou Katsudou no Gakushuu
+stops at a chapter menu, its MPEG audio thread calling the FMVAudioDevice stub over and over (a Video
+CD module disc). Not faults: Cowboy Casino takes no button while a direction is held, in Opera
+too; Insector War's quit screen; Family Feud is black from 33 s in Opera as well.
+
 Open: Tanjou's title colours; SPORT command 5 with no length (Pyramid Intruder and
 others; command 3 does nothing on the console either).
 

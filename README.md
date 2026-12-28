@@ -973,6 +973,9 @@ Environment variables:
 | `TDORT_OLD_WHERE_FRAMES=1` | `WhereAttachment` returns sample frames instead of a byte offset |
 | `TDORT_NO_VDL_CLUT=1` | colour words in a display list (VDL) are ignored; the standard ramp is used |
 | `TDORT_OLD_FB_MSB=1` | the cel engine leaves frame-buffer bit 15 clear instead of writing the pixel's P bit |
+| `TDORT_OLD_WHERE_ENDED=1` | sound: a sample played to its end stays at its end for `WhereAttachment`, not on the console's block of silence (Insector War hangs on its character selection) |
+| `TDORT_OLD_NAME_LEAK=1` | names of deleted items and program arguments are never given back (Gateway to English stops about 9 minutes in) |
+| `TDORT_OLD_STACK_TAG=1` | threads' stacks left behind by an older C library are not reclaimed when memory runs out (F1GP quits after a few minutes) |
 | `TDORT_OLD_ITEM_PAGES=1` | the system's structures (threads, messages, ...) are put in the game's free memory instead of pages of their own (Super Street Fighter II Turbo crashes about 6 minutes into its demo loop) |
 | `TDORT_OLD_ALLOC_LOW=1` | large allocations take the lowest free block instead of preferring memory above 512 KB |
 | `TDORT_OLD_CUE_SIGNALS=1` | a deleted audio cue keeps its signal bit allocated (old behaviour) |
@@ -1877,6 +1880,14 @@ Fixes found by running games (each a difference from the real OS):
   whose range is wider than 16 bits (the patch's Frequency, default 33000) keeps its value. Found
   by an audit that lists every instrument each game creates (`TDORT_AUDIO_LIST=1`); in the other
   13 games tested every instrument is one the runtime plays.
+* Three faults found by ten minutes of random play in 174 games. Insector War hung on its character
+  selection: it waits for a sound by the length of another, longer one, which ends on the console
+  because a finished sound's channel is on a block of silence far away
+  (`TDORT_OLD_WHERE_ENDED=1`). Gateway to English stopped after about 9 minutes: the names of deleted
+  items and the arguments of programs were never given back and filled the runtime's own small area
+  (`TDORT_OLD_NAME_LEAK=1`); seven more games filled it. F1GP ran out of memory and quit: an older
+  C library asks the kernel to free a thread's stack without saying which, and it was ignored; such
+  stacks are now reclaimed when memory runs out (`TDORT_OLD_STACK_TAG=1`). Save states: version 24.
 * Super Street Fighter II Turbo crashed when left on its demo loop for about 6 minutes. It unloads its
   fighters' code after a demo fight but still calls into it on the next frames; a thread's structure
   was put over that code in between. The system's structures now have pages of their own, from the

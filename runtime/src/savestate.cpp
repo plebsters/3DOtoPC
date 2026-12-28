@@ -203,6 +203,7 @@ struct StateIO {
         a(p.items_); a(p.stub_counts_); a(p.free_dram_); a(p.free_vram_); a(p.allocs_); a(p.quiet_alloc_);
         if (a.saving || a.version >= 23) { a(p.system_pages_); a(p.system_free_); }   // 23
         else { p.system_pages_.clear(); p.system_free_.clear(); }
+        if (a.saving || a.version >= 24) a(p.left_stacks_); else p.left_stacks_.clear();   // 24
         a(p.alloc_owner_); a(p.aliases_);
         // 10: the screens' colours and modes and the drive's timing were left out: after a
         // rewind or a loaded state a game could lose its palettes or screen groups, or the
@@ -243,7 +244,7 @@ template <class T> void StateAr::io_struct(T& v) { StateIO::io(*this, v); }
 // File layout: magic, version, the game's LaunchMe hash, the frame, then the data.
 static constexpr char kMagic[8] = {'3', 'D', 'O', 'S', 'T', 'A', 'T', 'E'};
 static constexpr uint32_t kOldestVersion = 10;   // the oldest that still loads
-static constexpr uint32_t kVersion = 23;  // 9: second control pad; 10: tasks' opened items; 11: listeners' settings; 12: display averaging; 13: the 60 fps clock; 14: patch instruments; 15: VDL bands; 16: display position; 17: decoder's previous frame; 18: VDL strips; 19: exact timer wakes and stream read-ahead; 20: duck player level; 21: where envelopes' points are, compression ratios; 22: when instruments started; 23: the pages item structures are in
+static constexpr uint32_t kVersion = 24;  // 9: second control pad; 10: tasks' opened items; 11: listeners' settings; 12: display averaging; 13: the 60 fps clock; 14: patch instruments; 15: VDL bands; 16: display position; 17: decoder's previous frame; 18: VDL strips; 19: exact timer wakes and stream read-ahead; 20: duck player level; 21: where envelopes' points are, compression ratios; 22: when instruments started; 23: the pages item structures are in; 24: ended threads' stacks
 
 static uint64_t checksum(const uint8_t* p, size_t n) {
     uint64_t h = 1469598103934665603ull;

@@ -1082,6 +1082,26 @@ void Portfolio::install_audio_swis() {
             c.r[0] = uint32_t(int64_t(double(int64_t(a->pos)) * rt.audio->attachment_bytes_per_frame(int32_t(arg(0)))));
         else
             c.r[0] = uint32_t(a->pos);
+        // The console reads the sound channel's address and takes the sample's
+        // from it. Once a sample has played to its end the channel is on the
+        // folio's block of silence, or on the next sample linked to it, so the
+        // offset is far past the end. Insector War waits for one sound by the
+        // length of another, longer one, and hung on its character selection.
+        // Measured with the disc in Opera: silence at 001FB540, 32 bytes, over
+        // and over. TDORT_OLD_WHERE_ENDED=1: stays at the end.
+        static const bool old_ended = std::getenv("TDORT_OLD_WHERE_ENDED") != nullptr;
+        const Audio::Sample* smp = a->sample ? rt.audio->sample(a->sample) : nullptr;
+        if (!old && !old_ended && smp && smp->addr && smp->frames && !a->active && !a->envelope && a->pos >= double(smp->frames)) {
+            uint32_t at = 0x001FB540 + uint32_t(rt.audio->frames_out() * 2 & 0x1E);
+            if (const Audio::Instrument* in = rt.audio->instrument(a->ins))
+                for (int32_t o : in->atts) {
+                    const Audio::Attachment* b = rt.audio->attachment(o);
+                    if (!b || !b->active || b->envelope || b->fifo != a->fifo) continue;
+                    const Audio::Sample* t = rt.audio->sample(b->sample);
+                    if (t && t->addr) at = t->addr + uint32_t(double(int64_t(b->pos)) * rt.audio->attachment_bytes_per_frame(o));
+                }
+            c.r[0] = at - smp->addr;
+        }
         if (rt.cfg.trace) rt.log("WhereAttachment(%d) -> %u (frame %lld of %s)", int32_t(arg(0)), c.r[0], (long long)a->pos, a->sample ? "a sample" : "an envelope");
     });
     A(32, "BendInstrumentPitch", [this, bad](Cpu*) {

@@ -116,6 +116,7 @@ public:
     uint8_t  r8(uint32_t a) const;
     void     w8(uint32_t a, uint8_t v);
     std::string rstr(uint32_t a, size_t max = 512) const;
+    static bool old_name_leak();
     uint32_t guest_string(const std::string& s);          // allocated in the HLE heap
     uint32_t arg(int n) const;                            // APCS: r0-r3, then stack
     bool     guest_range_ok(uint32_t a, uint32_t len) const;
@@ -164,6 +165,7 @@ public:
     void     free_item(uint32_t addr, uint32_t size);
     bool     in_system_page(uint32_t addr) const;
     bool     free_system_pages();
+    bool     free_left_stacks();
 
     // ---- guest lists (Exec-style: head / null / tailpred anchor)
     void     list_init(uint32_t l, uint32_t name_ptr);
@@ -453,6 +455,7 @@ private:
     std::map<uint32_t, uint32_t> free_dram_, free_vram_, allocs_;
     std::set<uint32_t> system_pages_;                      // pages for item structures (alloc_item), and the gaps in them
     std::map<uint32_t, uint32_t> system_free_;
+    std::map<uint32_t, int32_t> left_stacks_;              // threads' stacks nobody has freed yet, and the thread (create_task)
     bool quiet_alloc_ = false;                    // an allocation with a fallback: don't log a failure
     std::map<uint32_t, std::vector<uint32_t>> hle_spare_;  // deleted items' structures in the runtime's area, by size, for reuse
     std::map<uint32_t, int32_t> alloc_owner_;     // allocation -> item of the task that owns it (threads: their owner)

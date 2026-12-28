@@ -346,7 +346,7 @@ void Portfolio::preempt() {
 int32_t Portfolio::create_task(const std::string& name, uint32_t tags, uint8_t pri, bool module) {
     uint32_t pc = 0, stack_size = 0, argc = 0, argp = 0, sp = 0, base = c.r[9], owned_stack = 0;
     int32_t exit_msg = 0;
-    bool has_pc = false;
+    bool has_pc = false, stack_tag = false;
     uint32_t aif = 0, image_size = 0, cmdstr = 0;
     each_tag(tags, [&](uint32_t t, uint32_t a) {
         if (rt.cfg.trace) rt.log("CreateTask \"%s\" tag %u = %08X", name.c_str(), t, a);
@@ -357,7 +357,7 @@ int32_t Portfolio::create_task(const std::string& name, uint32_t tags, uint8_t p
         case kTagTaskArgp: argp = a; break;
         case kTagTaskSp: sp = a; break;
         case kTagTaskBase: base = a; break;
-        case kTagTaskAllocdThreadSp: owned_stack = a; break;
+        case kTagTaskAllocdThreadSp: owned_stack = a; stack_tag = true; break;
         case 25 /* CREATETASK_TAG_MSGFROMCHILD */: exit_msg = int32_t(a); break;
         case 18 /* CREATETASK_TAG_IMAGESZ */: image_size = a; break;
         case 19 /* CREATETASK_TAG_AIF */: aif = a; break;
@@ -396,6 +396,18 @@ int32_t Portfolio::create_task(const std::string& name, uint32_t tags, uint8_t p
         if (rt.cfg.trace) rt.log("CreateTask \"%s\": tag 24 value %08X is not its stack (%08X-%08X), ignored", name.c_str(), owned_stack, sp - stack_size, sp);
         owned_stack = 0;
     }
+    // The kernel looks only at whether the tag is there, not at its value, and
+    // frees the thread's stack when the thread ends. An older C library's
+    // CreateThread leaves the value unset, so it was ignored as above: F1GP
+    // starts four short threads at a time in its menus, each kept its 2000
+    // bytes, and after a few minutes the game ran out of memory and quit.
+    // Star Control II has the same library and then frees the stacks itself,
+    // so such a stack is only noted when its thread ends, and freed when the
+    // game runs out of memory. TDORT_OLD_STACK_TAG=1: never.
+    static const bool old_tag = std::getenv("TDORT_OLD_STACK_TAG") != nullptr;
+    bool stack_left = false;
+    if (!old_tag && stack_tag && !owned_stack && sp)
+        if (auto b = allocs_.find(sp - stack_size); b != allocs_.end() && b->second == ((stack_size + 15) & ~15u)) stack_left = true;
     if (!sp) {
         // Room below the stack: the real kernel grows a thread's stack into
         // free memory beneath it when the thread runs past its limit
@@ -428,6 +440,7 @@ int32_t Portfolio::create_task(const std::string& name, uint32_t tags, uint8_t p
     HleTask t;
     t.item = it.num; t.addr = it.addr; t.pri = pri; t.name = name;
     t.owned_stack = owned_stack;
+    if (stack_left) left_stacks_[sp - stack_size] = it.num; else left_stacks_.erase(sp - stack_size);
     t.parent = cur().item;           // the creator gets SIGF_DEADTASK (or exit_msg) when this ends
     t.exit_msg = exit_msg;
     t.r[0] = argc; t.r[1] = argp;
@@ -484,8 +497,18 @@ int32_t Portfolio::start_program_image(const std::string& cmdline, const std::ve
         size_t j = cmdline.find(' ', i); if (j == std::string::npos) j = cmdline.size();
         if (j > i) args.push_back(cmdline.substr(i, j - i));
         i = j; } }
-    const uint32_t argv = alloc(uint32_t(4 * (args.size() + 1)), kMemFromTop);
-    for (size_t k = 0; k < args.size(); ++k) w32(argv + uint32_t(4 * k), guest_string(args[k]));
+    // The strings follow the pointers, in the program's memory (guest_string's
+    // area never got them back; TDORT_OLD_NAME_LEAK=1: there).
+    uint32_t arg_bytes = 0;
+    if (!old_name_leak()) for (const std::string& s : args) arg_bytes += uint32_t(s.size() + 1);
+    const uint32_t argv = alloc(uint32_t(4 * (args.size() + 1)) + arg_bytes, kMemFromTop);
+    uint32_t arg_at = argv + uint32_t(4 * (args.size() + 1));
+    for (size_t k = 0; k < args.size(); ++k) {
+        if (old_name_leak()) { w32(argv + uint32_t(4 * k), guest_string(args[k])); continue; }
+        if (argv) rt.mem.write_block(arg_at, args[k].c_str(), uint32_t(args[k].size() + 1));
+        w32(argv + uint32_t(4 * k), arg_at);
+        arg_at += uint32_t(args[k].size() + 1);
+    }
     w32(argv + uint32_t(4 * args.size()), 0);
 
     const uint32_t stack_size = 16 * 1024;

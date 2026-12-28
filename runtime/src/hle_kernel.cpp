@@ -95,8 +95,22 @@ std::string Portfolio::rstr(uint32_t a, size_t max) const {
     return s;
 }
 
+// Every named item keeps its name in the runtime's own small area. The names
+// of deleted items are used again (see delete_item); before, nothing gave them
+// back, and a game that makes and deletes named items all the time used the
+// area up: Gateway to English got empty program arguments about 9 minutes in
+// and waited forever. TDORT_OLD_NAME_LEAK=1: never given back.
+bool Portfolio::old_name_leak() {
+    static const bool old = std::getenv("TDORT_OLD_NAME_LEAK") != nullptr;
+    return old;
+}
+
 uint32_t Portfolio::guest_string(const std::string& s) {
-    uint32_t p = rt.hle_alloc(uint32_t(s.size() + 1));
+    const uint32_t size = (uint32_t(s.size()) + 4) & ~3u;
+    uint32_t p = 0;
+    auto sp = hle_spare_.find(size);
+    if (!old_name_leak() && sp != hle_spare_.end() && !sp->second.empty()) { p = sp->second.back(); sp->second.pop_back(); }
+    else p = rt.hle_alloc(old_name_leak() ? uint32_t(s.size() + 1) : size);
     if (p) rt.mem.write_block(p, s.c_str(), uint32_t(s.size() + 1));
     return p;
 }
@@ -278,6 +292,12 @@ int32_t Portfolio::delete_item(int32_t num) {
         it = item(num);
     }
     if (it->subsys == kSubsysAudio) audio_deleted(*it);
+    // Its name, if it is still the one new_item stored (a game may set another).
+    if (const uint32_t nm = it->addr ? r32(it->addr + node::Name) : 0;
+        !old_name_leak() && nm >= kHleHeapBase && !it->name.empty() && rstr(nm) == it->name) {
+        w32(it->addr + node::Name, 0);
+        hle_spare_[(uint32_t(it->name.size()) + 4) & ~3u].push_back(nm);
+    }
     if (it->heap_owned) free_item(it->addr, it->size);
     else if (it->addr >= kHleHeapBase && it->size) hle_spare_[it->size].push_back(it->addr);   // reused (above)
     it->alive = false;
@@ -438,6 +458,19 @@ void Portfolio::free_item(uint32_t a, uint32_t size) {
     else free_mem(a);
 }
 
+// Stacks of ended threads that the kernel would have freed (create_task).
+bool Portfolio::free_left_stacks() {
+    bool any = false;
+    const auto left = left_stacks_;
+    for (const auto& [base, num] : left) {
+        const HleTask* t = task_by_item(num);
+        if (t && t->st != HleTask::St::Dead) continue;
+        free_mem(base);
+        any = true;
+    }
+    return any;
+}
+
 // Pages with no structure left in them go back to the game when it runs out.
 bool Portfolio::free_system_pages() {
     bool any = false;
@@ -544,7 +577,7 @@ uint32_t Portfolio::alloc(uint32_t size, uint32_t flags) {
     if (flags & kMemVram) a = pick(free_vram_, sz);
     else if (!(a = dram_ok() ? pick(free_dram_, sz) : 0) && !(flags & 0x00080000u /*MEMTYPE_DRAM*/))
         a = pick(free_vram_, sz);   // 3DO memory is unified enough (unless DRAM was asked for)
-    if (!a && free_system_pages()) return alloc(size, flags);
+    if (!a && (free_system_pages() | free_left_stacks())) return alloc(size, flags);
     if (!a) {
         if (!quiet_alloc_) {
             uint32_t total = 0, largest = 0;
@@ -578,6 +611,7 @@ uint32_t Portfolio::alloc(uint32_t size, uint32_t flags) {
 }
 
 void Portfolio::free_mem(uint32_t a) {
+    left_stacks_.erase(a);
     auto it = allocs_.find(a);
     if (it == allocs_.end()) { if (a) rt.log("FreeMem(%08X): not an allocation, ignored", a); return; }
     static const char* mem_trace_env = std::getenv("TDORT_MEM_TRACE");
