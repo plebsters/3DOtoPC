@@ -1014,7 +1014,7 @@ void Portfolio::file_io(HleItem& ior, HleItem& f, uint32_t info) {
             if (io_quick_ && !io_doio_ && !old_qs && cd_free_pos_ > now + cd_bpf) io_quick_ = false;
             if (!io_quick_) {
                 w32(ior.addr + ioreq::Flags, r32(ior.addr + ioreq::Flags) & ~kIoDone);
-                vbl_io_.push_back({ior.num, cur().item, 0, rlen, due});
+                vbl_io_.push_back({ior.num, cur().item, 0, rlen, due, begin, cd_free_pos_});
                 return;
             }
             complete_io(ior, 0, rlen);
@@ -1139,6 +1139,27 @@ void Portfolio::file_io(HleItem& ior, HleItem& f, uint32_t info) {
     }
 }
 
+
+// A read cancelled with AbortIO gives back the drive time it hasn't used, and
+// the reads queued after it move up, as on the console, where it is only taken
+// off the driver's list. Kept, it added up: the Woody Woodpecker player sends
+// and cancels reads all through a cartoon (112,000 in 10 minutes), the drive
+// ended up hours behind, and the first real read after that froze the film.
+// TDORT_OLD_ABORT_TIME=1: a cancelled read still takes its time.
+void Portfolio::cd_read_aborted(uint64_t from, uint64_t to) {
+    static const bool old = std::getenv("TDORT_OLD_ABORT_TIME") != nullptr;
+    static const uint32_t cd_bpf = [] { const char* e = std::getenv("TDORT_CD_SPEED"); return e ? uint32_t(std::strtoul(e, nullptr, 10)) : 5120u; }();
+    const uint64_t now = uint64_t(frame_no_) * cd_bpf;
+    if (old || !cd_bpf || to <= std::max(from, now)) return;
+    const uint64_t freed = to - std::max(from, now);
+    for (VblIo& v : vbl_io_)
+        if (v.cd_to && v.cd_from >= to) {
+            v.cd_from -= freed; v.cd_to -= freed;
+            v.due_frame = std::max<uint32_t>(frame_no_ + 1, uint32_t((v.cd_to + cd_bpf - 1) / cd_bpf));
+        }
+    if (cd_open_from_ >= to) cd_open_from_ -= freed;
+    if (cd_free_pos_ >= to) cd_free_pos_ -= freed;
+}
 
 // Finding a file costs the drive time before its data comes: the file
 // system reads directory blocks, the head moves to the file, and the last

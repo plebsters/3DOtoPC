@@ -290,11 +290,13 @@ private:
     void    timer_io(HleItem& ior, uint32_t info);
     void    sport_io(HleItem& ior, uint32_t info);
     void    complete_io(HleItem& ior, int32_t err, uint32_t actual, int32_t task_item = 0);
-    struct VblIo { int32_t ior, task, err; uint32_t actual; uint32_t due_frame = 0; };
+    struct VblIo { int32_t ior, task, err; uint32_t actual; uint32_t due_frame = 0;
+                   uint64_t cd_from = 0, cd_to = 0; };          // a disc read: its share of the drive's time
     void     cd_load_wait(uint32_t bytes, const std::string& what);   // a whole-file load from the disc (LoadSample): the caller waits for the drive
     uint32_t cd_load_due(uint32_t bytes, const std::string& what);   // when such a load ends (0: within this frame)
     void     cd_open_cost();
     void     cd_wait_drive();
+    void     cd_read_aborted(uint64_t from, uint64_t to);
     bool     disc_can_wait() const;                                  // disc reads may put the task to sleep
     uint64_t cd_resume_from(uint64_t now, uint32_t cd_bpf);         // where the task's next disc request may start
     void     ins_load_wait();                                        // an instrument's .dsp read from the disc (after setting r0)                                        // an open waits for the drive's queued reads (after setting r0)
@@ -321,6 +323,9 @@ private:
     static bool old_gfx_rules();    // TDORT_OLD_GFX_RULES
     static bool old_audio_rules();  // TDORT_OLD_AUDIO_RULES
     static bool old_unload();       // TDORT_OLD_UNLOAD
+    void     release_semaphore(HleItem& s);
+    void     update_protection();             // the main program's code, while another program runs
+    bool     protect_logged_ = false;
     int32_t  unload_template(int32_t tmpl);   // UnloadInsTemplate: with its attached sounds, envelopes and instruments
     // An audio folio item of that type (kAu...), or null.
     HleItem* audio_item(int32_t n, uint8_t type) { HleItem* it = item(n); return it && it->subsys == abi::kSubsysAudio && it->type == type ? it : nullptr; }

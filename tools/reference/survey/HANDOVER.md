@@ -1,7 +1,7 @@
 # Game survey: handover
 
 Notes for picking up the game-by-game survey (convert a disc, compare it with the reference
-emulator, fix what differs) in a new session. Updated 2026-12-25.
+emulator, fix what differs) in a new session. Updated 2026-12-29.
 
 **Read this first: scores from before the reference changed don't compare with new ones.** The
 Opera version pinned until today ran its CPU about 23% fast, which made the console's
@@ -156,8 +156,8 @@ themselves; a pause left on by the random presses reads as "waiting for input".
 First night of the play test on the discs (build 15f778f, 174 games, 20th Century Video Almanac to Mad
 Dog McCree): 160 kept going, 10 ended themselves, 3 stopped, 1 crashed. Fixed: Insector War
 (`TDORT_OLD_WHERE_ENDED`), Gateway to English (`TDORT_OLD_NAME_LEAK`), F1GP (`TDORT_OLD_STACK_TAG`).
-Open: 3DO Interactive Sampler (Europe) crashes starting its Dragon's Lair demo, after LoadInstrument
-(jump to 001F17C4, inside the audio folio's base; needs the disc); Jiei Shoubou Katsudou no Gakushuu
+3DO Interactive Sampler (Europe) crashed starting its Dragon's Lair demo, since fixed
+(`TDORT_OLD_PROTECTION`). Open: Jiei Shoubou Katsudou no Gakushuu
 stops at a chapter menu, its MPEG audio thread calling the FMVAudioDevice stub over and over (a Video
 CD module disc). Not faults: Cowboy Casino takes no button while a direction is held, in Opera
 too; Insector War's quit screen; Family Feud is black from 33 s in Opera as well.
@@ -169,6 +169,20 @@ the game starts a sound it doesn't have. Read from its code, not compared in Ope
 itself after its ending music. Family Feud plays well for the owner on Windows.
 The converter takes a converted game's data folder as a disc, so files from there are enough to rebuild a
 game whose disc image is too big to copy.
+
+The rest (build 5cef822; all 372 done, 29 December): 340 kept going or waited for a button, 21 ended
+themselves, 11 crashed or stopped. Fixed since, checked here with the presses of the play test, not yet on
+Windows: PaTaank (`TDORT_OLD_SEM_END`; without its big stream file, so only past the point where it
+stopped), Samurai Shodown (`TDORT_OLD_OWNER_FIELD`), Sample This! (`TDORT_OLD_DEAD_TASKS`), Woody Woodpecker
+(`TDORT_OLD_ABORT_TIME`), the European Sampler (`TDORT_OLD_PROTECTION`). Not faults: World Cup Golf (the
+presses chose Quit), Plumbers Don't Wear Ties (a still picture with speech). Not looked into: Hell ends with
+code 1, Storage Manager with -6.
+Of the 31 games compared before and after, only Icebreaker and Yamada Kamachi changed, both by the cancelled
+reads: still 99.8% in step with Opera, but after its one cancelled read Yamada is now 0.3 s early (0.1 s
+late before), so the console doesn't give all of a started read's time back.
+The European Sampler's Orion Off-Road demo writes `/NVRAM/LaunchOrionOffroad` and ends, for the console to
+restart into it; the converted app closes, and the next start plays the demo. Its Dragon's Lair demo, started
+again after some other demos, may find too little memory in one piece (seen here with files missing).
 
 Open: Tanjou's title colours; SPORT command 5 with no length (Pyramid Intruder and
 others; command 3 does nothing on the console either).

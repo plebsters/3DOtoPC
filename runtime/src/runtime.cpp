@@ -335,6 +335,7 @@ bool Runtime::load_game(std::string& err) {
     }
     image_lo_ = img.image_base;
     image_hi_ = img.image_base + img.load_size();
+    main_code_end = img.image_base == 0 ? img.ro_size : 0;
 
     const std::string hash = fnv1a64_hex(img.bytes);
     recomp_enabled_ = !cfg.interp_only;

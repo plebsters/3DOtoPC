@@ -185,6 +185,7 @@ private:
     std::map<std::string, std::set<uint32_t>> module_hits_;
 public:
     std::unordered_set<uint32_t> io_seen_;
+    uint32_t main_code_end = 0;     // end of the main program's code when it is at address 0
 private:
     uint32_t image_lo_ = 0, image_hi_ = 0;
     uint32_t hle_heap_ = 0, hle_heap_end_ = 0;

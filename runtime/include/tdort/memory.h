@@ -63,9 +63,15 @@ struct Memory {
     // and logs each store into the range with its pc (exact under --interp).
     uint32_t watch_lo = 0, watch_hi = 0, watch_hits = 0;
     void watch_store(uint32_t addr, uint32_t v, int size, uint32_t pc);
-    void mark_cpu_write(uint32_t g, uint32_t pc, uint32_t addr = 0, uint32_t v = 0, int size = 0) {
-        if (code_granule[g] == 2) { if (size) watch_store(addr, v, size, pc); return; }
+    // The main program's code while another program runs: [0, protect_end) can't
+    // be written then (see Portfolio::update_protection). 0: no other program.
+    uint32_t protect_end = 0, protect_hits = 0;
+    // A store onto recompiled code. False: it must not happen.
+    bool mark_cpu_write(uint32_t g, uint32_t pc, uint32_t addr = 0, uint32_t v = 0, int size = 0) {
+        if (addr < protect_end) { ++protect_hits; return false; }
+        if (code_granule[g] == 2) { if (size) watch_store(addr, v, size, pc); return true; }
         if (!granule_dirty[g]) { granule_dirty[g] = 1; dirty_by[g] = pc; dirty_call[g] = nullptr; }
+        return true;
     }
     // Host-side bulk copy into guest memory (file loads, DMA). Invalidates code.
     void write_block(uint32_t addr, const void* src, uint32_t len) {
@@ -99,9 +105,9 @@ TDORT_FORCEINLINE uint16_t mem_r16(Cpu* c, uint32_t addr) {
 TDORT_FORCEINLINE void mem_w32(Cpu* c, uint32_t addr, uint32_t v) {
     Memory* m = c->mem;
     if (addr < kRamEnd) {
-        store_be32(&m->ram[addr], v);
         uint32_t g = addr >> kGranuleShift;
-        if (m->code_granule[g]) m->mark_cpu_write(g, c->r[15], addr, v, 4);
+        if (m->code_granule[g] && !m->mark_cpu_write(g, c->r[15], addr, v, 4)) return;
+        store_be32(&m->ram[addr], v);
         return;
     }
     if (m->io_write) m->io_write(m->io_user, addr, v, 4);
@@ -109,9 +115,9 @@ TDORT_FORCEINLINE void mem_w32(Cpu* c, uint32_t addr, uint32_t v) {
 TDORT_FORCEINLINE void mem_w8(Cpu* c, uint32_t addr, uint8_t v) {
     Memory* m = c->mem;
     if (addr < kRamEnd) {
-        m->ram[addr] = v;
         uint32_t g = addr >> kGranuleShift;
-        if (m->code_granule[g]) m->mark_cpu_write(g, c->r[15], addr, v, 1);
+        if (m->code_granule[g] && !m->mark_cpu_write(g, c->r[15], addr, v, 1)) return;
+        m->ram[addr] = v;
         return;
     }
     if (m->io_write) m->io_write(m->io_user, addr, v, 1);

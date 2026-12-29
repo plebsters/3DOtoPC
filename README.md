@@ -974,6 +974,11 @@ Environment variables:
 | `TDORT_NO_VDL_CLUT=1` | colour words in a display list (VDL) are ignored; the standard ramp is used |
 | `TDORT_OLD_FB_MSB=1` | the cel engine leaves frame-buffer bit 15 clear instead of writing the pixel's P bit |
 | `TDORT_OLD_WHERE_ENDED=1` | sound: a sample played to its end stays at its end for `WhereAttachment`, not on the console's block of silence (Insector War hangs on its character selection) |
+| `TDORT_OLD_PROTECTION=1` | a program started by the main program can write over the main program's code through a null pointer (the European 3DO Interactive Sampler crashes) |
+| `TDORT_OLD_SEM_END=1` | a semaphore stays locked when the task holding it ends (PaTaank stops for good) |
+| `TDORT_OLD_OWNER_FIELD=1` | SetItemOwner leaves the owner written in the item's own structure as it was (Samurai Shodown ends after the second fight) |
+| `TDORT_OLD_DEAD_TASKS=1` | the structures of ended tasks keep their memory when it runs out (Sample This! crashes after a few films) |
+| `TDORT_OLD_ABORT_TIME=1` | a cancelled disc read still takes the drive's time (Woody Woodpecker's cartoon freezes after some minutes) |
 | `TDORT_OLD_UNLOAD=1` | sound: unloading an instrument leaves its attached sounds and envelopes and the instruments made from it (MegaRace runs out of memory after about ten films) |
 | `TDORT_OLD_NAME_LEAK=1` | names of deleted items and program arguments are never given back (Gateway to English stops about 9 minutes in) |
 | `TDORT_OLD_STACK_TAG=1` | threads' stacks left behind by an older C library are not reclaimed when memory runs out (F1GP quits after a few minutes) |
@@ -1881,6 +1886,18 @@ Fixes found by running games (each a difference from the real OS):
   whose range is wider than 16 bits (the patch's Frequency, default 33000) keeps its value. Found
   by an audit that lists every instrument each game creates (`TDORT_AUDIO_LIST=1`); in the other
   13 games tested every instrument is one the runtime plays.
+* Five discs that stopped or crashed in the ten-minute play test of all 372:
+  - PaTaank stopped for good: a task ended while holding a semaphore, and the one waiting for it
+    never got it. It is handed on now, as on the console (`TDORT_OLD_SEM_END=1`).
+  - Samurai Shodown ended itself after the second fight: SetItemOwner didn't change the owner
+    in the item's own structure, which the game reads (`TDORT_OLD_OWNER_FIELD=1`).
+  - Sample This! crashed after a few films: the structures of ended tasks stayed in the middle of
+    memory. They are given back when memory runs out (`TDORT_OLD_DEAD_TASKS=1`).
+  - Woody Woodpecker's cartoon froze after some minutes: the player cancels thousands of disc
+    reads, and each still took the drive's time (`TDORT_OLD_ABORT_TIME=1`). Save states: version 25.
+  - The European 3DO Interactive Sampler crashed starting its Dragon's Lair demo: its menu writes
+    through a null pointer, which here was the main program's code. Such writes by another program
+    are dropped (`TDORT_OLD_PROTECTION=1`).
 * MegaRace crashed after about ten films. It loads a 66 KB sound for each film, attaches it to an
   instrument and unloads only the instrument; the console frees the attached sound with it, here it
   stayed until a film found no memory. Unloading an instrument or its template now takes the attached

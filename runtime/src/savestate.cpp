@@ -116,7 +116,7 @@ struct StateIO {
         }
         if (a.saving || a.version >= 19) { a(d.buf_size); a(d.ahead); a(d.ahead_frame); }   // 19: read-ahead
     }
-    static void io(StateAr& a, Portfolio::VblIo& v) { a(v.ior); a(v.task); a(v.err); a(v.actual); a(v.due_frame); }
+    static void io(StateAr& a, Portfolio::VblIo& v) { a(v.ior); a(v.task); a(v.err); a(v.actual); a(v.due_frame); if (a.saving || a.version >= 25) { a(v.cd_from); a(v.cd_to); } else v.cd_from = v.cd_to = 0; }   // 25
     static void io(StateAr& a, Portfolio::Phantom& p) { a(p.item); a(p.parent); a(p.end_frame); }
     static void io(StateAr& a, Portfolio::TimedSignal& t) { a(t.task); a(t.mask); a(t.at_ticks); }
     static void io(StateAr& a, Portfolio::Listener& l) {
@@ -236,6 +236,7 @@ struct StateIO {
         a(rt.retry_pc); a(rt.frames_); a(rt.vblank_wait_); a(rt.entered_); a(rt.entry_);
         a(rt.screen_hash_); a(rt.screen_change_frame_); a(rt.io_seen_);
         io(a, *rt.os); io(a, *rt.audio); io(a, *rt.gfx);
+        if (!a.saving) rt.os->update_protection();
     }
 };
 
@@ -244,7 +245,7 @@ template <class T> void StateAr::io_struct(T& v) { StateIO::io(*this, v); }
 // File layout: magic, version, the game's LaunchMe hash, the frame, then the data.
 static constexpr char kMagic[8] = {'3', 'D', 'O', 'S', 'T', 'A', 'T', 'E'};
 static constexpr uint32_t kOldestVersion = 10;   // the oldest that still loads
-static constexpr uint32_t kVersion = 24;  // 9: second control pad; 10: tasks' opened items; 11: listeners' settings; 12: display averaging; 13: the 60 fps clock; 14: patch instruments; 15: VDL bands; 16: display position; 17: decoder's previous frame; 18: VDL strips; 19: exact timer wakes and stream read-ahead; 20: duck player level; 21: where envelopes' points are, compression ratios; 22: when instruments started; 23: the pages item structures are in; 24: ended threads' stacks
+static constexpr uint32_t kVersion = 25;  // 9: second control pad; 10: tasks' opened items; 11: listeners' settings; 12: display averaging; 13: the 60 fps clock; 14: patch instruments; 15: VDL bands; 16: display position; 17: decoder's previous frame; 18: VDL strips; 19: exact timer wakes and stream read-ahead; 20: duck player level; 21: where envelopes' points are, compression ratios; 22: when instruments started; 23: the pages item structures are in; 24: ended threads' stacks; 25: each disc read's drive time
 
 static uint64_t checksum(const uint8_t* p, size_t n) {
     uint64_t h = 1469598103934665603ull;

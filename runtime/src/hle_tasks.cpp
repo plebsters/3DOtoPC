@@ -56,6 +56,24 @@ void Portfolio::load_ctx(HleTask& t) {
     c.n = t.n; c.z = t.z; c.c = t.c; c.v = t.v; c.ctl = t.ctl;
     w32(kbase_ + kbase::CurrentTask, t.addr);
     slice_start = c.cycles;
+    update_protection();
+}
+
+// The console's memory protection keeps a program from writing to another
+// one's memory. Here the main program is at address 0, so a program started by
+// it that stores through a null pointer wrote over the main program's code,
+// which crashed later: 3DO Interactive Sampler (Europe), its opening film
+// skipped at 5 s, cleans up a sound it never set up. Such stores onto the main
+// program's code are dropped. TDORT_OLD_PROTECTION=1: they happen.
+void Portfolio::update_protection() {
+    static const bool old = std::getenv("TDORT_OLD_PROTECTION") != nullptr;
+    const bool other = !old && !tasks_.empty() && tasks_[0].st != HleTask::St::Dead && owning_task(cur()) != tasks_[0].item;
+    uint32_t& end = rt.mem.protect_end;
+    if (end && rt.mem.protect_hits) {
+        if (!protect_logged_) { protect_logged_ = true; rt.log("stores by another program onto the main program's code are dropped, as the console's memory protection does (once)"); }
+        rt.mem.protect_hits = 0;
+    }
+    end = other ? rt.main_code_end : 0;
 }
 
 // Pick the highest-priority ready task (round-robin among equals).
@@ -155,6 +173,7 @@ void Portfolio::raise_signal(int32_t task_item, uint32_t mask) {
     if (!mask) return;
     HleTask* t = task_by_item(task_item);
     if (!t) t = &cur();
+    if (!t->addr) return;           // ended, and its structure given back (free_system_pages)
     t->pending |= mask;
     w32(t->addr + task::SigBits, t->pending);
     if (t->st == HleTask::St::Blocked) t->st = HleTask::St::Ready;
@@ -216,6 +235,14 @@ void Portfolio::task_exit(HleTask& t, const char* why) {
         t.owned_stack = 0;
     }
     if (t.program && t.image_hi) rt.unmap_modules(t.image_lo, t.image_hi);
+    // A semaphore it still holds goes to the next task waiting for it, as the
+    // kernel does when a task ends. PaTaank's game program ends holding a
+    // semaphore of the main program, which then waited for it forever and
+    // never started the next part. TDORT_OLD_SEM_END=1: it stays locked.
+    static const bool old_sem_end = std::getenv("TDORT_OLD_SEM_END") != nullptr;
+    if (!old_sem_end)
+        for (HleItem& s : items_)
+            if (s.alive && s.kind == ItemKind::Semaphore && s.sem_owner == t.item) release_semaphore(s);
     // A thread's own items (ports, messages, I/O requests...) go with it too,
     // as the kernel frees every task's resources. Royal Pro Wrestling's logo
     // thread left its "ThreadMsgPort" behind; the movie thread made one with

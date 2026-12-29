@@ -458,6 +458,23 @@ void Portfolio::free_item(uint32_t a, uint32_t size) {
     else free_mem(a);
 }
 
+// A semaphore let go: straight to the first task waiting for it (see UnlockSemaphore).
+void Portfolio::release_semaphore(HleItem& s) {
+    static const bool old_sem = std::getenv("TDORT_OLD_SEMAPHORE") != nullptr;
+    s.sem_owner = 0;
+    s.sem_count = 0;
+    s.sem_handoff = 0;
+    while (!old_sem && !s.sem_waiters.empty()) {
+        const int32_t w = s.sem_waiters.front();
+        s.sem_waiters.erase(s.sem_waiters.begin());
+        HleTask* t = task_by_item(w);
+        if (!t || t->st == HleTask::St::Dead) continue;   // the waiter is gone
+        s.sem_owner = w; s.sem_count = 1; s.sem_handoff = w;
+        break;
+    }
+    for (auto& t : tasks_) if (t.st == HleTask::St::Blocked) t.st = HleTask::St::Ready;   // waiters retry
+}
+
 // Stacks of ended threads that the kernel would have freed (create_task).
 bool Portfolio::free_left_stacks() {
     bool any = false;
@@ -472,8 +489,23 @@ bool Portfolio::free_left_stacks() {
 }
 
 // Pages with no structure left in them go back to the game when it runs out.
+// The structures of ended tasks count as gone, as on the console; they were
+// kept for good. Sample This! plays each film in a program of its own, and the
+// ended ones left pages in the middle of memory: after its menu the player's
+// 911 KB buffer no longer fitted by 2 KB, and it wrote over the main program.
+// TDORT_OLD_DEAD_TASKS=1: they stay.
 bool Portfolio::free_system_pages() {
     bool any = false;
+    static const bool keep_dead = std::getenv("TDORT_OLD_DEAD_TASKS") != nullptr;
+    if (!keep_dead)
+        for (HleTask& t : tasks_) {
+            if (t.st != HleTask::St::Dead || &t == &cur() || t.item <= 0 || size_t(t.item) >= items_.size()) continue;
+            HleItem& it = items_[size_t(t.item)];
+            if (it.alive || it.kind != ItemKind::Task || !it.heap_owned || !in_system_page(it.addr)) continue;
+            free_item(it.addr, it.size);
+            it.heap_owned = false;
+            t.addr = 0;             // a new task may get this address: it must not be taken for the old one
+        }
     for (auto it = system_pages_.begin(); it != system_pages_.end();) {
         const uint32_t page = *it;
         auto f = system_free_.upper_bound(page);
@@ -1336,7 +1368,6 @@ void Portfolio::install_kernel_swis() {
     // TDORT_OLD_SEMAPHORE=1: free it and let the waiters retry, as before.
     K(kUnlockItem, "UnlockSemaphore", [this](Cpu*) {
         HleItem* s = item(int32_t(arg(0)));
-        static const bool old_sem = std::getenv("TDORT_OLD_SEMAPHORE") != nullptr;
         // As the kernel does: not a semaphore is BADITEM, and only the task
         // holding it may unlock it (NOTOWNER); both used to return 0.
         // TDORT_OLD_ITEM_RULES=1: 0 for both.
@@ -1345,17 +1376,7 @@ void Portfolio::install_kernel_swis() {
             if (s->sem_owner != cur().item) { refused("UnlockSemaphore", "not holding it"); c.r[0] = uint32_t(kErrNotOwner); return; }
         }
         if (s && s->kind == ItemKind::Semaphore && s->sem_owner == cur().item && s->sem_count && --s->sem_count == 0) {
-            s->sem_owner = 0;
-            s->sem_handoff = 0;
-            while (!old_sem && !s->sem_waiters.empty()) {
-                const int32_t w = s->sem_waiters.front();
-                s->sem_waiters.erase(s->sem_waiters.begin());
-                HleTask* t = task_by_item(w);
-                if (!t || t->st == HleTask::St::Dead) continue;   // the waiter is gone
-                s->sem_owner = w; s->sem_count = 1; s->sem_handoff = w;
-                break;
-            }
-            for (auto& t : tasks_) if (t.st == HleTask::St::Blocked) t.st = HleTask::St::Ready;   // waiters retry
+            release_semaphore(*s);
         }
         c.r[0] = 0;
     });
@@ -1397,6 +1418,14 @@ void Portfolio::install_kernel_swis() {
             return;
         }
         it->owner_task = int32_t(arg(1));
+        // The structure's own owner field changes too: a program reads it to
+        // find who started it. Samurai Shodown's fight program is handed to
+        // LaunchMe, then starts the character selection again, which hands the
+        // next program to its parent's owner; that still named the ended first
+        // selection, the call failed and every program ended after the second
+        // fight. TDORT_OLD_OWNER_FIELD=1: the field keeps the first owner.
+        static const bool old_field = std::getenv("TDORT_OLD_OWNER_FIELD") != nullptr;
+        if (!old_field && it->addr) w32(it->addr + node::Owner, arg(1));
         c.r[0] = 0;
     });
 
@@ -1779,7 +1808,9 @@ void Portfolio::install_kernel_swis() {
         for (size_t i = 0; i < vbl_io_.size(); ++i) {
             if (vbl_io_[i].ior != ior->num) continue;
             const int32_t task = vbl_io_[i].task;
+            const uint64_t from = vbl_io_[i].cd_from, to = vbl_io_[i].cd_to;
             vbl_io_.erase(vbl_io_.begin() + long(i));
+            cd_read_aborted(from, to);
             const bool q = io_quick_;
             io_quick_ = false;
             complete_io(*ior, kErrAborted, 0, task);

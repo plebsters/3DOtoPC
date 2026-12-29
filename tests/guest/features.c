@@ -115,6 +115,14 @@ static void worker(void) {
     SendSignal(main_task, sig_b);
 }                                     /* returning ends the thread */
 
+SWI_FN(s32, SetItemOwner, 0x1001C, (Item i, Item task))
+
+static void holder(void) {
+    LockSemaphore(sem, 1);
+    SendSignal(main_task, sig_a);
+    for (volatile int i = 0; i < 20000; ++i) { }
+}                                     /* ends while it holds the semaphore */
+
 static void test_threads(void) {
     main_task = CURRENT_TASK_ITEM;
     sig_a = AllocSignal(0); sig_b = AllocSignal(0);
@@ -132,6 +140,18 @@ static void test_threads(void) {
     UnlockSemaphore(sem);              /* worker resumes */
     CHECK(11, WaitSignal(sig_a) == sig_a && shared == 1);
     CHECK(12, WaitSignal(sig_b) == sig_b && shared == 11);
+
+    /* 17: SetItemOwner changes the owner in the item's own structure too */
+    TagArg t2[6] = {{1, (u32)"holder"}, {2, 50}, {10, (u32)holder}, {12, sizeof stack},
+                    {15, (u32)(stack + sizeof stack)}, {0, 0}};
+    Item th2 = CreateSizedItem(NODE_ID(1, 5), t2, 0);
+    Item gift = create_named(NODE_ID(1, 7), "gift");
+    u8* g = LookupItem(gift);
+    CHECK(17, th2 > 0 && g && *(s32*)(g + 28) == main_task && SetItemOwner(gift, th2) == 0 && *(s32*)(g + 28) == th2);
+
+    /* 18: a semaphore held by a task that ends goes to the one waiting for it */
+    CHECK(18, WaitSignal(sig_a) == sig_a && LockSemaphore(sem, 1) == 1);
+    CHECK(18, UnlockSemaphore(sem) == 0);
 }
 
 /* ---------------------------------------------------------- event broker */
