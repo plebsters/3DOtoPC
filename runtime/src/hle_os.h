@@ -320,6 +320,8 @@ private:
     }
     static bool old_gfx_rules();    // TDORT_OLD_GFX_RULES
     static bool old_audio_rules();  // TDORT_OLD_AUDIO_RULES
+    static bool old_unload();       // TDORT_OLD_UNLOAD
+    int32_t  unload_template(int32_t tmpl);   // UnloadInsTemplate: with its attached sounds, envelopes and instruments
     // An audio folio item of that type (kAu...), or null.
     HleItem* audio_item(int32_t n, uint8_t type) { HleItem* it = item(n); return it && it->subsys == abi::kSubsysAudio && it->type == type ? it : nullptr; }
     void note_open(const HleItem& it);

@@ -235,6 +235,40 @@ int32_t Portfolio::scavenge_instrument(int32_t tmpl, uint32_t max_pri, uint32_t 
     return best;
 }
 
+// Unloading an instrument takes more with it on the console than the one item:
+// UnloadInsTemplate also unloads the samples and envelopes attached to the
+// template and deletes the instruments made from it, and UnloadInstrument
+// unloads the instrument's template too. MegaRace loads a 66 KB sound for
+// every film, attaches it to a template and unloads only that;
+// here each film left its sound behind until a film found no memory and was
+// read over the program at address 0 ("jump outside RAM", ten films in).
+// TDORT_OLD_UNLOAD=1: only the item itself, as before.
+bool Portfolio::old_unload() {
+    static const bool old = std::getenv("TDORT_OLD_UNLOAD") != nullptr;
+    return old;
+}
+
+int32_t Portfolio::unload_template(int32_t tmpl) {
+    if (!templates_.count(tmpl)) return kErrAudioBadItem;
+    // Only the owner may delete the template: nothing goes before that is known.
+    if (const HleItem* it = item(tmpl); it && !tasks_.empty() && it->owner_task && it->owner_task != cur().item)
+        return game_delete_item(tmpl);
+    if (const auto ta = template_attach_.find(tmpl); ta != template_attach_.end()) {
+        const std::vector<TemplateAttach> list = ta->second;      // deleting changes the original
+        for (const TemplateAttach& a : list) {
+            // A sound in memory from the game's own functions has to go back
+            // through them (see UnloadSample): left to the game.
+            if (a.sample && !custom_sample_mem_.count(a.sample)) game_delete_item(a.sample);
+            if (a.envelope) game_delete_item(a.envelope);
+            if (item(a.item)) delete_item(a.item);
+        }
+    }
+    std::vector<int32_t> made;
+    for (const auto& [ins, t] : ins_template_) if (t == tmpl) made.push_back(ins);
+    for (int32_t ins : made) if (item(ins)) delete_item(ins);
+    return game_delete_item(tmpl);
+}
+
 // Loading an instrument reads its .dsp file from the disc (the system's
 // audio folder): a file open and a sector, behind any reads already queued
 // on the drive. Casper's film player loads the stereo decoder when the film's
@@ -639,8 +673,14 @@ void Portfolio::install_audio(std::map<int32_t, HleFn>& av) {
         ins_load_wait();
     };
     av[-2]  = [this](Cpu*) { c.r[0] = uint32_t(audio_instrument(int32_t(arg(0)), arg(1))); };       // AllocInstrument
-    av[-24] = [this](Cpu*) { c.r[0] = uint32_t(game_delete_item(int32_t(arg(0)))); };            // UnloadInstrument
-    av[-23] = [this](Cpu*) { c.r[0] = uint32_t(game_delete_item(int32_t(arg(0)))); };            // UnloadInsTemplate
+    av[-24] = [this](Cpu*) {                                                                // UnloadInstrument
+        const int32_t ins = int32_t(arg(0));
+        const auto t = ins_template_.find(ins);
+        const int32_t tmpl = t != ins_template_.end() ? t->second : 0;
+        const int32_t r = game_delete_item(ins);
+        c.r[0] = uint32_t(r < 0 || !tmpl || old_unload() ? r : unload_template(tmpl));
+    };
+    av[-23] = [this](Cpu*) { c.r[0] = uint32_t(old_unload() ? game_delete_item(int32_t(arg(0))) : unload_template(int32_t(arg(0)))); };   // UnloadInsTemplate
     av[-25] = [this](Cpu*) {                                                                // FindAudioDevice
         if (!audio_device_) audio_device_ = audio_new(0, "audio");
         c.r[0] = uint32_t(audio_device_);

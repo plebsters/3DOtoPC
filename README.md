@@ -974,6 +974,7 @@ Environment variables:
 | `TDORT_NO_VDL_CLUT=1` | colour words in a display list (VDL) are ignored; the standard ramp is used |
 | `TDORT_OLD_FB_MSB=1` | the cel engine leaves frame-buffer bit 15 clear instead of writing the pixel's P bit |
 | `TDORT_OLD_WHERE_ENDED=1` | sound: a sample played to its end stays at its end for `WhereAttachment`, not on the console's block of silence (Insector War hangs on its character selection) |
+| `TDORT_OLD_UNLOAD=1` | sound: unloading an instrument leaves its attached sounds and envelopes and the instruments made from it (MegaRace runs out of memory after about ten films) |
 | `TDORT_OLD_NAME_LEAK=1` | names of deleted items and program arguments are never given back (Gateway to English stops about 9 minutes in) |
 | `TDORT_OLD_STACK_TAG=1` | threads' stacks left behind by an older C library are not reclaimed when memory runs out (F1GP quits after a few minutes) |
 | `TDORT_OLD_ITEM_PAGES=1` | the system's structures (threads, messages, ...) are put in the game's free memory instead of pages of their own (Super Street Fighter II Turbo crashes about 6 minutes into its demo loop) |
@@ -1880,6 +1881,10 @@ Fixes found by running games (each a difference from the real OS):
   whose range is wider than 16 bits (the patch's Frequency, default 33000) keeps its value. Found
   by an audit that lists every instrument each game creates (`TDORT_AUDIO_LIST=1`); in the other
   13 games tested every instrument is one the runtime plays.
+* MegaRace crashed after about ten films. It loads a 66 KB sound for each film, attaches it to an
+  instrument and unloads only the instrument; the console frees the attached sound with it, here it
+  stayed until a film found no memory. Unloading an instrument or its template now takes the attached
+  sounds and envelopes and the instruments made from it along (`TDORT_OLD_UNLOAD=1`).
 * Three faults found by ten minutes of random play in 174 games. Insector War hung on its character
   selection: it waits for a sound by the length of another, longer one, which ends on the console
   because a finished sound's channel is on a block of silence far away

@@ -162,6 +162,14 @@ stops at a chapter menu, its MPEG audio thread calling the FMVAudioDevice stub o
 CD module disc). Not faults: Cowboy Casino takes no button while a direction is held, in Opera
 too; Insector War's quit screen; Family Feud is black from 33 s in Opera as well.
 
+Next 23 games (build 5cef822, Mahjong Gokuu Tenjiku to Nemurenu Yoru): MegaRace crashed, fixed
+(`TDORT_OLD_UNLOAD`, UnloadInsTemplate frees the attached samples). Mind Teazzer stops when a button is
+pressed while its menu loads (frames 1817-1851): the press is handled before the menu opens its music and
+the game starts a sound it doesn't have. Read from its code, not compared in Opera. Murphy da yo ends
+itself after its ending music. Family Feud plays well for the owner on Windows.
+The converter takes a converted game's data folder as a disc, so files from there are enough to rebuild a
+game whose disc image is too big to copy.
+
 Open: Tanjou's title colours; SPORT command 5 with no length (Pyramid Intruder and
 others; command 3 does nothing on the console either).
 
