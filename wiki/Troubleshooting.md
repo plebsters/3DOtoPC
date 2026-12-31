@@ -10,6 +10,7 @@ alone, without the disc.
 |---|---|
 | `RUNNING` | The picture was still changing at the end |
 | `WAITING FOR INPUT?` | The picture stopped changing, but the game is still reading the controller (usually a menu) |
+| `BLACK SCREEN` | The screen has been black for a while, though the game is still reading the controller (after Quit was chosen, or a fault) |
 | `STALLED` | The picture stopped changing; names the thread that is stuck and what it waits for |
 | `DEADLOCK` | Every thread is waiting and nothing can wake them |
 | `CRASH` | The reason, the address and the thread |

@@ -137,6 +137,7 @@ public:
     std::string crash_reason;
     uint64_t screen_hash_ = 0;
     uint32_t screen_change_frame_ = 0;
+    bool screen_black_ = false;                        // all of it, when last looked at
     uint32_t pad_state = 0;   // buttons, see input.h
     void record_input(uint32_t frame, uint32_t pad);   // TDORT_RECORD_INPUT
     void stop_input_recording(const char* why);

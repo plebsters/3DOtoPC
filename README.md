@@ -913,6 +913,7 @@ closed, frame limit, exit or crash). Its first line is a **VERDICT**:
 |---|---|
 | `RUNNING` | the picture was still changing at the end |
 | `WAITING FOR INPUT?` | the picture stopped changing but the game is still reading the controller (usually a menu) |
+| `BLACK SCREEN` | the screen has been black for a while, though the game is still reading the controller (after Quit was chosen, or a fault) |
 | `STALLED` | the picture stopped changing; names the main thread that is stuck and what it waits for, or, if none is, what each long-waiting thread waits for |
 | `DEADLOCK` | every thread is waiting and nothing can wake them (a thread waiting on a controller port counts as wakeable: a button press wakes it) |
 | `CRASH` | the reason, address and thread |
@@ -974,6 +975,7 @@ Environment variables:
 | `TDORT_NO_VDL_CLUT=1` | colour words in a display list (VDL) are ignored; the standard ramp is used |
 | `TDORT_OLD_FB_MSB=1` | the cel engine leaves frame-buffer bit 15 clear instead of writing the pixel's P bit |
 | `TDORT_OLD_WHERE_ENDED=1` | sound: a sample played to its end stays at its end for `WhereAttachment`, not on the console's block of silence (Insector War hangs on its character selection) |
+| `TDORT_OLD_BLACK_SCREEN=1` | diagnosis: a black screen counts as waiting for a button |
 | `TDORT_OLD_PROTECTION=1` | a program started by the main program can write over the main program's code through a null pointer (the European 3DO Interactive Sampler crashes) |
 | `TDORT_OLD_SEM_END=1` | a semaphore stays locked when the task holding it ends (PaTaank stops for good) |
 | `TDORT_OLD_OWNER_FIELD=1` | SetItemOwner leaves the owner written in the item's own structure as it was (Samurai Shodown ends after the second fight) |
@@ -1886,6 +1888,9 @@ Fixes found by running games (each a difference from the real OS):
   whose range is wider than 16 bits (the patch's Frequency, default 33000) keeps its value. Found
   by an audit that lists every instrument each game creates (`TDORT_AUDIO_LIST=1`); in the other
   13 games tested every instrument is one the runtime plays.
+* The diagnosis and the batch test name a black screen: The Perfect General, Family Feud and Naoko to
+  Hide-bou ended the play test on one, and were listed as waiting for a button
+  (`TDORT_OLD_BLACK_SCREEN=1`).
 * Five discs that stopped or crashed in the ten-minute play test of all 372:
   - PaTaank stopped for good: a task ended while holding a semaphore, and the one waiting for it
     never got it. It is handed on now, as on the console (`TDORT_OLD_SEM_END=1`).

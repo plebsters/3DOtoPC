@@ -456,6 +456,7 @@ foreach ($job in $jobs) {
         # cursor read as running, a menu waiting for input as stuck).
         elseif ($verdict -eq 'RUNNING')  { $res.Status = 'Running'; $res.Detail = 'Still running and drawing at the end of the test' }
         elseif ($verdict -like 'WAITING FOR INPUT*') { $res.Status = 'Waiting for input'; $res.Detail = 'A still picture, but the game was reading the controller to the end (a menu or title screen)' }
+        elseif ($verdict -eq 'BLACK SCREEN') { $res.Status = 'Black screen'; $res.Detail = 'The screen was black at the end, though the game was reading the controller (the buttons may have chosen Quit)' }
         elseif ($verdict -eq 'STALLED')  { $res.Status = 'Stalled'; $res.Detail = 'The picture stopped changing and the game was not waiting for input' }
         elseif ($verdict -eq 'DEADLOCK') { $res.Status = 'Deadlock'; $res.Detail = 'Every thread was waiting and nothing could wake them' }
         elseif ($verdict -eq 'EXITED')   { $res.Status = 'Exited'; $res.Detail = 'The game ended by itself' }
@@ -504,7 +505,7 @@ foreach ($job in $jobs) {
         }
     }
     $res.Minutes = [Math]::Round(((Get-Date) - $started).TotalMinutes, 1)
-    $color = switch ($res.Status) { 'Running' { 'Green' } 'Waiting for input' { 'Green' } 'Screen stuck' { 'Yellow' } default { 'Red' } }
+    $color = switch ($res.Status) { 'Running' { 'Green' } 'Waiting for input' { 'Green' } 'Screen stuck' { 'Yellow' } 'Black screen' { 'Yellow' } default { 'Red' } }
     Write-Host "$($res.Status): $($res.Detail)" -ForegroundColor $color
     if ($res.Diagnosis -and $res.Status -ne 'Running') { Write-Host "  Diagnosis: $($res.Diagnosis)" -ForegroundColor DarkGray }
     ($res | ConvertTo-Json -Depth 4) | Set-Content -LiteralPath $resFile -Encoding UTF8
@@ -542,7 +543,7 @@ $rows = foreach ($r in $all) {
     $imgs = (Get-ChildItem -LiteralPath (Join-Path $results $r.Game) -Filter 'snap_*' -ErrorAction SilentlyContinue |
              Sort-Object { [int]($_.BaseName -replace '\D', '') } |
              ForEach-Object { "<img src=`"$($r.Game)/$($_.Name)`" title=`"$($_.BaseName)`">" }) -join ''
-    $cls = switch ($r.Status) { 'Running' { 'ok' } 'Waiting for input' { 'ok' } 'Screen stuck' { 'warn' } default { 'bad' } }
+    $cls = switch ($r.Status) { 'Running' { 'ok' } 'Waiting for input' { 'ok' } 'Screen stuck' { 'warn' } 'Black screen' { 'warn' } default { 'bad' } }
     # -Opera runs: a link to the game's comparison report (built here, not inside the row's string)
     $operaLink = ''
     if ("$($r.OperaMatch)" -ne '') { $operaLink = ', <a href="' + $r.Game + '/opera/report.html">Opera match ' + $r.OperaMatch + '%</a>' }

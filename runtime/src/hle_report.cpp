@@ -216,9 +216,16 @@ std::string Portfolio::write_report(const std::string& ended, uint32_t screen_ch
             // only a stuck main (program) thread is blamed; helpers are listed
             const HleTask* worst = (!waiting.empty() && waiting.front()->program) ? waiting.front() : nullptr;
             const bool input = frame < last_input_frame_ + 300 && last_input_frame_ > 0;
-            verdict = input ? "WAITING FOR INPUT?: picture unchanged since frame " + std::to_string(screen_change_frame) +
+            // A black screen is no menu: The Perfect General and Family Feud sat
+            // on one for nine of the play test's ten minutes, and the report
+            // said they were waiting for a button. TDORT_OLD_BLACK_SCREEN=1: that.
+            static const bool old_black = std::getenv("TDORT_OLD_BLACK_SCREEN") != nullptr;
+            const bool black = rt.screen_black_ && !old_black;
+            verdict = input && black ? "BLACK SCREEN: nothing shown since frame " + std::to_string(screen_change_frame) +
                                   ", but the game read the controller at frame " + std::to_string(last_input_frame_)
-                            : "STALLED: picture unchanged since frame " + std::to_string(screen_change_frame);
+                    : input ? "WAITING FOR INPUT?: picture unchanged since frame " + std::to_string(screen_change_frame) +
+                                  ", but the game read the controller at frame " + std::to_string(last_input_frame_)
+                            : "STALLED: picture unchanged since frame " + std::to_string(screen_change_frame) + (black ? " (a black screen)" : "");
             if (worst && !input) {
                 verdict += "; " + worst->name + " has waited since frame " + std::to_string(worst->blocked_since) + " in " +
                            last_call(*worst) + " for " + describe_wait(*worst, worst->r[0]);

@@ -1029,7 +1029,9 @@ int Runtime::run(Platform* platform) {
         if (hd_ && hd_->has_pack() && frames_ % 3600 == 0) hd_->write_missing();
         if (frames_ % 10 == 0) {     // when the picture last changed, for the diagnosis report
             uint64_t h = 1469598103934665603ull;
-            for (int i = 0; i < Gfx::kWidth * Gfx::kHeight; i += 7) h = (h ^ pixels[i]) * 1099511628211ull;
+            uint32_t lit = 0;
+            for (int i = 0; i < Gfx::kWidth * Gfx::kHeight; i += 7) { h = (h ^ pixels[i]) * 1099511628211ull; lit |= pixels[i] & 0x00F8F8F8u; }
+            screen_black_ = lit == 0;
             if (h != screen_hash_) { screen_hash_ = h; screen_change_frame_ = frames_; }
         }
         audio->mix(mixbuf.data(), audio_frames);
