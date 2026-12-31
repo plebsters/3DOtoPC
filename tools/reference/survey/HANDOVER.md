@@ -1,7 +1,7 @@
 # Game survey: handover
 
 Notes for picking up the game-by-game survey (convert a disc, compare it with the reference
-emulator, fix what differs) in a new session. Updated 2026-12-29.
+emulator, fix what differs) in a new session. Updated 2026-12-30.
 
 **Read this first: scores from before the reference changed don't compare with new ones.** The
 Opera version pinned until today ran its CPU about 23% fast, which made the console's
@@ -171,9 +171,9 @@ The converter takes a converted game's data folder as a disc, so files from ther
 game whose disc image is too big to copy.
 
 The rest (build 5cef822; all 372 done, 29 December): 340 kept going or waited for a button, 21 ended
-themselves, 11 crashed or stopped. Fixed since, checked here with the presses of the play test, not yet on
-Windows: PaTaank (`TDORT_OLD_SEM_END`; without its big stream file, so only past the point where it
-stopped), Samurai Shodown (`TDORT_OLD_OWNER_FIELD`), Sample This! (`TDORT_OLD_DEAD_TASKS`), Woody Woodpecker
+themselves, 11 crashed or stopped. Fixed since, played ten minutes on
+Windows on 30 December without a stop, as did MegaRace, F1GP and Gateway to English: PaTaank
+(`TDORT_OLD_SEM_END`), Samurai Shodown (`TDORT_OLD_OWNER_FIELD`), Sample This! (`TDORT_OLD_DEAD_TASKS`), Woody Woodpecker
 (`TDORT_OLD_ABORT_TIME`), the European Sampler (`TDORT_OLD_PROTECTION`). Not faults: World Cup Golf (the
 presses chose Quit), Plumbers Don't Wear Ties (a still picture with speech). Not looked into: Hell ends with
 code 1, Storage Manager with -6.
