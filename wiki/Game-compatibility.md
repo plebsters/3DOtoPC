@@ -1,6 +1,6 @@
 # Game compatibility
 
-**385 of 390 games are playable, 4 partly working, 0 stall and 1 has not been tested yet.** "Gets as far as" is the furthest point a test reached, usually an unattended [batch test](Batch-testing) that presses buttons by itself, so many games simply stay at a menu the test could not get past. Last full run: December 28 to 31, 2026, ten minutes of random play on each of 372 discs; the games it found faults in were run again with the V2.2 fixes. Console match is from the December 26 and 27 run, when every one of them was also run on the emulated console (Opera); European discs keep their figure from the December 12 run, made with the European BIOS.
+**386 of 390 games are playable, 3 partly working, 0 stall and 1 has not been tested yet.** "Gets as far as" is the furthest point a test reached, usually an unattended [batch test](Batch-testing) that presses buttons by itself, so many games simply stay at a menu the test could not get past. Last full run: December 28 to 31, 2026, ten minutes of random play on each of 372 discs; the games it found faults in were run again with the V2.2 fixes. Console match is from the December 26 and 27 run, when every one of them was also run on the emulated console (Opera); European discs keep their figure from the December 12 run, made with the European BIOS.
 
 | Status | Meaning |
 |---|---|
@@ -266,7 +266,7 @@ Tested your own game? Add what you saw to the [issues](https://github.com/plebst
 | Pebble Beach no Hatō | 🟢 Playable | In-game: on the first tee |  |  |  |
 | Penthouse Interactive | 🟢 Playable | Photo-shoot menu; no longer quits | 98% |  | ✅ |
 | Peperon Mura no Shiki | 🟢 Playable | Picture-book scenes | 100% |  | ✅ |
-| The Perfect General | 🟡 Partly working | Intro film. In the 10-minute test the screen stayed black after the film was paused | 100% |  | ⚠️ |
+| The Perfect General | 🟢 Playable | In-game: plays, confirmed on your PC. The 10-minute test stayed on a black screen in the intro film | 100% |  | ⚠️ |
 | Perfect World | 🟢 Playable | In-game: 3D arena | 71% |  | ✅ |
 | Peter Frankl: Puzzle no Tō | 🟢 Playable | Player selection | 100% |  | ✅ |
 | PGA Tour 96 | 🟢 Playable | Main menu | 96% |  | ✅ |
