@@ -180,6 +180,10 @@ code 1, Storage Manager with -6.
 Of the 31 games compared before and after, only Icebreaker and Yamada Kamachi changed, both by the cancelled
 reads: still 99.8% in step with Opera, but after its one cancelled read Yamada is now 0.3 s early (0.1 s
 late before), so the console doesn't give all of a started read's time back.
+"Waiting for input" hides black screens: the pictures of all 372 show three that stay black. Naoko to
+Hide-bou (Kanji 1) is not a fault (its closing credits, then black). Open: The Perfect General, black since
+frame 4220 after Play/Pause at 4172 in its intro film (its disc is needed); Family Feud, black since frame
+1030, though the owner played it without trouble.
 The European Sampler's Orion Off-Road demo writes `/NVRAM/LaunchOrionOffroad` and ends, for the console to
 restart into it; the converted app closes, and the next start plays the demo. Its Dragon's Lair demo, started
 again after some other demos, may find too little memory in one piece (seen here with files missing).
