@@ -91,7 +91,7 @@ Corrected reference:
 | Slam 'n Jam '95 | 92.7% | Before the fixes below; with the batch tester's presses 92.2% then, 97.9% now |
 | Quarantine | 93.0% | Fixed: its own build of the duck player (`TDORT_OLD_DUCK_BUILD`) |
 | Theme Park | drift | Film a steady 5-9% fast (open); no single offset fits, use `track.py` |
-| Syndicate | 93.9% | 96.0% before the library call costs. Only the film's last seconds are cut (open) |
+| Syndicate | 93.9% | 96.0% before the library call costs; the film's cut end is fixed since |
 | Orbatak | n/a | Attract mode picks a random table; timing and both tables look right |
 | BioFury, Icebreaker II, OnSide Soccer | 100% | Only a still first screen without buttons. With presses all three reach play and draw correctly, but the presses land at different moments, so no score |
 
@@ -201,11 +201,12 @@ others; command 3 does nothing on the console either).
 
 ## Open leads
 
-- **Syndicate** (numbers from the old reference): ours read 21186 KB of `/STREAMS/INTRO.stream` against the console's 21890 KB.
-  The console reads each block ~305 frames earlier (5 s more read-ahead) while playback stays
-  in step; both stop reading at about the same moment and the console plays out its buffer.
-  Ours starts film playback ~5 s later relative to the first read. DataStream (LinkAttachments,
-  SendMsg to the stream port, DeleteItem at the end).
+- **Syndicate**: done. Its film stops after 6470 passes of its loop (the limit at 889B4+38), one a field or two
+  when a picture takes longer, so its length measures the CPU time left over. The console had 44 more
+  long passes: the disc driver's work per sector (`TDORT_SECTOR_CLOCKS`, 2600) and the OS's work per field
+  (`TDORT_FRAME_CLOCKS`, 9000, was 5000). Checked with 5000/0, 7000/2600 and 9000/2600 in 18 games: none
+  worse, Bust-A-Move, Doom, Slam 'n Jam, Lucienne's Quest and Super Street Fighter II closer. To time
+  passes, log the PC in a scratch copy of the **reference's** Opera; an older copy runs the CPU 23% fast.
 - **Theme Park:** the old "12% slow" was partly the reference. The film loop reads the clock,
   loads and decodes a picture, reads it again, and waits 4 ticks of 1/60 s less the ticks that
   took; drawing falls outside the timed part. The patch in `experiments/` (exact delays, stream

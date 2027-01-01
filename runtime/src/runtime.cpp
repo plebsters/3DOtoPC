@@ -539,7 +539,7 @@ void Runtime::run_for(uint64_t budget) {
         }();
         const uint32_t brk = (!brks.empty() && std::find(brks.begin(), brks.end(), pc) != brks.end()) ? pc : 0u;
         if (brk)
-            log("break %08X (frame %u): r0-r7 %08X %08X %08X %08X %08X %08X %08X %08X r8-r14 %08X %08X %08X %08X %08X %08X %08X", pc, frames_,
+            log("break %08X (frame %u, clock %llu): r0-r7 %08X %08X %08X %08X %08X %08X %08X %08X r8-r14 %08X %08X %08X %08X %08X %08X %08X", pc, frames_, (unsigned long long)cpu.cycles,
                 cpu.r[0], cpu.r[1], cpu.r[2], cpu.r[3], cpu.r[4], cpu.r[5], cpu.r[6], cpu.r[7],
                 cpu.r[8], cpu.r[9], cpu.r[10], cpu.r[11], cpu.r[12], cpu.r[13], cpu.r[14]);
         // TDORT_BREAK_DUMP=<hex address>: also log 32 words there at the break

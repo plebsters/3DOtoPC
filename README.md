@@ -1143,7 +1143,9 @@ Environment variables:
 | `TDORT_OLD_SAMPLER_WIDTH=1` | sound: `sampler.dsp` plays a sample at its declared width, not always as 16-bit (Bust-A-Move's bubble sounds, declared 8-bit over 16-bit data, played as harsh noise) |
 | `TDORT_OLD_ENV_REQUEST=1` | sound: an `envelope.dsp` with an envelope attached plays the envelope's level even after the game sets `Env.request` itself (Lucienne's Quest's music, held at its fade-in envelope's 16384, played 3.5 dB quiet) |
 | `TDORT_OLD_OS_COST=1` | timing: every OS call costs 200 clocks, not what the console's OS spends on it (Wolfenstein, Doom and Theme Park ran ahead of the console) |
-| `TDORT_FRAME_CLOCKS=5000` | timing: CPU clocks the console's OS uses each frame for interrupts and upkeep (0 = none, as before) |
+| `TDORT_SECTOR_CLOCKS=2600` | timing: CPU clocks the console's disc driver uses for each 2048-byte sector it reads |
+| `TDORT_OLD_SECTOR_COST=1` | timing: reading the disc takes the CPU no time (Syndicate's intro film 0.7 s short) |
+| `TDORT_FRAME_CLOCKS=9000` | timing: CPU clocks the console's OS uses each frame for interrupts and upkeep (5000 = as before, 0 = none) |
 | `TDORT_OLD_TIMER_WAKE=1` | timer: a task wakes from a microsecond delay at once, not 2,000 clocks later (Doom's demos ran ahead of the console) |
 | `TDORT_OLD_EXIT_COST=1` | timing: a task that ends is closed at once, not in the time the console takes to free its items (Wolfenstein 3D lost a press after its logo film was skipped) |
 | `TDORT_OLD_STREAM_COST=1` | timing: reading from a disk stream costs 200 clocks, not the copy and refill work (Theme Park's intro film) |
@@ -1891,6 +1893,12 @@ Fixes found by running games (each a difference from the real OS):
   whose range is wider than 16 bits (the patch's Frequency, default 33000) keeps its value. Found
   by an audit that lists every instrument each game creates (`TDORT_AUDIO_LIST=1`); in the other
   13 games tested every instrument is one the runtime plays.
+* Syndicate's intro film ended 0.7 s early. The game shows it for a fixed number of passes of its loop,
+  one a field unless decoding a picture takes longer, and the converted game decoded about 5% faster:
+  the console's disc driver uses some 2,600 clocks for each sector that streams in
+  (`TDORT_OLD_SECTOR_COST=1`: none), and its OS 9,000 clocks a field, not 5,000 (`TDORT_FRAME_CLOCKS`).
+  The film now ends with the console's. Bust-A-Move's demo, which gained 1.25 s in a minute, stays within
+  0.1 s; Doom gains 1.1 s in 135 s instead of 1.6, and Slam 'n Jam '95 a little less than before.
 * Jurassic Park Interactive's films were 3.7 dB too loud and Flopon World 4 dB. The first connects its
   film player's left and right output, then an "Output" it doesn't have, which the console refuses
   (`TDORT_OLD_CONNECT_NAME=1`). The second connects left and then right to one mixer input, where the

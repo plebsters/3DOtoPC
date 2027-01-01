@@ -1190,6 +1190,12 @@ bool Portfolio::disc_can_wait() const {
     return multitasking() || !old_solo;
 }
 
+uint32_t Portfolio::cd_busy_bytes() const {
+    static const uint32_t cd_bpf = [] { const char* e = std::getenv("TDORT_CD_SPEED"); return e ? uint32_t(std::strtoul(e, nullptr, 10)) : 5120u; }();
+    const uint64_t now = uint64_t(frame_no_) * cd_bpf;
+    return cd_free_pos_ > now ? uint32_t(std::min<uint64_t>(cd_free_pos_ - now, cd_bpf)) : 0u;
+}
+
 void Portfolio::cd_open_cost() {
     static const uint64_t open_bytes = [] { const char* e = std::getenv("TDORT_CD_OPEN_BYTES"); return e ? uint64_t(std::strtoull(e, nullptr, 10)) : old_req_cost() ? 7680ull : 2048ull + cd_req_bytes(); }();
     static const uint32_t cd_bpf = [] { const char* e = std::getenv("TDORT_CD_SPEED"); return e ? uint32_t(std::strtoul(e, nullptr, 10)) : 5120u; }();

@@ -324,14 +324,27 @@ void Portfolio::delete_task_items(const HleTask& t) {
 void Portfolio::wake_tasks() {
     // The console's own work each field: the vertical blank and timer
     // interrupts, the controller poll and the audio folio's upkeep take about
-    // 5,000 clocks at the least (timed on the reference emulator in four
-    // games). Free here, Bust-A-Move's demo gained 2.4 s on the console in a
-    // minute. TDORT_FRAME_CLOCKS=<clocks>; none with TDORT_OLD_OS_COST=1.
+    // 9,000 clocks (timed on the reference emulator across Syndicate's film
+    // decoder). Free here, Bust-A-Move's demo gained 2.4 s on the console in a
+    // minute; with the 5,000 that is the least of any field, 1.25 s, and now
+    // 0.1 s. TDORT_FRAME_CLOCKS=<clocks> (5000: as before); none with
+    // TDORT_OLD_OS_COST=1.
     static const uint32_t housekeeping = [] {
         if (const char* e = std::getenv("TDORT_FRAME_CLOCKS")) return uint32_t(std::min(100000ul, std::strtoul(e, nullptr, 10)));
-        return std::getenv("TDORT_OLD_OS_COST") ? 0u : 5000u;
+        return std::getenv("TDORT_OLD_OS_COST") ? 0u : 9000u;
     }();
     if (c.real_timing) c.cycles += housekeeping;
+    // And the disc driver's work for each 2048-byte sector that comes in, 2
+    // or 3 a frame: about 2,600 clocks each, timed on the reference emulator.
+    // Syndicate shows its intro for a fixed number of passes of its loop, one
+    // a field unless decoding a picture takes longer; with this work free,
+    // fewer passes ran over and the film ended 0.7 s early.
+    // TDORT_SECTOR_CLOCKS=<clocks>; TDORT_OLD_SECTOR_COST=1: none.
+    static const uint32_t per_sector = [] {
+        if (const char* e = std::getenv("TDORT_SECTOR_CLOCKS")) return uint32_t(std::min(20000ul, std::strtoul(e, nullptr, 10)));
+        return std::getenv("TDORT_OLD_SECTOR_COST") || std::getenv("TDORT_OLD_OS_COST") ? 0u : 2600u;
+    }();
+    if (c.real_timing && per_sector) c.cycles += uint64_t(cd_busy_bytes()) * per_sector / 2048;
     if (!vbl_io_.empty()) {
         std::vector<VblIo> done, later;
         for (const VblIo& v : vbl_io_) (int32_t(frame_no_ - v.due_frame) >= 0 ? done : later).push_back(v);
