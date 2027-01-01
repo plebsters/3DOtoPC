@@ -975,6 +975,7 @@ Environment variables:
 | `TDORT_NO_VDL_CLUT=1` | colour words in a display list (VDL) are ignored; the standard ramp is used |
 | `TDORT_OLD_FB_MSB=1` | the cel engine leaves frame-buffer bit 15 clear instead of writing the pixel's P bit |
 | `TDORT_OLD_WHERE_ENDED=1` | sound: a sample played to its end stays at its end for `WhereAttachment`, not on the console's block of silence (Insector War hangs on its character selection) |
+| `TDORT_OLD_VOICE_START=1` | sound: a second voice of the same sample, made after the first one started, begins at the same moment, not 4 ms later (MegaRace's speech too loud and without its slight echo) |
 | `TDORT_OLD_CONNECT_NAME=1` | sound: a connection is made even when the sound program has no port of that name (Jurassic Park Interactive's films 3.7 dB too loud) |
 | `TDORT_OLD_CONNECT_ADD=1` | sound: two sources connected to one input add up, instead of the second replacing the first (Flopon World 4 dB too loud) |
 | `TDORT_OLD_BLACK_SCREEN=1` | diagnosis: a black screen counts as waiting for a button |
@@ -1895,6 +1896,9 @@ Fixes found by running games (each a difference from the real OS):
   (`TDORT_OLD_CONNECT_NAME=1`). The second connects left and then right to one mixer input, where the
   second replaces the first (`TDORT_OLD_CONNECT_ADD=1`). Both are within 0.1 dB of the
   console now. Virtuoso tries "Output" first and its two sides after that: its music was 6 dB too quiet.
+* MegaRace's speech was up to 3.5 dB too loud. It plays each sentence on two voices, and making the second
+  takes the console about 4 ms, which gives a slight echo; here both began at once
+  (`TDORT_OLD_VOICE_START=1`).
 * The diagnosis and the batch test name a black screen: The Perfect General, Family Feud and Naoko to
   Hide-bou ended the play test on one, and were listed as waiting for a button
   (`TDORT_OLD_BLACK_SCREEN=1`).

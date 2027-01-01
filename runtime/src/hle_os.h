@@ -302,6 +302,8 @@ private:
     void     ins_load_wait();                                        // an instrument's .dsp read from the disc (after setting r0)                                        // an open waits for the drive's queued reads (after setting r0)
     void     set_duck_level(int32_t ins, const std::string& name);   // from the player's own .dsp file
     std::map<std::string, std::vector<std::string>> dsp_names_;       // a .dsp file -> the names in it; empty: not known
+    uint32_t voice_frame_ = ~0u; int voices_made_ = 0;                // instruments made since the first start of this frame
+    std::map<int32_t, int> voice_samples_;                            // samples started in it -> voices_made_ then
     bool     dsp_port(int32_t ins, std::string& port);                // false: its program has no such name
     void     sport_sync_wait();                                      // DoIO on SPORT: sleep to the next vertical blank                                         // drive time to find a file and get to it
     uint32_t last_load_bytes_ = 0;

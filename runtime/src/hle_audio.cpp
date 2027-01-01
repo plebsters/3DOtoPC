@@ -231,6 +231,7 @@ int32_t Portfolio::audio_instrument(int32_t tmpl, uint32_t pri) {
     auto it = templates_.find(tmpl);
     if (it == templates_.end()) return kErrAudioBadItem;
     const int32_t ins = audio_new(kAuInstrument, it->second);
+    if (voice_frame_ == frame_no_) ++voices_made_;
     rt.audio->add_instrument(ins, it->second);
     if (auto tp = template_patch_.find(tmpl); tp != template_patch_.end()) rt.audio->set_patch(ins, tp->second);
     if (Audio::Instrument* ai = rt.audio->instrument(ins); ai && ai->vpp) load_vpp_tables(ins, it->second);
@@ -1040,6 +1041,24 @@ void Portfolio::install_audio_swis() {
         read_envelopes(int32_t(arg(0)), 0);
         if (Audio::Instrument* in = rt.audio->instrument(int32_t(arg(0)))) in->started = c.cycles;
         rt.audio->start(int32_t(arg(0)), amp, rate, pitch, vel, freq);
+        // Making an instrument takes the console about 4 ms. MegaRace plays its
+        // speech on two voices, the second made and started after the first is
+        // running: 3.8 to 4.8 ms apart on the console, a slight echo. Started at
+        // the same moment they added up in full, 3.5 dB louder. Only a second
+        // voice of the same sample is held back; between two sounds nobody hears it.
+        // TDORT_OLD_VOICE_START=1: at the same moment.
+        static const bool old_start = std::getenv("TDORT_OLD_VOICE_START") != nullptr;
+        if (voice_frame_ != frame_no_) { voice_frame_ = frame_no_; voices_made_ = 0; voice_samples_.clear(); }
+        if (Audio::Instrument* in = rt.audio->instrument(int32_t(arg(0)))) {
+            in->start_wait = 0;
+            for (int32_t aid : in->atts) {
+                const Audio::Attachment* a = rt.audio->attachment(aid);
+                if (!a || a->envelope) continue;
+                const auto [first, fresh] = voice_samples_.emplace(a->sample, voices_made_);
+                if (!fresh && !old_start) in->start_wait = std::min((voices_made_ - first->second) * 185, 700);
+                break;
+            }
+        }
         c.r[0] = 0;
     });
     // The folio checks the item first: a call with something that is not an

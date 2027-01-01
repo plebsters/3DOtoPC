@@ -782,6 +782,7 @@ void Audio::eval(int32_t id, Instrument& in) {
                            knob(in, "PlayControl", 1) != 1;
     switch (in.kind) {
     case Kind::Sampler:
+        if (running && in.start_wait > 0) { --in.start_wait; break; }
         if (running && !duck_held) {
             // A buffer that ends hands over to the one linked after it within
             // the same output frame, as the DSP does. Leaving that frame empty

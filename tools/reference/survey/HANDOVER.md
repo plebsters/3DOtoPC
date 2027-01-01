@@ -188,8 +188,10 @@ the game's own: skip the Eurocom film and press A twice in the black load after 
 away in Opera too.
 Loudness: Jurassic Park Interactive and Flopon World are level with Opera now (`TDORT_OLD_CONNECT_NAME`,
 `TDORT_OLD_CONNECT_ADD`), and so is Virtuoso, 6 dB too quiet before; the other 30 games of the sweep are
-unchanged. MegaRace does neither: its films play through two sampler.dsp voices into
-mixer8x2.dsp, a mono output each, +1.3 dB over all and about +5 dB in the first; its disc is needed.
+unchanged. MegaRace plays its speech on two voices of
+one sample, 3.8 to 4.8 ms apart on the console and together here, up to 3.5 dB louder: now 4.2 ms
+(`TDORT_OLD_VOICE_START`), for a second voice of the same sample only. For every voice it moved sounds by
+4 to 16 ms in 14 of the 31 games, not measured against the console.
 The European Sampler's Orion Off-Road demo writes `/NVRAM/LaunchOrionOffroad` and ends, for the console to
 restart into it; the converted app closes, and the next start plays the demo. Its Dragon's Lair demo, started
 again after some other demos, may find too little memory in one piece (seen here with files missing).
