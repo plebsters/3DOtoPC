@@ -2002,6 +2002,18 @@ void Gfx::draw_one(const CelTarget& t, uint32_t src) {
                     vc.hash = h; vc.changed = frame_no_;
                 }
                 video = vc.streak >= 4 && frame_no_ - vc.changed <= 30;
+                // A game that loads its walls into one place by turns (Slayer's dungeon,
+                // PO'ed) looks like video by that rule, and those walls were left blocky
+                // for half a second at a time: a picture the pack has, whole or in part,
+                // isn't video. TDORT_OLD_VIDEO_PACKED=1: as before.
+                static const bool old_vpacked = std::getenv("TDORT_OLD_VIDEO_PACKED") != nullptr;
+                if (video && !old_vpacked && hd_ && hd_->enabled && hd_->has_pack()) {
+                    uint64_t parent = 0; int first = 0;
+                    if (hd_->find(cel::base_key(vf, &mem_.ram[src], ve)) ||
+                        (!vf.lrform && hd_->has_rows(true) &&
+                         hd_->find_rows(cel::row_keys(vf, &mem_.ram[src], ve), true, parent, first)))
+                        video = false;
+                }
                 if (video) {
                     if (!vc.counted) { vc.counted = true; ++video_addrs; }
                     ++video_cels;

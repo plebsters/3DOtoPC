@@ -1180,6 +1180,8 @@ Environment variables:
 | `TDORT_VIDEO_SMOOTH=1` | video cels (Killing Time's actors) drawn smoothed (bilinear) at 2×-4× instead of in blocks |
 | `TDORT_OLD_VIDEO_CELS=1` | a cel whose picture keeps changing at one address (Killing Time's video actors) is collected, listed as missing and drawn in blocks at 2×-4×, as before |
 | `TDORT_OLD_HD_MIPMAPS=1` | an HD texture pack's pictures without mipmaps (far walls sample the full-size picture and sparkle) |
+| `TDORT_OLD_PACK_ROWS=1` | HD textures: a picture drawn only in part (a wall cut off by a door or the screen's edge) never gets its replacement, as before (Slayer's dungeon walls had blocky strips) |
+| `TDORT_OLD_VIDEO_PACKED=1` | HD textures: a picture the pack has is still taken for video, and drawn in blocks, when its place in memory changes quickly (PO'ed's and Slayer's walls), as before |
 | `TDORT_REWIND_SECONDS=<s>` | how far back rewind can go (default 20, about 100 MB; 0: no rewind, no snapshots kept) |
 | `TDORT_TEST_REWIND=<from>-<to>` | headless tests: hold rewind on those frames |
 | `TDORT_PRESS2=...` | headless tests: buttons on player 2's pad, as `TDORT_PRESS` (a second pad is plugged in while set) |
@@ -2135,6 +2137,12 @@ Fixes found by running games (each a difference from the real OS):
   again with `/` between folders and each name matched regardless of case, as the 3DO's file
   system does, so Windows saves load in the Linux build (`TDORT_OLD_STATE_PATHS=1`: only the
   path as saved).
+* HD textures: walls drawn in part never used the pack. A picture drawn in part is found by its
+  rows, but the list of the pack's rows was made before the pack's pictures were known, and came
+  out empty: Slayer's dungeon walls and PO'ed's had blocky strips beside finished ones
+  (`TDORT_OLD_PACK_ROWS=1`). Their walls, loaded into one place by turns, were also taken for video
+  and skipped; a picture the pack has isn't video now (`TDORT_OLD_VIDEO_PACKED=1`). PO'ed's first
+  level, 9500 frames at 4×: 99% of its cels drawn from the pack, 94% before.
 * HD textures made Doom unplayable once its dump folder had grown to 100,000+ pictures (every
   wall strip is one). A picture dumped in an earlier session had its `.plut` colours read from
   disk the first time it was drawn, during play: one file a picture, thousands a second. Those

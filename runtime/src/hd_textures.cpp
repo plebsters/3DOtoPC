@@ -84,7 +84,8 @@ void HdTextures::set_folder(const std::string& game_dir) {
             }
         ec.clear();
     }
-    index_rows(tex.u8string(), true);
+    static const bool old_pack_rows = std::getenv("TDORT_OLD_PACK_ROWS") != nullptr;
+    if (old_pack_rows) index_rows(tex.u8string(), true);
     if (dump_) index_rows((tex / "dump").u8string(), false);
     if (fs::is_directory(tex, ec))
         for (auto& e : fs::directory_iterator(tex, ec)) {
@@ -93,6 +94,12 @@ void HdTextures::set_folder(const std::string& game_dir) {
             for (char& c : ext) c = char(std::tolower(static_cast<unsigned char>(c)));
             if (ext == ".png" && parse_key(e.path().stem().u8string(), k)) pack_.insert(k);
         }
+    // The pack's rows once its pictures are known: index_rows keeps only rows of pictures
+    // the pack has, and it ran before they were listed, so it kept none and a picture drawn
+    // in part was never replaced. Slayer's dungeon walls, drawn in strips when they are
+    // close or run off the screen, showed blocky strips beside finished ones.
+    // TDORT_OLD_PACK_ROWS=1: as before.
+    if (!old_pack_rows) index_rows(tex.u8string(), true);
 }
 
 // Each level half the one above (odd sizes round up; the last row or column
