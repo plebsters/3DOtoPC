@@ -9,7 +9,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <cctype>
 #include <fstream>
+#include <sstream>
 #include <iterator>
 
 namespace tdort {
@@ -191,6 +193,38 @@ void Portfolio::set_duck_level(int32_t ins, const std::string& name) {
         }
         return;
     }
+}
+
+// Whether an instrument's DSP program has a port or knob of this name (any
+// case, as the folio compares them; `port` becomes the program's spelling).
+// The names are in the disc's own .dsp file; without one, any name will do.
+bool Portfolio::dsp_port(int32_t ins, std::string& port) {
+    auto t = ins_template_.find(ins);
+    auto n = t == ins_template_.end() ? templates_.end() : templates_.find(t->second);
+    if (n == templates_.end()) return true;
+    const std::string& name = n->second;
+    auto known = dsp_names_.find(name);
+    if (known == dsp_names_.end()) {
+        known = dsp_names_.emplace(name, std::vector<std::string>()).first;
+        std::string host, norm; bool dir = false;
+        for (const std::string& p : {name, "$audio/dsp/" + name, "/remote/System/Audio/dsp/" + name}) {
+            if (!resolve(p, host, norm, dir) || dir) continue;
+            std::ifstream f(host, std::ios::binary);
+            const std::string d((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+            const size_t at = d.find("DNMS");
+            // a patch of several programs has a list for each: not read
+            if (d.compare(0, 4, "FORM") != 0 || at == std::string::npos || at + 8 > d.size() || d.find("DNMS", at + 4) != std::string::npos) continue;
+            size_t len = 0;
+            for (int k = 0; k < 4; ++k) len = len << 8 | uint8_t(d[at + 4 + size_t(k)]);
+            std::istringstream names(d.substr(at + 8, std::min(len, d.size() - at - 8)));
+            for (std::string s; std::getline(names, s, '\0');) if (!s.empty()) known->second.push_back(s);
+            break;
+        }
+    }
+    if (known->second.empty()) return true;
+    for (const std::string& s : known->second)
+        if (s.size() == port.size() && std::equal(s.begin(), s.end(), port.begin(), [](char a, char b) { return std::tolower(uint8_t(a)) == std::tolower(uint8_t(b)); })) { port = s; return true; }
+    return false;
 }
 
 int32_t Portfolio::audio_instrument(int32_t tmpl, uint32_t pri) {
@@ -1022,12 +1056,25 @@ void Portfolio::install_audio_swis() {
     A(4, "TuneInsTemplate", [this](Cpu*) { c.r[0] = 0; });
     A(5, "TuneInstrument", [this](Cpu*) { c.r[0] = 0; });
     A(8, "ConnectInstruments", [this](Cpu*) {
-        rt.audio->connect(int32_t(arg(0)), rstr(arg(1)), int32_t(arg(2)), rstr(arg(3)));
+        // A name the program doesn't have is refused. Jurassic Park Interactive
+        // connects its films' left and right output, then tries "Output", which
+        // that stereo player doesn't have: accepted, the sound was added once
+        // more, 3.7 dB too loud. TDORT_OLD_CONNECT_NAME=1: any name.
+        static const bool old_name = std::getenv("TDORT_OLD_CONNECT_NAME") != nullptr;
+        std::string from = rstr(arg(1)), to = rstr(arg(3));
+        if (!old_name && (!dsp_port(int32_t(arg(0)), from) || !dsp_port(int32_t(arg(2)), to))) {
+            if (rt.cfg.trace) rt.log("Connect %d.\"%s\" -> %d.\"%s\": no such name", int32_t(arg(0)), from.c_str(), int32_t(arg(2)), to.c_str());
+            c.r[0] = uint32_t(kErrAudioBadName);
+            return;
+        }
+        rt.audio->connect(int32_t(arg(0)), from, int32_t(arg(2)), to);
         if (rt.cfg.trace) rt.log("Connect %d.\"%s\" -> %d.\"%s\"", int32_t(arg(0)), rstr(arg(1)).c_str(), int32_t(arg(2)), rstr(arg(3)).c_str());
         c.r[0] = 0;
     });
     A(12, "DisconnectInstruments", [this](Cpu*) {
-        rt.audio->disconnect(int32_t(arg(0)), rstr(arg(1)), int32_t(arg(2)), rstr(arg(3)));
+        std::string from = rstr(arg(1)), to = rstr(arg(3));
+        dsp_port(int32_t(arg(0)), from); dsp_port(int32_t(arg(2)), to);      // spelled as when it was connected
+        rt.audio->disconnect(int32_t(arg(0)), from, int32_t(arg(2)), to);
         c.r[0] = 0;
     });
     A(9, "TraceAudio", [this](Cpu*) { c.r[0] = 0; });

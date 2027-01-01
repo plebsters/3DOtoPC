@@ -975,6 +975,8 @@ Environment variables:
 | `TDORT_NO_VDL_CLUT=1` | colour words in a display list (VDL) are ignored; the standard ramp is used |
 | `TDORT_OLD_FB_MSB=1` | the cel engine leaves frame-buffer bit 15 clear instead of writing the pixel's P bit |
 | `TDORT_OLD_WHERE_ENDED=1` | sound: a sample played to its end stays at its end for `WhereAttachment`, not on the console's block of silence (Insector War hangs on its character selection) |
+| `TDORT_OLD_CONNECT_NAME=1` | sound: a connection is made even when the sound program has no port of that name (Jurassic Park Interactive's films 3.7 dB too loud) |
+| `TDORT_OLD_CONNECT_ADD=1` | sound: two sources connected to one input add up, instead of the second replacing the first (Flopon World 4 dB too loud) |
 | `TDORT_OLD_BLACK_SCREEN=1` | diagnosis: a black screen counts as waiting for a button |
 | `TDORT_OLD_PROTECTION=1` | a program started by the main program can write over the main program's code through a null pointer (the European 3DO Interactive Sampler crashes) |
 | `TDORT_OLD_SEM_END=1` | a semaphore stays locked when the task holding it ends (PaTaank stops for good) |
@@ -1888,6 +1890,11 @@ Fixes found by running games (each a difference from the real OS):
   whose range is wider than 16 bits (the patch's Frequency, default 33000) keeps its value. Found
   by an audit that lists every instrument each game creates (`TDORT_AUDIO_LIST=1`); in the other
   13 games tested every instrument is one the runtime plays.
+* Jurassic Park Interactive's films were 3.7 dB too loud and Flopon World 4 dB. The first connects its
+  film player's left and right output, then an "Output" it doesn't have, which the console refuses
+  (`TDORT_OLD_CONNECT_NAME=1`). The second connects left and then right to one mixer input, where the
+  second replaces the first (`TDORT_OLD_CONNECT_ADD=1`). Both are within 0.1 dB of the
+  console now. Virtuoso tries "Output" first and its two sides after that: its music was 6 dB too quiet.
 * The diagnosis and the batch test name a black screen: The Perfect General, Family Feud and Naoko to
   Hide-bou ended the play test on one, and were listed as waiting for a button
   (`TDORT_OLD_BLACK_SCREEN=1`).

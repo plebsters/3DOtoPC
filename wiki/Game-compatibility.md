@@ -121,7 +121,7 @@ Tested your own game? Add what you saw to the [issues](https://github.com/plebst
 | ESPN Step Aerobics | 🟢 Playable | Workout video | 98% |  | ✅ |
 | The Eye of Typhoon | 🟢 Playable | In fights | 44% |  | ✅ |
 | F1GP | 🟢 Playable | In a race, after name entry and machine setting | 50% |  | ✅ |
-| Family Feud | 🟢 Playable | 8 minutes of play: Bullseye rounds and the main board, confirmed on your PC. The 10-minute test stayed on a black screen | 94% |  | ⚠️ |
+| Family Feud | 🟢 Playable | 8 minutes of play: Bullseye rounds and the main board. Skipping the Eurocom film and pressing A twice right after leaves the screen black, on the console too | 94% |  | ⚠️ |
 | Fatty Bear's Birthday Surprise | 🟢 Playable | Story scenes in the bedroom | 92% |  | ✅ |
 | Fatty Bear's Fun Pack | 🟢 Playable | Colouring pages | 100% |  | ✅ |
 | FB Battery Navi Ver. II | 🟢 Playable | Battery search questions | 100% |  | ✅ |

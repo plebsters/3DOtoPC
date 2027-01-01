@@ -183,8 +183,13 @@ late before), so the console doesn't give all of a started read's time back.
 "Waiting for input" hides black screens: the pictures of all 372 show three that stay black. Naoko to
 Hide-bou (Kanji 1) is not a fault (its closing credits, then black). Open: The Perfect General, black since
 frame 4220 after Play/Pause at 4172 in its intro film, though the
-owner paused it (also quickly) and played it without trouble; Family Feud, black since frame
-1030, though the owner played it without trouble.
+owner paused it (also quickly) and played it without trouble. Family Feud is
+the game's own: skip the Eurocom film and press A twice in the black load after it, and the picture stays
+away in Opera too.
+Loudness: Jurassic Park Interactive and Flopon World are level with Opera now (`TDORT_OLD_CONNECT_NAME`,
+`TDORT_OLD_CONNECT_ADD`), and so is Virtuoso, 6 dB too quiet before; the other 30 games of the sweep are
+unchanged. MegaRace does neither: its films play through two sampler.dsp voices into
+mixer8x2.dsp, a mono output each, +1.3 dB over all and about +5 dB in the first; its disc is needed.
 The European Sampler's Orion Off-Road demo writes `/NVRAM/LaunchOrionOffroad` and ends, for the console to
 restart into it; the converted app closes, and the next start plays the demo. Its Dragon's Lair demo, started
 again after some other demos, may find too little memory in one piece (seen here with files missing).

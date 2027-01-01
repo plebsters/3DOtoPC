@@ -358,6 +358,12 @@ void Audio::stop_attachment(int32_t id)    { if (Attachment* a = attachment(id))
 
 void Audio::connect(int32_t src, const std::string& sp, int32_t dst, const std::string& dp) {
     disconnect(src, sp, dst, dp);
+    // An input reads one source: connecting another replaces the first. Flopon
+    // World connects its player's left output and then the right to the same
+    // mixer input; both were added up, 4 to 6 dB too loud.
+    // TDORT_OLD_CONNECT_ADD=1: they add up.
+    static const bool old = std::getenv("TDORT_OLD_CONNECT_ADD") != nullptr;
+    if (!old) conns_.erase(std::remove_if(conns_.begin(), conns_.end(), [&](const Conn& c) { return c.dst == dst && c.dst_port == dp; }), conns_.end());
     conns_.push_back({src, sp, dst, dp});
 }
 
