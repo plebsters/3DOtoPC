@@ -66,9 +66,11 @@ struct Memory {
     // The main program's code while another program runs: [0, protect_end) can't
     // be written then (see Portfolio::update_protection). 0: no other program.
     uint32_t protect_end = 0, protect_hits = 0;
+    uint32_t null_store = 0;             // the main program wrote to address 0: frames since, from 1 (see Runtime::wants_reboot)
     // A store onto recompiled code. False: it must not happen.
     bool mark_cpu_write(uint32_t g, uint32_t pc, uint32_t addr = 0, uint32_t v = 0, int size = 0) {
         if (addr < protect_end) { ++protect_hits; return false; }
+        if (addr < 4) null_store = 1;
         if (code_granule[g] == 2) { if (size) watch_store(addr, v, size, pc); return true; }
         if (!granule_dirty[g]) { granule_dirty[g] = 1; dirty_by[g] = pc; dirty_call[g] = nullptr; }
         return true;

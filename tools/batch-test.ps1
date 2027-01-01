@@ -257,9 +257,14 @@ function Get-LogFacts([string]$log) {
     if (-not (Test-Path -LiteralPath $log)) { return $facts }
     $lines = @(Get-Content -LiteralPath $log -ErrorAction SilentlyContinue)
     if ($lines.Count -eq 0) { return $facts }
-    foreach ($l in $lines) {
+    # A program can restart the console and go on in the same log: the frames
+    # of each start add up, and only the last one's end counts.
+    $before = 0; $start = 0
+    for ($k = 0; $k -lt $lines.Count; $k++) {
+        $l = $lines[$k]
+        if ($l -match '^the program restarted the console') { $before = $facts.Frames; $start = $k }
         if ($l -match '^frame (\d+):') {
-            $facts.Frames = [int]$Matches[1]
+            $facts.Frames = $before + [int]$Matches[1]
             if ($l -match 'cels=(\d+)') { $facts.Cels = [int]$Matches[1] }
         }
     }
@@ -270,7 +275,7 @@ function Get-LogFacts([string]$log) {
     }
     # The game's main program ending means the game quit (the log ends the
     # same way whether it quit or the test's frame limit was reached).
-    if (@($lines | Where-Object { $_ -match '^task "LaunchMe" ended|^guest exit\(-?\d+\) from "LaunchMe"|^exit\(\) from the main program' }).Count -gt 0) { $facts.Exited = $true }
+    if (@($lines[$start..($lines.Count - 1)] | Where-Object { $_ -match '^task "LaunchMe" ended|^guest exit\(-?\d+\) from "LaunchMe"|^exit\(\) from the main program' }).Count -gt 0) { $facts.Exited = $true }
     # Missing or unsupported OS features, without addresses/arguments, once each.
     $facts.Problems = @($lines | Where-Object {
             $_ -match 'unimplemented|HLE stub|not supported|bad device|CreateIOReq: bad|unknown (tag|device|command)|failed'

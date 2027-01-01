@@ -2,6 +2,7 @@
 #include "tdort/runtime.h"
 #include "tdort/platform.h"
 #include <cstring>
+#include <memory>
 #include <string>
 
 int main(int argc, char** argv) {
@@ -14,12 +15,21 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--resume")) cfg.resume = true;
         else if (!std::strcmp(argv[i], "--data") && i + 1 < argc) cfg.data_dir = argv[++i];
     }
-    tdort::Runtime rt(cfg);
-    std::string err;
-    if (!rt.load_game(err)) { rt.log("load failed: %s", err.c_str()); return 1; }
-    auto platform = tdort::make_platform(headless);
-    if (!platform->open(tdort::tdort_game_name, 320, 240)) { rt.log("cannot open window"); return 1; }
-    return rt.run(platform.get());
+    std::unique_ptr<tdort::Platform> platform;
+    for (int starts = 1;; ++starts) {
+        auto rt = std::make_unique<tdort::Runtime>(cfg);
+        std::string err;
+        if (!rt->load_game(err)) { rt->log("load failed: %s", err.c_str()); return 1; }
+        if (!platform) {
+            platform = tdort::make_platform(headless);
+            if (!platform->open(tdort::tdort_game_name, 320, 240)) { rt->log("cannot open window"); return 1; }
+        }
+        const int code = rt->run(platform.get());
+        // a program can restart the console (see Runtime::wants_reboot)
+        if (!rt->wants_reboot() || starts >= 50) return code;
+        rt->log("the program restarted the console: starting again");
+        cfg.rebooted = true; cfg.resume = false;
+    }
 }
 
 #if defined(_WIN32)

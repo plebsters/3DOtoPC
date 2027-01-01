@@ -69,6 +69,7 @@ struct RuntimeConfig {
     uint32_t cpu_hz        = 12500000;        // ARM60 at 12.5 MHz
     double   cpi           = 1.0;             // average cycles per instruction (TDORT_CPI overrides)
     uint32_t refresh_hz    = 60;
+    bool rebooted          = false;           // the program restarted the console: go on in the same window and log
     bool resume            = false;           // --resume: start from savestates\resume.state (the launcher's Continue)
 };
 
@@ -198,6 +199,7 @@ private:
     bool entered_ = false;
 public:
     bool crashed = false;
+    bool wants_reboot() const;                 // the program ended by restarting the console
     std::string crash_message;
 private:
     FILE* logf_ = nullptr;

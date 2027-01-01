@@ -192,8 +192,9 @@ unchanged. MegaRace plays its speech on two voices of
 one sample, 3.8 to 4.8 ms apart on the console and together here, up to 3.5 dB louder: now 4.2 ms
 (`TDORT_OLD_VOICE_START`), for a second voice of the same sample only. For every voice it moved sounds by
 4 to 16 ms in 14 of the 31 games, not measured against the console.
-The European Sampler's Orion Off-Road demo writes `/NVRAM/LaunchOrionOffroad` and ends, for the console to
-restart into it; the converted app closes, and the next start plays the demo. Its Dragon's Lair demo, started
+The European Sampler's Orion Off-Road demo writes `/NVRAM/LaunchOrionOffroad`, then a word to address 0 to
+crash the console into a restart; the game starts again in the same window (`Runtime::wants_reboot`). Tested
+up to loading `$boot/OrionOffroad`, whose files were missing here. Its Dragon's Lair demo, started
 again after some other demos, may find too little memory in one piece (seen here with files missing).
 
 Open: Tanjou's title colours; SPORT command 5 with no length (Pyramid Intruder and

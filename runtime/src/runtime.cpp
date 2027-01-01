@@ -66,7 +66,7 @@ Runtime::Runtime(RuntimeConfig config) : cfg(std::move(config)) {
     cpu.rt = this;
     gfx = std::make_unique<Gfx>(mem);
     audio = std::make_unique<Audio>(mem);
-    logf_ = std::fopen("tdort.log", "w");
+    logf_ = std::fopen("tdort.log", cfg.rebooted ? "a" : "w");
     // Hardware registers (Madam/Clio, ROM): log the first accesses to each
     // address so missing hardware shows up in the log, then read as 0.
     mem.io_user = this;
@@ -1023,6 +1023,7 @@ int Runtime::run(Platform* platform) {
         // window says (comparison videos, which record without a window).
         static const char* env_smooth = std::getenv("TDORT_SMOOTH");
         gfx->smooth_on = (env_smooth && *env_smooth) ? std::atoi(env_smooth) != 0 : platform->smooth_wanted();
+        if (mem.null_store && ++mem.null_store > 120) mem.null_store = 0;
         const uint32_t* pixels = show_frame();
         // textures/missing.txt about once a minute too, not only at the end: a game ended
         // from Task Manager (or a crash) still leaves the list of the last minute.
@@ -1090,6 +1091,18 @@ int Runtime::run(Platform* platform) {
     if (crashed) { platform->fatal(crash_message.c_str()); return 3; }
     log("guest %s, r0=%u", cpu.halted ? "exited" : "stopped", cpu.r[0]);
     return int(cpu.r[0]);
+}
+
+// A write to address 0 makes the console crash and start the disc again, and
+// one disc does it on purpose: the European 3DO Interactive Sampler's launcher
+// leaves the note /NVRAM/LaunchOrionOffroad and writes there, and its next
+// start finds the note and plays that demo. Here the main program is at
+// address 0, so the write does nothing; the program then ended, and the game
+// closed. A program that ends within two seconds of such a write starts
+// again. TDORT_OLD_REBOOT=1: it closes.
+bool Runtime::wants_reboot() const {
+    static const bool old = std::getenv("TDORT_OLD_REBOOT") != nullptr;
+    return !old && mem.null_store && cpu.halted && !crashed && frames_ >= 120;
 }
 
 // ---- HLE plumbing ---------------------------------------------------------
