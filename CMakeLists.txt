@@ -54,7 +54,7 @@ target_link_libraries(tdocore_dll PRIVATE ${TDO_DISC_LIBS})
 # name so it does not collide with the static tdocore.lib.
 set_target_properties(tdocore_dll PROPERTIES OUTPUT_NAME tdocore ARCHIVE_OUTPUT_NAME tdocore_import)
 
-add_executable(3DOtoPC_cli cli/3do_to_pc_cli.cpp)
+add_executable(3DOtoPC_cli cli/3do_to_pc_cli.cpp cli/game_installer.cpp)
 if(WIN32)
     enable_language(RC)
     target_sources(3DOtoPC_cli PRIVATE cli/cli.rc)   # the 3DO2PC icon on the .exe

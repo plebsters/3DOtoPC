@@ -215,6 +215,7 @@ public partial class MainWindow : Window
         Item("Open game folder", MenuOpenFolder_Click);
         Item("Buttons…", MenuButtons_Click);
         Item("Add to Steam", MenuSteam_Click);
+        Item("Make an installer…", MenuInstaller_Click);
         Item("HD textures…", MenuTextures_Click);
         var fps60 = Item("60 fps (experimental)", MenuFps60_Click);
         fps60.IsCheckable = true;

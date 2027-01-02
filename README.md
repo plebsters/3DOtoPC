@@ -81,6 +81,28 @@ What Setup does:
 The GitHub build makes the same installer (artifact **3DO2PC-windows-setup**), and a version
 tag attaches it to the release next to the zip.
 
+### An installer for one game
+
+A converted game can be packed into its own **`<Game> Setup.exe`**, which installs it on any
+Windows 10 or 11 PC (64-bit) without 3DO to PC. Three ways to make one, all needing Inno Setup 6
+(free, the same tool as above):
+
+- In **3DO Launcher**, right-click the game and choose **Make an installer…**.
+- Drop the game's folder on **`Make-Game-Installer.bat`**.
+- `"3DO to PC CLI" installer <game folder> [<out_dir>] [--title NAME] [--saves]`
+
+The Setup goes to an `installers` folder beside `games\`. It has the game's cover as its icon,
+installs for the current user (`%LOCALAPPDATA%\Programs\<Game>`, no administrator rights; the
+game saves beside its .exe), and adds a Start-menu shortcut, an optional desktop shortcut and an
+uninstaller. Uninstalling asks before deleting saved games.
+
+It holds only what the game needs: the .exe, its disc files (every disc of a multi-disc game),
+the cover, its settings and a finished HD texture pack. Logs, build files, screenshots and the
+disc's path on your PC are left out; your saves go in only with `--saves` (the launcher asks).
+A game over 4 GB gets `.bin` files beside the Setup; keep them together. **The Setup contains the
+files of your disc: it is for your own PCs, not for sharing.** Windows may warn about an
+"unknown publisher", as the Setup isn't signed (More info, Run anyway).
+
 ## The 3DO to PC window
 
 The window has three pages, picked at the top: **Single game**, **Batch convert** and
@@ -333,6 +355,8 @@ double-click, Enter, or the A button on an Xbox controller.
   the cover as the library picture. Steam has to be closed first (it rewrites the file when it
   quits). A game added again is updated, not added twice. Add `--resume` to its launch options
   in Steam to continue where you left off.
+- **Make an installer…** (right-click a game): a Windows Setup program for that one game, to put
+  it on another of your PCs (see [An installer for one game](#an-installer-for-one-game)).
 - **Update N games** (all of them), or right-click a game for **Update this game** (Ctrl- or
   Shift-click to select several first: **Update the N selected games**), shows when games were
   built by an older 3DO to PC: each game's
@@ -1230,6 +1254,9 @@ sources are used only for interface facts (call names, numbers, documented behav
 code is taken from them. All of it is in `runtime/include/tdort/portfolio_abi.h` as plain
 numbers.
 
+* **An installer for one game:** right-click a game in the launcher, **Make an installer…**,
+  `Make-Game-Installer.bat` or `"3DO to PC CLI" installer` packs one converted game into its own
+  Windows Setup program with Inno Setup (see [above](#an-installer-for-one-game)).
 * **Kernel:** items, tasks and threads (priority scheduling with time slices; the creator
   gets `SIGF_DEADTASK`, or the exit message it asked for, when a program or thread ends), signals,
   message ports, semaphores, memory (first-fit DRAM then VRAM, `MEMTYPE_FILL`, `FROMTOP`,

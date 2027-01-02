@@ -1,10 +1,17 @@
 // 3do_to_pc_cli.cpp - "3DO to PC CLI" command-line front end (the GUI calls the same C API).
 #include "tdo/api.h"
+#include "game_installer.h"
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <string>
 #include <vector>
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <shellapi.h>
+#endif
 
 static void on_log(int level, const char* msg, void*) {
     static const char* tag[3] = {"", "warning: ", "error: "};
@@ -21,9 +28,41 @@ static void usage() {
               "  \"3DO to PC CLI\" unpack <disc.chd|.zip|.7z|.rar> <out_dir>   (prints the disc image's path)\n"
               "  \"3DO to PC CLI\" toolchain\n"
               "  \"3DO to PC CLI\" textures <game folder>   (the pictures in its disc files, for an HD texture pack)\n"
+              "  \"3DO to PC CLI\" installer <game folder> [<out_dir>] [--title NAME] [--saves]\n"
+              "                 (a Windows Setup program for that one game; needs Inno Setup 6)\n"
               "  \"3DO to PC CLI\" version     (\"3DO to PC build <fingerprint>\"; games record it in game.cfg)\n"
               "A disc can be an .iso, .bin, .img or .cue, a .chd, a .zip, .7z or .rar holding one,\n"
               "or a folder of the disc's files.");
+}
+
+// The arguments as UTF-8: a game's folder and title may hold any character.
+static std::vector<std::string> utf8_args(int argc, char** argv) {
+    std::vector<std::string> v;
+#if defined(_WIN32)
+    int n = 0;
+    (void)argc; (void)argv;
+    if (wchar_t** w = CommandLineToArgvW(GetCommandLineW(), &n)) {
+        for (int i = 0; i < n; ++i) v.push_back(std::filesystem::path(w[i]).u8string());
+        LocalFree(w);
+    }
+#else
+    v.assign(argv, argv + argc);
+#endif
+    return v;
+}
+
+static int installer(const std::vector<std::string>& a) {
+    GameInstallerOptions o;
+    for (size_t i = 2; i < a.size(); ++i) {
+        if (a[i] == "--saves") o.saves = true;
+        else if (a[i] == "--title" && i + 1 < a.size()) o.title = a[++i];
+        else if (a[i].rfind("--", 0) == 0) { usage(); return 1; }
+        else if (o.game.empty()) o.game = std::filesystem::u8path(a[i]);
+        else if (o.out_dir.empty()) o.out_dir = std::filesystem::u8path(a[i]);
+        else { usage(); return 1; }
+    }
+    if (o.game.empty()) { usage(); return 1; }
+    return make_game_installer(o);
 }
 
 int main(int argc, char** argv) {
@@ -48,6 +87,7 @@ int main(int argc, char** argv) {
         const int n = tdo_collect_textures(argv[2], on_log, nullptr);
         return n < 0 ? 2 : 0;
     }
+    if (cmd == "installer") return installer(utf8_args(argc, argv));
     if (cmd == "version") { std::printf("%s\n", tdo_version()); return 0; }
     if (cmd == "toolchain") {
         char buf[1024]; int rc = tdo_detect_toolchain(buf, sizeof buf);

@@ -162,6 +162,26 @@ jobs:
           cmake "-DCONVERTER_EXE=$cli" "-DISO=$PWD/test.iso" "-DOUT=$env:RUNNER_TEMP/e2e installed" "-DRUNTIME=$dir/runtime" -P tests/e2e.cmake
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
+      - name: Make an installer for the converted test game, install and uninstall it
+        shell: pwsh
+        run: |
+          $game = "$env:RUNNER_TEMP/e2e installed"
+          New-Item -ItemType Directory -Force "$game/nvram" | Out-Null
+          Set-Content "$game/nvram/mine" "a save that stays out"
+          & "dist/3DO to PC CLI.exe" installer $game "$env:RUNNER_TEMP/one game" --title "Test 'n Game: 1"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $setup = "$env:RUNNER_TEMP/one game/Test 'n Game - 1 Setup.exe"
+          Start-Process -Wait -FilePath $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+          $dir = Join-Path $env:LOCALAPPDATA "Programs\Test 'n Game - 1"
+          if (-not (Get-ChildItem "$dir/*.exe" -Exclude unins*) -or -not (Test-Path "$dir/data/LaunchMe")) { Write-Error "the game was not installed"; exit 1 }
+          if (Test-Path "$dir/nvram") { Write-Error "the saves were put in without being asked for"; exit 1 }
+          if (Select-String -Path "$dir/game.cfg" -Pattern '^disc=' -Quiet) { Write-Error "the disc's path is in the installer"; exit 1 }
+          New-Item -ItemType Directory "$dir/nvram" | Out-Null; Set-Content "$dir/nvram/S" "save"
+          Start-Process -Wait -FilePath "$dir/unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES'
+          Start-Sleep 5
+          if (Test-Path "$dir/data") { Write-Error "the uninstaller left the game's files"; exit 1 }
+          if (-not (Test-Path "$dir/nvram/S")) { Write-Error "the uninstaller deleted a save"; exit 1 }
+
       - name: Upload the installer
         uses: actions/upload-artifact@v4
         with:
