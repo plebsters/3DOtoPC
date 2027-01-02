@@ -1,6 +1,6 @@
 # Game compatibility
 
-**386 of 390 games are playable, 3 partly working, 0 stall and 1 has not been tested yet.** "Gets as far as" is the furthest point a test reached, usually an unattended [batch test](Batch-testing) that presses buttons by itself, so many games simply stay at a menu the test could not get past. Last full run: December 28 to 31, 2026, ten minutes of random play on each of 372 discs; the games it found faults in were run again with the V2.2 fixes. Console match is from the December 26 and 27 run, when every one of them was also run on the emulated console (Opera); European discs keep their figure from the December 12 run, made with the European BIOS.
+**385 of 390 games are playable, 4 partly working, 0 stall and 1 has not been tested yet.** "Gets as far as" is the furthest point a test reached, usually an unattended [batch test](Batch-testing) that presses buttons by itself, so many games simply stay at a menu the test could not get past. Last full run: December 28 to 31, 2026, ten minutes of random play on each of 372 discs; the games it found faults in were run again with the V2.2 fixes. Console match is from the December 26 and 27 run, when every one of them was also run on the emulated console (Opera); European discs keep their figure from the December 12 run, made with the European BIOS.
 
 | Status | Meaning |
 |---|---|
@@ -157,7 +157,7 @@ Tested your own game? Add what you saw to the [issues](https://github.com/plebst
 | Igo Time Trial: Shikatsu Daihyakka | 🟢 Playable | Go problems | 92% |  | ✅ |
 | Igo Time Trial: Thumego 1 | 🟢 Playable | Go problems (disc titled Najigo I) |  |  |  |
 | Immercenary | 🟢 Playable | In-game: walking the city in Perfect, combat stats, jumping back in | 49% |  | ✅ |
-| Immortal Desire | 🟢 Playable | The film plays | 68% |  | ✅ |
+| Immortal Desire | 🟢 Playable | The film plays; jogging forward or back many times can close it, on the emulator too | 68% |  | ✅ |
 | The Incredible Machine | 🟢 Playable | Puzzle screen | 97% |  | ✅ |
 | Insector War | 🟢 Playable | In-game | 94% |  | ✅ |
 | The Interplay 3DO Buffet | 🟢 Playable | Demo running (Waterworld) | 98% |  | ✅ |
@@ -180,7 +180,7 @@ Tested your own game? Add what you saw to the [issues](https://github.com/plebst
 | Kingdom: The Far Reaches | 🟢 Playable | In-game: scenes with choices | 96% |  | ✅ |
 | Konpeki no Kantai | 🟢 Playable | In-game: map, fleet and ship pages | 96% |  | ✅ |
 | Kurokishi no Kamen | 🟢 Playable | Dungeon view and save prompt | 93% |  | ✅ |
-| Kyuumei Kyuukyuu Teate no ABC | 🟢 Playable | Course menu and lesson pages | 82% |  | ✅ |
+| Kyuumei Kyuukyuu Teate no ABC | 🟡 Partly working | Course menu and lesson pages; the lesson films need the Video CD add-on, which is not supported | 82% |  | ✅ |
 | Kyuusei Uranai Niyoru Heisei Kaiun Koyomi | 🟢 Playable | Fortune screens | 95% |  | ✅ |
 | The Last Bounty Hunter | 🟢 Playable | Main menu (Play, Continue, Easy, Calibrate) | 88% |  | ✅ |
 | Lemmings | 🟢 Playable | Main menu after the EA logo and intro movies | 98% |  | ✅ |

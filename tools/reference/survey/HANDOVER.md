@@ -167,6 +167,10 @@ Next 23 games (build 5cef822, Mahjong Gokuu Tenjiku to Nemurenu Yoru): MegaRace 
 pressed while its menu loads (frames 1817-1851): the press is handled before the menu opens its music and
 the game starts a sound it doesn't have. Read from its code, not compared in Opera. Murphy da yo ends
 itself after its ending music. Family Feud plays well for the owner on Windows.
+Play test for V2.3 (163 games so far): no crashes. Not faults: Jammit's exit code -60 is its own QUIT.
+Kyuumei Kyuukyuu Teate no ABC stalls in a lesson film (Video CD module, as Jiei Shoubou). Immortal Desire
+ends itself after much jogging ("Failure in forward/backward": a message from a pool it freed, item 0x100
+in both) and draws a film shifted when a direction is held while choosing it: both the same in Opera.
 The converter takes a converted game's data folder as a disc, so files from there are enough to rebuild a
 game whose disc image is too big to copy.
 
